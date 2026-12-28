@@ -148,6 +148,18 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
             submitNote.textContent = '';
             if (buttonEl) buttonEl.disabled = true;
             if (input) input.disabled = true;
+            // Held sideways the sheet fills the screen, so it steps aside for the page that says who is thinking.
+            if (root?.dataset.bkDevice !== 'phone') {
+                sheet.close();
+                sheet.style.display = 'none';
+            }
+            // Upright the sheet stays over that page, so its note line says the same.
+            const waiting = setTimeout(() => {
+                const line = sheetSending && sheet.open ? root?.querySelector('.bk-talk-wait') : null;
+                if (!line) return;
+                submitNote.textContent = ['strong', 'span'].map(part => line.querySelector(part)?.textContent).filter(Boolean).join(' ');
+                submitNote.hidden = false;
+            });
             try {
                 const ok = await run();
                 if (ok) {
@@ -160,8 +172,13 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
                 submitNote.textContent = 'Could not send right now. Your text is still here, so please try again.';
                 submitNote.hidden = false;
             } finally {
+                clearTimeout(waiting);
                 sheetSending = false;
                 if (dialog === sheet) {
+                    if (!sheet.open) {
+                        sheet.style.display = '';
+                        sheet.showModal();
+                    }
                     if (input) input.disabled = false;
                     if (buttonEl) buttonEl.disabled = false;
                     input?.focus();

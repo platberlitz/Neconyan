@@ -1,5 +1,6 @@
 import { kamigeLeaf } from './kamige-conditions.js';
 import { OUTCOMES } from './outcome.js';
+import { guestLine } from './script-guest.js';
 import { SKILLS } from './tables/v1.js';
 import { signatureFor } from './signature.js';
 
@@ -162,23 +163,27 @@ export function writtenEnding(state, world) {
 
 /** The words a kamige's author gave its ending. In a story written as you play a model may write over them. */
 export function authoredEnding(state, world) {
-    if (!state?.kamige) return null;
+    if (!state?.kamige && !world?.sealed?.noFights) return null;
     const { id = '' } = state.ending ?? {};
     const lines = String(id).startsWith('early-')
         ? world?.sealed?.kamige?.earlyEndings?.[id.slice(6)]?.lines
         : (world?.sealed?.endings ?? []).find(ending => ending.id === id)?.epilogueFacts;
-    return lines?.length ? lines.join('\n\n') : null;
+    if (!lines?.length) return null;
+    const guest = guestLine(world, state, 'endings', id);
+    return (guest ? [...lines, guest] : lines).join('\n\n');
 }
 
 /**
  * How a game that stops before its finale is titled. A kamige's written endings belong
  * to its routes and are reached through the finale, so an early stop never takes one.
+ * A story can word the cause of an early stop itself.
  * @param {'health'|'resolve'|'doom'|'forfeit'} how
  */
 export function earlyEnding(world, endingClass, how, state) {
+    if (world?.sealed?.noFights && how !== 'forfeit') return pickEnding(world, 'defeat', state);
     if (!state.kamige) return pickEnding(world, endingClass, state);
     const own = world?.sealed?.kamige?.earlyEndings?.[how];
-    return { class: endingClass, id: own ? `early-${how}` : endingClass, title: own?.title ?? GENERIC_ENDINGS[endingClass] };
+    return { class: endingClass, id: own ? `early-${how}` : endingClass, title: own?.title ?? GENERIC_ENDINGS[endingClass], ...(own?.cause && { cause: own.cause }) };
 }
 
 function keyAllyDead(state, world) {
@@ -198,6 +203,10 @@ export function isPyrrhic(state, world) {
 }
 
 export function finaleClass(outcome, state, world) {
+    if (world?.sealed?.noFights && (outcome === OUTCOMES.CRITICAL_SUCCESS || outcome === OUTCOMES.SUCCESS)) {
+        const best = world.sealed.endings.find(ending => ending.class === 'triumph');
+        return best && evaluateCondition(best.when, state) ? 'triumph' : 'victory';
+    }
     switch (outcome) {
         case OUTCOMES.CRITICAL_SUCCESS: return 'triumph';
         case OUTCOMES.SUCCESS: return isPyrrhic(state, world) ? 'pyrrhic' : 'victory';
@@ -241,6 +250,13 @@ export function causeText(endingClass, { state, world, source, check }) {
     }
 }
 
+const WORKROOM_CAUSE = {
+    health: 'You were worn out, and they put you in the best chair with a blanket',
+    resolve: 'You had enough for one week, and they noticed before you did',
+    doom: 'The week ran out of days',
+    finale: 'Something small did not hold',
+};
+
 /**
  * Applies the trigger order to a state after effects: Health 0, Resolve 0, doom full,
  * forfeit, then a resolved finale. Returns null when the campaign carries on.
@@ -276,9 +292,10 @@ export function evaluateEnding(state, world, { signatureId = 'none', killedBy = 
         return null;
     }
     const picked = how ? earlyEnding(world, endingClass, how, state) : pickEnding(world, endingClass, state);
+    const ownCause = world?.sealed?.noFights && picked.class === 'defeat' ? WORKROOM_CAUSE[how ?? 'finale'] : null;
     return {
         ...picked,
-        cause: causeText(endingClass, { state, world, source, check: check ? { ...check, finale: Boolean(finale) } : null }),
+        cause: ownCause || picked.cause || causeText(endingClass, { state, world, source, check: check ? { ...check, finale: Boolean(finale) } : null }),
         turn: state.turn,
     };
 }

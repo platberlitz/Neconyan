@@ -95,8 +95,10 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 131.75 KiB (134,895 B measured) so the waiting card gives way to the story, and names stay clear of it in NVL Overlay.
         // Raised to 131.875 KiB (134,951 B measured) for the button that opens a shortened notice.
         // Raised to 132 KiB (135,046 B measured) so pages are measured with their words at rest.
-        // Raised to 132.25 KiB (135,360 B measured) so an aside keeps its words where its heading would fill the page.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(132.25 * KIB);
+        // Raised to 132.5 KiB (135,450 B measured) so speech keeps its words where its heading would fill the page.
+        // Raised to 132.625 KiB (135,753 B measured) so a long name and its page count share one line.
+        // Raised to 132.75 KiB (135,890 B measured) so speech is still split where a low face leaves the least room.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(132.75 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -110,8 +112,10 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 55.5 KiB (56,752 B measured) for NVL Overlay on phones, the opened notice and the writing field held sideways.
         // Raised to 56.5 KiB (57,785 B measured) so NVL Overlay keeps its story on screen with large text.
         // Raised to 58.75 KiB (60,063 B measured) so notices, names and buttons leave the story its room on small screens.
-        // Raised to 58.875 KiB (60,189 B measured) for the soft lower edge of a figure raised above the question.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(58.875 * KIB);
+        // Raised to 60.25 KiB (61,620 B measured) so names and closed notices keep off faces at large text.
+        // Raised to 61.375 KiB (62,814 B measured) so page buttons keep their place and names make room for a face at large text.
+        // Raised to 61.5 KiB (62,856 B measured) for the soft lower edge of a figure raised above the question.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(61.5 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -138,7 +142,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 197 KiB', () => {
+    test('keeps the table view and its components under 201.75 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -163,8 +167,10 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 190.25 KiB (194,758 B measured) so the reader stays with the words when the pages are laid out again.
         // Raised to 191.25 KiB (195,772 B measured) so the difficulty gives way to the title and every page is fitted.
         // Raised to 193.25 KiB (197,643 B measured) so an opened ruling can be read page by page.
-            // Raised to 197 KiB (201,506 B measured) so pages remember their measurements instead of freezing the app.
-            .toBeLessThanOrEqual(197 * KIB);
+            // Raised to 197.75 KiB (202,405 B measured) so pages remember their measurements instead of freezing the app.
+            // Raised to 198.5 KiB (203,005 B measured) so a longer page count never takes the words' room.
+            // Raised to 201.75 KiB (206,474 B measured) so the page buttons keep their row on the choices pages.
+            .toBeLessThanOrEqual(201.75 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -182,7 +188,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,858.875 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together within 1,884.625 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -350,10 +356,23 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1828.125 KiB (1,871,879 B measured) so two people on stage never hide each other's face.
         // Raised to 1839 KiB (1,882,981 B measured) for paging an opened ruling, long cards and names clear of the figures.
         // Raised to 1841.5 KiB (1,885,611 B measured) to keep names off faces beside the party pictures.
-        // Raised to 1854.75 KiB (1,899,037 B measured) for remembered measurements and clear names.
-        // Raised to 1857.625 KiB (1,902,120 B measured) so the question never covers a face.
-        // Raised to 1858.875 KiB (1,903,430 B measured) so Character size changes the figure.
-        expect(total).toBeLessThanOrEqual(1858.875 * KIB);
+        // Raised to 1856 KiB (1,900,350 B measured) for remembered measurements and clear names.
+        // Raised to 1860 KiB (1,904,313 B measured) for closed notices that keep off faces.
+        // Raised to 1864 KiB (1,908,584 B measured) for the same two, for saying who is thinking in Talk, and for lower headings.
+        // Raised to 1864.5 KiB (1,909,045 B measured) so Previous and Next keep their row when Choices goes.
+        // Raised to 1877.5 KiB (1,922,509 B measured) with Kamige Maker parity, image prompts and the lazy My party conversation.
+        // Raised to 1880.25 KiB (1,925,328 B measured) with the written cast, Workroom stories and trade redraw.
+        // Raised to 1883.375 KiB (1,928,529 B measured) so the question never covers a face.
+        // Raised to 1884.625 KiB (1,929,850 B measured) so Character size changes the figure.
+        expect(total).toBeLessThanOrEqual(1884.625 * KIB);
+    });
+
+    test('loads My party only when it opens from a kamige', () => {
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles('views/table.js'), ...graphFiles('views/kamige-scene.js')]);
+        for (const file of ['views/kamige-party-chat.js', 'shared/party-chat-beats.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'kamige-scene.js'), 'utf8')).toMatch(/import\('\.\/kamige-party-chat\.js'\)/);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

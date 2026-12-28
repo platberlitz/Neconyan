@@ -1,7 +1,7 @@
 import { getExtensionCapability } from '../../neconyan-conversation/extension-capabilities.js';
 import { button, h, icon, sectionTitle } from '../ui.js';
 
-const LINES = ':is(.bk-pages, .bk-scroll-beats) .bk-bubble[data-bk-speaker-key]:not([data-bk-context]), .bk-ending .bk-epilogue > p, .bk-report-line';
+const LINES = ':is(.bk-pages, .bk-scroll-beats, .bk-party-chat-pages) .bk-bubble[data-bk-speaker-key]:not([data-bk-context]), .bk-ending .bk-epilogue > p, .bk-report-line';
 const FAIL = 'The voice service did not answer.';
 const NO_SERVICE = 'Choose a voice service in Workshop first.';
 const MODES = [['off', 'Off'], ['tap', 'Tap to speak'], ['auto', 'Auto-speak']];
@@ -29,7 +29,7 @@ const voiceAudible = () => {
     return !s || (!s.muted && Number(s.master) > 0 && Number(s.voice) > 0);
 };
 const live = el => el?.isConnected && !el.closest('[data-bk-active="false"], [inert], [aria-hidden="true"]');
-const lineKey = el => el.dataset.bkSpeakerKey + '|' + lineText(el);
+const lineKey = el => [el.dataset.bkPartyLine, el.dataset.bkSpeakerKey, lineText(el)].join('|');
 const mode = () => (v => demoted && v === 'auto' ? 'tap' : v)(info?.active?.mode || 'off');
 const graph = () => voice?.graph() || (spare ||= (c => ({ context: c, bus: c.destination }))(new AudioContext()));
 
@@ -203,7 +203,8 @@ function queueAuto() {
     clearTimeout(autoTimer);
     if (voice && mode() === 'auto' && voiceAudible()) autoTimer = setTimeout(() => {
         if (job || mode() !== 'auto' || document.hidden || !voiceAudible() || voice?.graph()?.context.state !== 'running') return;
-        const next = [...voice.root.querySelectorAll(LINES)]
+        const scope = voice.root.querySelector('.bk-party-chat[open]') || voice.root;
+        const next = [...scope.querySelectorAll(LINES)]
             .find(el => live(el) && !el.closest('[data-bk-live="true"], .bk-report-line') && !spoken.has(lineKey(el)));
         if (next) speak(next);
     }, 180);

@@ -299,6 +299,7 @@ export const ADVENTURE_HANDLERS = {
             lastTyped: talk.lastTyped ?? null,
             log: clone(list(talk.log)),
             ...(data.summary ? { summary: [...data.summary] } : {}),
+            ...(data.answered === true ? { answered: true } : {}),
         };
         if (data.cut) noteSceneDone(state, data.cut, true);
         state.mode = talk.fromMode ?? 'exploration';

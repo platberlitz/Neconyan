@@ -493,7 +493,12 @@ export class SecretManager {
             return;
         }
 
-        const fileContents = fs.readFileSync(this.filePath, 'utf8');
+        const rawBuffer = fs.readFileSync(this.filePath);
+        if (isEncrypted(rawBuffer)) {
+            return;
+        }
+
+        const fileContents = rawBuffer.toString('utf8');
         const secrets = /** @type {FlatSecretKeys} */ (JSON.parse(fileContents));
         const values = Object.values(secrets);
 

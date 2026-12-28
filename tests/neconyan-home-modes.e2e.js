@@ -95,7 +95,7 @@ for (const [name, viewport, hasTouch] of [['desktop', { width: 1280, height: 900
         test.use({ viewport, hasTouch, isMobile: hasTouch });
         test.afterEach(async ({ page }) => page.unrouteAll({ behavior: 'ignoreErrors' }));
 
-        test('sits after the first Home button, fits the screen and marks Kamige Maker as new', async ({ page }) => {
+        test('sits after the first Home button, fits the screen and marks Boxes & Kitties and Kamige Maker as new', async ({ page }) => {
             await account(page, { [SIMPLE_KEY]: 'off', 'NeconyanTutorialStatus.v1': 'completed' });
             await ready(page);
             const picker = page.locator(PICKER);
@@ -104,8 +104,10 @@ for (const [name, viewport, hasTouch] of [['desktop', { width: 1280, height: 900
             await expect(picker.getByRole('heading', { name: 'Modes' })).toBeVisible();
             await expect(picker.locator('.neconyan-home-mode')).toHaveCount(6);
             await expect(picker.locator('.neconyan-home-mode-label')).toHaveText(LABELS);
-            await expect(picker.locator('.neconyan-home-mode-badge')).toHaveCount(1);
-            await expect(picker.getByRole('button', { name: 'Kamige™ Maker' })).toHaveAccessibleDescription('New');
+            await expect(picker.locator('.neconyan-home-mode-badge')).toHaveCount(2);
+            for (const name of ['Boxes & Kitties', 'Kamige™ Maker']) {
+                await expect(picker.getByRole('button', { name, exact: true })).toHaveAccessibleDescription('New');
+            }
             await expect(picker.locator('[aria-pressed="true"]')).toHaveCount(1);
 
             const measureFit = () => picker.evaluate(group => {

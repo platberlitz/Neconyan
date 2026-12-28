@@ -34,7 +34,7 @@ export function kamigeWritten(build, { gm = null, invited = [] } = {}) {
     const settings = kamigeSettings(build);
     const value = part => build.parts[part].value;
     const { scenes, flags } = value('scenes');
-    const { testimonies, deductions } = value('testimonies');
+    const { testimonies, deductions, lostHearing } = value('testimonies');
     const { opens, learned } = settings.loops ? value('loops') : { opens: {}, learned: {} };
     const routes = value('routes');
     const script = value('script');
@@ -82,6 +82,7 @@ export function kamigeWritten(build, { gm = null, invited = [] } = {}) {
         } : {}),
         ...(testimonies.length ? { testimonies } : {}),
         ...(deductions.length ? { deductions } : {}),
+        ...(lostHearing !== undefined ? { lostHearing } : {}),
     };
     return { written, errors };
 }
@@ -114,7 +115,11 @@ export function buildFromKamige({ scenario, card, words, kamige }) {
         endings: endings.map(({ learned: _learned, ...ending }) => ending),
         scenes: { scenes: kamige.chart.scenes, flags: kamige.flags ?? [] },
         talks: kamige.talks,
-        testimonies: { testimonies: kamige.testimonies ?? [], deductions: kamige.deductions ?? [] },
+        testimonies: {
+            testimonies: kamige.testimonies ?? [],
+            deductions: kamige.deductions ?? [],
+            ...(Object.hasOwn(kamige, 'lostHearing') ? { lostHearing: kamige.lostHearing } : {}),
+        },
         bonds: { people: kamige.people ?? {} },
         routes: routes ? { lock: routes.lock, routes: routes.routes.map(({ opensAfter: _opensAfter, ...route }) => route) } : undefined,
         loops: {

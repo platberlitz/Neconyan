@@ -263,6 +263,19 @@ export function createAssetId(prefix = 'upl') {
     return `${clean}-${newId().slice(0, 12)}`;
 }
 
+// Which model wrote the prompt and what it cost, or why the standard one was used.
+function normaliseWriter(raw) {
+    if (raw?.standard) return { standard: String(raw.standard).slice(0, 240) };
+    if (!raw?.model) return null;
+    const count = value => Math.max(0, Math.floor(Number(value) || 0));
+    return { model: String(raw.model).slice(0, 120), requests: count(raw.requests), tokensIn: count(raw.tokensIn), tokensOut: count(raw.tokensOut) };
+}
+
+/** The written look of a person, kept so the next picture describes them in the same words. */
+export function normaliseLook(raw) {
+    return { name: String(raw?.name ?? '').slice(0, 80), key: String(raw?.key ?? '').slice(0, 64), text: String(raw?.text ?? '').slice(0, 600) };
+}
+
 export function saveCampaignAsset(root, id, {
     prefix = 'upl',
     kind = 'background',
@@ -280,6 +293,8 @@ export function saveCampaignAsset(root, id, {
     auto = false,
     outfitGroup = null,
     moment = null,
+    writer = null,
+    looks = null,
     focalX = 50,
     focalY = 50,
 } = {}) {
@@ -305,6 +320,8 @@ export function saveCampaignAsset(root, id, {
         auto: Boolean(auto),
         ...(cleanOutfitGroup ? { outfitGroup: cleanOutfitGroup } : {}),
         ...(normaliseMoment(moment) ? { moment: normaliseMoment(moment) } : {}),
+        ...(normaliseWriter(writer) ? { writer: normaliseWriter(writer) } : {}),
+        ...(looks?.length ? { looks: looks.slice(0, 4).map(normaliseLook) } : {}),
         focalX: clampFocal(focalX, 50),
         focalY: clampFocal(focalY, 50),
         width: Number(width) || 0,

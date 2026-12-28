@@ -246,6 +246,20 @@ describe('Boxes & Kitties guarded stage fit', () => {
         expect(estimateHeadBox([null, null])).toBeNull();
     });
 
+    test('finds the chin above the shoulders, so a notice may touch it without hiding the mouth', () => {
+        // The outline of the Viktor fixture: 768 x 1024, with a chin at 18.5% of the height.
+        const { rows, nw, nh } = outline(768, 1024, y => {
+            if (y < 0.042) return null;
+            const half = (y < 0.07 ? 0.1 : y < 0.12 ? 0.1667 : Math.min(0.6, 0.1667 + (y - 0.12) * 3)) / 2;
+            return [0.5 - half, 0.5 + half];
+        });
+        const head = estimateHeadBox(rows, nw, nh);
+        const chin = head.top + head.h * head.chin;
+        expect(chin).toBeGreaterThan(0.17);
+        expect(chin).toBeLessThan(0.2);
+        expect(headOf(OUTLINES['half-body 512x768']).chin).toBeUndefined();
+    });
+
     test('a framed face from the art editor wins over guesses', () => {
         expect(manualHeadBox({ headTop: 10, headH: 20, x: 40 })).toEqual({ top: 0.1, h: 0.2, cx: 0.4 });
         expect(manualHeadBox({ headTop: 10 })).toBeNull();

@@ -320,6 +320,7 @@ export const DEFAULT_DISPLAY_PROOF_IDS = [
     'bef7746f-e03f-46a5-acd9-8e49a6697ac7',
     'c81e4b95-2d7a-4a60-8f3c-7b9e0d6a4c22',
     'ca2dbaa6-9615-48c4-b5bb-913b93177c30',
+    'cc9799b4-d028-4092-a340-062a62dd4292',
     'chatroom-poll-card',
     'chatroom-poll-option',
     'chatroom-reply-row',
@@ -364,4 +365,4 @@ export const DEFAULT_DISPLAY_PROOF_IDS = [
     'vitals-open',
 ];
 
-export const DEFAULT_DISPLAY_PROOF_VERSION = '9c2bd40b533dca26fa46c3ed3e4acc44be176831df27265f370bbddc41c258af';
+export const DEFAULT_DISPLAY_PROOF_VERSION = '690224f8b7c2afd4f1e10e813009a7c7ee5ff45967d041ff68386a05e9e3f43c';

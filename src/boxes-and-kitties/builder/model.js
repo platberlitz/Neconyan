@@ -8,6 +8,7 @@ import { uiText } from '../../../public/scripts/ui-text.js';
 import { canonicalJson, clone, sha256Hex } from '../rules/canonical.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { ID_PATTERN, StoreError, isCustomStyleId } from '../store/paths.js';
+import { hasDoorsLayout } from '../worldgen/doors-at-six.js';
 import { KAMIGE_PART_IDS, kamigeAction, kamigeEnding, kamigeFact, kamigePartValue, kamigeSettings, sanitiseKamigeBrief } from './kamige-parts.js';
 import { kamigeReasons } from './kamige-reasons.js';
 import { NAMED_OWNER } from './notes.js';
@@ -683,7 +684,8 @@ const SETUP_KEYS = ['gm', 'gmInStory', 'persona', 'powers', 'castSelection', 'ca
  */
 export function invitedOf(raw, ctx = context(), kind = null) {
     const seen = new Set();
-    return list(ctx, raw, BUILD_COUNTS.invited, 'setup.invited').flatMap((item, i) => {
+    const entries = list(ctx, raw, kind === 'kamige' ? Infinity : BUILD_COUNTS.invited, 'setup.invited');
+    return entries.flatMap((item, i) => {
         const where = `setup.invited.${i}`;
         if (!isObject(item)) {
             ctx.advisories.push(`${where}:dropped`);
@@ -756,7 +758,6 @@ function sanitiseSetup(ctx, raw, kind) {
     // Who a kamige's player invited, as the server last saw the selection and the cards: the build knows them by it once either is gone.
     const people = kind === 'kamige' && cast && Array.isArray(cast.people) ? cast.people
         .filter(person => isObject(person) && typeof person.id === 'string' && CAST_ID.test(person.id))
-        .slice(0, 100)
         .map(person => ({
             id: person.id,
             name: line(ctx, person.name, 100, 'setup.castSelection.people.name'),
@@ -774,7 +775,8 @@ function sanitiseSetup(ctx, raw, kind) {
         .filter(person => person.name) : [];
     const castFit = {};
     if (isObject(r.castFit)) {
-        for (const [key, note] of Object.entries(r.castFit).slice(0, 16)) {
+        const entries = Object.entries(r.castFit);
+        for (const [key, note] of kind === 'kamige' ? entries : entries.slice(0, BUILD_COUNTS.invited)) {
             if (CARD_KEY.test(key) && !key.startsWith('.') && typeof note === 'string') castFit[key] = text(ctx, note, CAPS.castFit, `setup.castFit.${key}`);
             else ctx.advisories.push(`setup.castFit.${key}:dropped`);
         }
@@ -1245,7 +1247,8 @@ export function requiredParts(build) {
         ];
     }
     const ownWorld = build?.parts?.premise?.value?.genre === OPEN_TABLE_GENRE;
-    return REQUIRED_PARTS.filter(part => !(ownWorld && part === 'ally'));
+    const noFights = hasDoorsLayout(build);
+    return REQUIRED_PARTS.filter(part => !(ownWorld && part === 'ally') && !(noFights && (part === 'encounters' || part === 'bestiary')));
 }
 
 /** 'Brief only', 'In progress: 4 of 12 parts' or 'Ready to play'. */

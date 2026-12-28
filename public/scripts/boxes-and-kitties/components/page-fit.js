@@ -266,7 +266,7 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
     useMeasured(pager);
     let placed = null;
     function fit(page) {
-        slide.classList.remove('bk-page--tight', 'bk-page--bare');
+        slide.classList.remove('bk-page--tight', 'bk-page--bare', 'bk-page--low');
         const { node, beat, at: [i, offset] } = page;
         const ruling = [...node.children].find(kid => kid.matches('.bk-ruling'));
         if (ruling?.querySelector('.bk-roll-strip[open], .bk-callout-plaque')) {
@@ -290,7 +290,8 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
         // A line still being written may show only its last part here; the beat holds all of it.
         const speech = !page.verbatim && (beat?.kind === 'spoken' || beat?.tag === 'say' || beat?.tag === 'player');
         const { text, wrap } = speech ? speechText(beat.text) : { text: page.live ? beat.text : line.textContent };
-        const badge = h('span', { class: 'bk-bubble-part bk-num', text: '1/2' });
+        const whole = page;
+        const badge = h('span', { class: 'bk-bubble-part bk-num', text: page.count || '1/2' });
         const put = (part, list) => {
             line.firstChild.nodeValue = wrap && part ? `‘${part}’` : part;
             if (placed !== list) node.replaceChildren(...list);
@@ -333,10 +334,11 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
         if (sample && !fits(sample, story)) {
             let className = 'bk-page--tight';
             slide.classList.add(className);
-            // The words come before the role and the mood, which screen readers still hear.
-            if (head && !fits(sample, story)) {
-                className += ' bk-page--bare';
-                slide.classList.add('bk-page--bare');
+            // The words come before the role and the mood, which screen readers still hear, and then before the room around the name.
+            for (const step of head ? ['bk-page--bare', 'bk-page--low'] : []) {
+                if (fits(sample, story)) break;
+                className += ` ${step}`;
+                slide.classList.add(step);
             }
             if (!fits(sample, story)) {
                 // If even the first word cannot fit, do not make a page for every character.
@@ -357,6 +359,17 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
         let parts = text ? split(lead) : [{ from: 0, text }];
         // What comes before the words leaves room for a whole sentence, or takes a page of its own.
         if (lead.length && !/[.!?…]['’”")]*$/.test(parts[0].text)) parts = split(lead = []);
+        // A longer count such as '10/10' can wrap the heading, so the words are laid out again beside it.
+        const count = `${parts.length}/${parts.length}`;
+        if (parts.length > 1 && count.length > badge.textContent.length) {
+            const headed = head?.offsetHeight;
+            badge.textContent = count;
+            if (!head || head.offsetHeight !== headed) {
+                put(text, kids);
+                placed = null;
+                return fit({ ...whole, count });
+            }
+        }
         const last = parts.at(-1);
         if (parts.length < 2) badge.remove();
         const tail = !after.some(kid => kid.childNodes.length) || fits(last.text, [...(parts.length > 1 ? [] : lead), ...story, ...after]) ? after : [];

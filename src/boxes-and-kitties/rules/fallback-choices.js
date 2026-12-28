@@ -41,7 +41,7 @@ function proposalFrom(line, extra = {}) {
         reward: [...line.reward],
         kind: line.kind || 'act',
     };
-    for (const key of ['npc', 'item', 'flagOnSuccess', 'flagOnFailure']) {
+    for (const key of ['npc', 'item', 'flagOnSuccess', 'flagOnFailure', 'factOnSuccess']) {
         if (line[key] !== undefined && line[key] !== null) proposal[key] = line[key];
     }
     if (line.id) proposal.affordance = line.id;
@@ -172,7 +172,9 @@ export function proposeChoices(state, world, ctx) {
         return true;
     };
 
-    const progress = candidates.find(choice => choice.reward.includes('progress'))
+    const discovery = candidates.find(choice => choice.factOnSuccess && !state.revealedFacts?.includes(choice.factOnSuccess));
+    if (discovery) take(discovery);
+    const progress = candidates.find(choice => choice.reward.includes('progress') && !skills.has(choice.skill))
         ?? (pushOn && usable(pushOn) ? pushOn : null)
         ?? progressLines().find(usable);
     if (progress) take(progress);
@@ -206,7 +208,7 @@ export function proposeChoices(state, world, ctx) {
         const mend = [...candidates, ...genericLines(state, ctx)]
             .find(choice => choice.reward.includes('recover') && usable(choice) && !shapes.has(shapeKey(choice)));
         if (mend) {
-            const at = picked.findLastIndex(choice => !choice.reward.includes('progress'));
+            const at = picked.findLastIndex(choice => choice !== discovery && !choice.reward.includes('progress'));
             if (picked.length < TARGET_SET_SIZE + 1 && (at < 0 || picked.length < TARGET_SET_SIZE)) picked.push(mend);
             else if (at >= 0) picked.splice(at, 1, mend);
         }

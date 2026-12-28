@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-export const ART_MANIFEST_SHA256 = '068c0477c3d8aa084526e27dc568707c7b084706bd722c412b562f1587dc2d26';
+export const ART_MANIFEST_SHA256 = '4eed6e8b459c221efda435c674cc967aa1d168496fa105dc7b7faaf5b10b6e83';
 export const ART_MANIFEST_PATH = fileURLToPath(new URL('./manifest-v1.json', import.meta.url));
 
 const rawManifestBytes = fs.readFileSync(ART_MANIFEST_PATH);
@@ -43,6 +43,10 @@ export const SCENARIO_COVER_IDS = Object.freeze({
     'the-jade-stair': 'cover-jade-stair',
     'kneading-you': 'cover-kneading-you',
     'twelve-for-supper': 'cover-twelve-for-supper',
+    'the-pale-blue-envelope': 'cover-the-pale-blue-envelope',
+    'noon-at-midnight': 'cover-noon-at-midnight',
+    'doors-at-six': 'cover-doors-at-six',
+    'the-parcel-for-nobody': 'cover-the-parcel-for-nobody',
 });
 
 export const ENDING_PLATE_IDS = Object.freeze({

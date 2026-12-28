@@ -11,6 +11,10 @@ on:
       files:
         description: 'JSON array of exact browser test files, e.g. ["tests/panel-look.e2e.js"]; omit shards'
         type: string
+      bk_story_screens:
+        description: 'Save Boxes & Kitties story screenshots with the published artwork (focused files only)'
+        type: boolean
+        default: false
       nightly_preview:
         description: 'Preview nightly reporting on this ref without changing issues or saved timings'
         type: boolean
@@ -281,6 +285,7 @@ jobs:
           NECONYAN_SKIP_BROWSER_AUTO_LAUNCH: '1'
           RELEASE_E2E_REPORT: ${{ runner.temp }}/result.json
           RELEASE_E2E_COMMIT: ${{ needs.select.outputs.commit }}
+          NECONYAN_BK_STORY_SCREENSHOTS: ${{ inputs.bk_story_screens && inputs.files != '' && '1' || '0' }}
         run: |
           set -euo pipefail
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
@@ -330,6 +335,23 @@ jobs:
           name: release-e2e-result-${{ matrix.id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/result.json
           if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload story screenshots
+        if: ${{ !cancelled() && inputs.bk_story_screens && inputs.files != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-e2e-story-screens-${{ matrix.id }}-${{ github.run_attempt }}
+          path: tests/test-results/**/bk-pr-*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Upload Kamige party screenshots
+        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' && hashFiles('tests/test-results/**/kamige-my-party-*.png') != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kamige-party-screenshots-${{ matrix.id }}-${{ github.run_attempt }}
+          path: tests/test-results/**/kamige-my-party-*.png
           retention-days: 14
 
       - name: Upload desktop stage comparison

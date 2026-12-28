@@ -293,7 +293,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
         const liveBubble = activeSlide.locator(live);
         const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
         const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
-        const ruling = slides.locator('[aria-label="Ruling"]');
+        const ruling = slides.locator('.bk-ruling');
         const activeRuling = activeSlide.getByLabel('Ruling', { exact: true });
         /** The story words on the open page; empty while it shows only a ruling or a speaker's name. */
         const openWords = () => activeSlide.evaluate(slide => {
@@ -478,10 +478,9 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
         const redraws = stayOnRuling ? await page.locator(`${ROOT} .bk-story-pager .bk-pages`).evaluateHandle(track => {
             let probes = 0;
             const observer = new MutationObserver(records => {
+                // Probes added together are measured in one layout.
                 for (const record of records) {
-                    for (const node of record.addedNodes) {
-                        if (node.matches?.('.bk-page:not([data-bk-page-index])')) probes += 1;
-                    }
+                    if ([...record.addedNodes].some(node => node.matches?.('.bk-page:not([data-bk-page-index])'))) probes += 1;
                 }
             });
             observer.observe(track, { childList: true });

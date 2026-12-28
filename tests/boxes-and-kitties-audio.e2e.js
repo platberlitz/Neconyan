@@ -19,6 +19,7 @@ import { audioChapterFiles, buildPackFixture, makeWebpBytes, startPackServer } f
 const FANTASY = 'audio-music-fantasy';
 const HORROR = 'audio-music-horror';
 const SLOW_FILE_BYTES = 48 * 1024;
+const OPTIONAL_PACK_COUNT = CHAPTER_MAP.size + AUDIO_CHAPTER_MAP.size;
 
 function buildFixtures() {
     const routes = new Map();
@@ -104,7 +105,7 @@ async function hallPrompt(page, phone, info, prefix, { dismiss }) {
 
 async function downloadEverything(page, phone, info, prefix, packServer) {
     const panel = page.locator(`${ROOT} .bk-dl`);
-    await expect(panel.locator('[data-bk-dl-summary]')).toContainText('25 packs not installed', { timeout: 30000 });
+    await expect(panel.locator('[data-bk-dl-summary]')).toContainText(`${OPTIONAL_PACK_COUNT} packs not installed`, { timeout: 30000 });
     await page.waitForFunction(() => Boolean(document.querySelector('#bk-audio-stylesheet')?.sheet));
     await screenshot(page, info, `${prefix}-packs-download-all`);
     expect(await layoutProblems(page)).toEqual([]);
@@ -117,7 +118,7 @@ async function downloadEverything(page, phone, info, prefix, packServer) {
     await press(page, panel.locator('.bk-dl-go'), phone);
 
     await expect(panel.locator('[data-bk-dl-current]')).toContainText('Music: fantasy', { timeout: 60000 });
-    await expect(panel.locator('[data-bk-dl-count]')).toContainText(' of 25 packs');
+    await expect(panel.locator('[data-bk-dl-count]')).toContainText(` of ${OPTIONAL_PACK_COUNT} packs`);
     await screenshot(page, info, `${prefix}-packs-progress`);
     await press(page, panel.locator('.bk-dl-pause'), phone);
     await expect(panel).toHaveAttribute('data-bk-download-all', 'paused', { timeout: 15000 });

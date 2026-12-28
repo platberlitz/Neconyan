@@ -54,6 +54,14 @@ const WIL = 'sc-crown-of-thistles-wil-harrow';
 const TROLL = 'sc-crown-of-thistles-hill-troll';
 const PACK = new Set(['genre-high-fantasy']);
 const CROWN = { id: 'camp-1', frozen: { genre: 'high-fantasy', scenario: { id: 'crown-of-thistles' }, gm: { id: 'beau', kind: 'bundled' } } };
+const STORY_CAST_COUNTS = {
+    'kneading-you': 6,
+    'twelve-for-supper': 6,
+    'the-pale-blue-envelope': 7,
+    'noon-at-midnight': 6,
+    'doors-at-six': 4,
+    'the-parcel-for-nobody': 3,
+};
 
 describe('Boxes & Kitties prebuilt NPC expressions', () => {
     it('finds all 13 pictures of each of the 94 characters in the shipped manifest', () => {
@@ -61,7 +69,8 @@ describe('Boxes & Kitties prebuilt NPC expressions', () => {
         const people = [...cast.preservedCrownOfThistles8, ...cast.newScenario86];
         const installedChapters = new Set(ART_MANIFEST.chapters.map(chapter => chapter.id));
         assert.equal(people.length, 94);
-        assert.equal(getArtSearchIndex().scenarioExpressionsByBase.size, 94 + 12, 'and the people of the two kamige');
+        const storyCast = Object.values(STORY_CAST_COUNTS).reduce((sum, count) => sum + count, 0);
+        assert.equal(getArtSearchIndex().scenarioExpressionsByBase.size, 94 + storyCast + 9, 'including story casts and the nine Workroom portraits');
         for (const { name, scenarioId } of people) {
             const hit = matchScenarioSprite({ actor: { name }, scenarioId, installedChapters });
             assert.deepEqual(Object.keys(hit.expressions ?? {}).sort(), EXPRESSIONS, `${scenarioId}: ${name}`);
@@ -69,16 +78,23 @@ describe('Boxes & Kitties prebuilt NPC expressions', () => {
         }
     });
 
-    it('finds the neutral picture and all 11 feelings of everyone in the two bundled kamige', () => {
+    it('finds the neutral picture and all expected expressions for every story-pack character', () => {
         const { people } = JSON.parse(fs.readFileSync(new URL('../scripts/boxes-and-kitties-pack-details.json', import.meta.url), 'utf8'));
         const feelings = EXPRESSIONS.filter(name => !name.startsWith('combat-'));
-        assert.equal(Object.values(people).flat().length, 12);
+        assert.deepEqual(Object.fromEntries(Object.entries(people).map(([id, cast]) => [id, cast.length])), STORY_CAST_COUNTS);
         for (const [scenarioId, cast] of Object.entries(people)) {
-            for (const { id, name, head } of cast) {
-                const hit = matchScenarioSprite({ actor: { name }, scenarioId, installedChapters: new Set([`story-${scenarioId}`]) });
-                assert.equal(hit.assetId, id);
-                assert.deepEqual(Object.keys(hit.expressions ?? {}).sort(), feelings, name);
-                const rows = ART_MANIFEST.assets.filter(asset => asset.id === id || asset.baseAssetId === id);
+            const expected = scenarioId === 'the-pale-blue-envelope' ? EXPRESSIONS : feelings;
+            for (const { id, name, head, neutralSuffix = '' } of cast) {
+                const chapter = `story-${scenarioId}`;
+                const neutral = `${id}${neutralSuffix}`;
+                const hit = matchScenarioSprite({ actor: { name }, scenarioId, installedChapters: new Set([chapter]) });
+                assert.equal(hit.assetId, neutral);
+                assert.equal(hit.url, `${ASSET}${neutral}`);
+                assert.deepEqual(Object.keys(hit.expressions ?? {}).sort(), expected, name);
+                for (const expression of expected) assert.equal(hit.expressions[expression], `${ASSET}${id}-${expression}`, `${name}: ${expression}`);
+                const rows = ART_MANIFEST.assets.filter(asset => asset.id === neutral || asset.baseAssetId === neutral);
+                assert.deepEqual(rows.map(row => row.id).sort(), [neutral, ...expected.map(expression => `${id}-${expression}`)].sort(), name);
+                assert.ok(rows.every(row => row.chapter === chapter), `${name} stays in their story pack`);
                 assert.ok(rows.every(row => row.head.top === head.top && row.head.h === head.h), `${name} keeps one size and place`);
                 assert.equal(matchScenarioSprite({ actor: { name }, scenarioId, installedChapters: new Set(['covers-stories']) }), null);
             }

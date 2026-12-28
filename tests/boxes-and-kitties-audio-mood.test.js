@@ -184,6 +184,8 @@ describe('Boxes & Kitties sound effect slots', () => {
         expect(viewEvents(hit, spell)).toEqual([{ type: 'battle', data: { kind: 'spell' } }]);
         expect(viewEvents(before, table({ phase: 'awaiting-advance' }))).toEqual([{ type: 'act-break', data: {} }]);
         expect(viewEvents(before, table({ status: 'ending', ending: { class: 'victory' } }))).toEqual([{ type: 'ending', data: { class: 'victory' } }]);
+        const [quiet] = viewEvents(before, table({ status: 'ending', ending: { class: 'defeat', quiet: true } }));
+        expect(cuesForEvent(quiet.type, quiet.data)).toEqual([{ cue: 'page-next', delayMs: 0 }]);
         expect(viewEvents(before, table({ phase: 'awaiting-advance' }, 'camp-2'))).toEqual([]);
         expect(viewEvents(null, before)).toEqual([]);
     });

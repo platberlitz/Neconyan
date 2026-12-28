@@ -11,9 +11,10 @@ import { isMemberId, MAX_STARTERS } from '../rules/party.js';
 import { ROLES } from '../rules/tables/battle-v1.js';
 import { checkPuzzle } from '../rules/puzzles.js';
 import { PUZZLES_MAX } from './puzzles.js';
+import { isHouseGmIdentity } from '../content/gm-wardrobe.js';
 
 export const CAST_MIN = 6;
-export const CAST_MAX = 8;
+const CAST_MAX = 8;
 export const MIN_AFFORDANCES = 4;
 export const LOOT_BONUS_MIN = 5;
 export const LOOT_BONUS_MAX = 15;
@@ -99,6 +100,11 @@ export function settableFlags(sealed) {
     for (const encounter of list(sealed?.encounters)) {
         for (const flag of [encounter.rewards?.flag, encounter.onYield, encounter.captureBranch]) if (flag) flags.add(flag);
     }
+    if (sealed?.noFights) {
+        for (const lead of list(sealed.puzzles)) {
+            for (const effect of list(lead?.rewards)) if (effect?.type === 'flag.set' && effect.id) flags.add(effect.id);
+        }
+    }
     // A kamige also sets flags by its decisions, its written lines, its hearings and its questions.
     const decisions = list(sealed?.kamige?.chart?.scenes).flatMap(scene => list(scene.decisions));
     const said = [...decisions.flatMap(decision => list(decision.options)), ...Object.values(sealed?.kamige?.talks ?? {}).flatMap(list),
@@ -147,10 +153,10 @@ function lootErrors(item, where) {
 /**
  * Stage 4 checks. Returns the world with unreachable endings dropped.
  * @param {object} world bk.world/1
- * @param {{minCast?: number}} [options]
+ * @param {{minCast?: number, brought?: number}} [options] brought: how many of the cast the player brought along, who never count towards the most
  * @returns {{ok: boolean, errors: string[], dropped: string[], world: object}}
  */
-export function checkWorld(world, { minCast = CAST_MIN } = {}) {
+export function checkWorld(world, { minCast = CAST_MIN, brought = 0 } = {}) {
     const errors = [];
     const out = clone(world ?? {});
     const sealed = out.sealed ?? {};
@@ -160,10 +166,11 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
 
     const cast = list(sealed.cast);
     const castIds = unique(errors, 'cast', cast.map(entry => entry.id));
+    unique(errors, 'cast.houseFace', cast.filter(entry => entry.houseFace !== undefined).map(entry => entry.houseFace));
     const locations = list(sealed.locations);
     const locationIds = unique(errors, 'locations', locations.map(entry => entry.id));
 
-    if (cast.length < minCast || cast.length > CAST_MAX) errors.push('cast:count');
+    if (cast.length < minCast || cast.length - brought > CAST_MAX) errors.push('cast:count');
     if (!cast.some(entry => entry.key === true)) errors.push('cast:key');
     for (const entry of cast) {
         const where = `cast.${entry.id}`;
@@ -175,6 +182,7 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         if (!Number.isInteger(entry.health) || entry.health < 4 || entry.health > 60) errors.push(`${where}:health`);
         if (!locationIds.has(entry.location)) errors.push(`${where}:home`);
         if (entry.starter !== undefined && typeof entry.starter !== 'boolean') errors.push(`${where}:starter`);
+        if (entry.houseFace !== undefined && (typeof entry.houseFace !== 'string' || !isHouseGmIdentity(entry.houseFace))) errors.push(`${where}:houseFace`);
         if (entry.recruitable !== undefined) {
             const terms = entry.recruitable;
             if (!terms || typeof terms !== 'object' || Array.isArray(terms)) errors.push(`${where}:recruitable`);
@@ -214,6 +222,7 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
 
     const acts = list(sealed.acts);
     if (acts.length !== 3) errors.push('acts:count');
+    if (sealed.start !== undefined && (!locationIds.has(sealed.start) || !list(acts[0]?.locations).includes(sealed.start))) errors.push('start:not-in-act-1');
     const lootIds = [];
     acts.forEach((act, index) => {
         const where = `act.${index + 1}`;
@@ -225,6 +234,10 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         else if (!graphConnected(actLocations, edges)) errors.push(`${where}:unreachable`);
         const pushOn = act.pushOn;
         if (!pushOn || affordanceErrors(pushOn, `${where}.push`, castIds).length || !list(pushOn.reward).includes('progress')) errors.push(`${where}:push_on`);
+        if (act.arrival !== undefined) {
+            if (index === 0 || !Array.isArray(act.arrival) || !act.arrival.length || act.arrival.length > 4) errors.push(`${where}:arrival`);
+            for (const line of list(act.arrival)) textOk(errors, `${where}.arrival`, line, TEXT_CAPS.long);
+        }
         for (const beat of list(act.beats)) textOk(errors, `${where}.beat`, beat, TEXT_CAPS.text);
         const loot = list(act.lootTable);
         if (loot.length < 3) errors.push(`${where}:loot`);
@@ -329,8 +342,10 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         if (!SLUG.test(String(ending.id ?? ''))) found.push(`${where}:id`);
         if (!ENDING_CLASSES.has(ending.class)) found.push(`${where}:class`);
         if (!isText(ending.title, TEXT_CAPS.name)) found.push(`${where}:title`);
-        // A kamige without routes keeps one ending for when no other was reached.
-        if (ending.when !== undefined || !sealed.kamige || sealed.kamige.routes) found.push(...conditionErrors(ending.when, where));
+        // A kamige without routes keeps a fallback. Doors at Six also supplies
+        // an unconditional landing for a partial result or a called-off evening.
+        const needsCondition = sealed.noFights ? !['pyrrhic', 'defeat'].includes(ending.class) : !sealed.kamige || sealed.kamige.routes;
+        if (ending.when !== undefined || needsCondition) found.push(...conditionErrors(ending.when, where));
         if (found.length) {
             errors.push(...found);
             return false;

@@ -14,7 +14,14 @@ const talkTo = (name, chip) => [
     chip?.talk?.new ? tag('New', 'new') : null,
 ];
 
-// A talk at the table: a picked line shows at once, its reply pending.
+export const talkPips = (left, max, gone) => h('span', { class: 'bk-talk-patience' }, [
+    h('span', { class: 'bk-talk-label', text: 'Patience' }),
+    h('span', { class: 'bk-talk-pips', role: 'img', 'aria-label': patienceLabel(left, max) }, Array.from({ length: Math.max(max, left) }, (_, i) => h('span', {
+        dataset: { bkOn: String(i < left), ...(gone && i >= gone.from && i < gone.to ? { bkLost: 'true' } : {}) },
+    }))),
+]);
+export const talkHead = (name, patience) => h('div', { class: 'bk-talk-head' }, [...talkTo(name), patience]);
+
 export function createTalk(ctx) {
     const bubbleBeats = new WeakMap();
     let pending = null;
@@ -35,7 +42,7 @@ export function createTalk(ctx) {
             const node = h('button', {
                 type: 'button',
                 class: 'bk-talk-chip',
-                dataset: { choiceId: chip.id },
+                dataset: { choiceId: chip.id, ...(chip.talk?.role === 'companion' ? { bkTraveller: 'true' } : {}) },
                 disabled: locked,
                 onclick: () => {
                     for (const other of chips) other.disabled = true;
@@ -47,14 +54,6 @@ export function createTalk(ctx) {
         });
         return h('div', { class: 'bk-talk-row', role: 'group', 'aria-label': 'Talk' }, chips);
     }
-
-    const pips = (left, max, gone) => h('span', { class: 'bk-talk-patience' }, [
-        h('span', { class: 'bk-talk-label', text: 'Patience' }),
-        h('span', { class: 'bk-talk-pips', role: 'img', 'aria-label': patienceLabel(left, max) }, Array.from({ length: Math.max(max, left) }, (_, i) => h('span', {
-            dataset: { bkOn: String(i < left), ...(gone && i >= gone.from && i < gone.to ? { bkLost: 'true' } : {}) },
-        }))),
-    ]);
-    const head = (name, patience) => h('div', { class: 'bk-talk-head' }, [...talkTo(name), patience]);
 
     function log(npc, { kind, label, spoken, typed, reply, expression }) {
         const item = ITEM_KINDS.has(kind);
@@ -75,7 +74,6 @@ export function createTalk(ctx) {
         ]);
     }
 
-    // A checked line is an ordinary plaque with its odds; the others say no number.
     function line(choice, state) {
         const onclick = () => send({ choiceId: choice.id }, { kind: choice.kind, label: choice.text, chosen: choice.id });
         const node = Number.isInteger(choice.target) ? plaque(choice, { state, onChoose: onclick }) : h('button', {
@@ -94,6 +92,7 @@ export function createTalk(ctx) {
     async function send(body, words) {
         const state = view().state;
         if (pending || state.phase !== 'awaiting-choice') return null;
+        const name = live()?.name || '';
         const prevSaid = said;
         said = words.label || '';
         pending = words;
@@ -116,7 +115,6 @@ export function createTalk(ctx) {
         const landed = late && !writing() && last?.lines?.at(-1)?.reply;
         if (late && !landed) waited = closeKey(last);
         ctx.refresh();
-        const name = (live() || last)?.name || '';
         if (told) ctx.say([told.reply?.text || landed, told.ended && endedLine(told.ended, name)].filter(Boolean).join(' '));
         return result;
     }
@@ -143,7 +141,7 @@ export function createTalk(ctx) {
         if (!reply) waited = closeKey(last);
         else if (waited === closeKey(last)) waited = ctx.say(reply);
         return h('div', { class: 'bk-talk', dataset: { bkEnded: last.reason || 'left' } }, [
-            head(name, gone && pips(0, gone.max, { from: 0, to: Math.max(1, gone.patience) })),
+            talkHead(name, gone && talkPips(0, gone.max, { from: 0, to: Math.max(1, gone.patience) })),
             entry && log(last.npc, { ...entry, reply }),
             h('p', { class: 'bk-talk-end', role: 'status', text: endedLine(last.reason, name) }),
         ]);
@@ -171,7 +169,7 @@ export function createTalk(ctx) {
             ctx.focus(beatsForLines([{ tag: 'say', speaker: talk.npc, ...(replyExpr ? { expression: replyExpr } : {}), text: reply || name }], '', view())[0] || null);
         }
         const node = h('div', { class: 'bk-talk', dataset: { bkPending: String(locked) } }, [
-            head(name, pips(talk.patience, talk.max, lost?.exchange === talk.exchange && lost)),
+            talkHead(name, talkPips(talk.patience, talk.max, lost?.exchange === talk.exchange && lost)),
             last && log(talk.npc, { ...last, reply, expression: replyExpr }),
             wait && h('p', { class: 'bk-talk-wait', role: 'status' }, [
                 h('strong', { 'data-i18n-ignore': 'true', text: name }),

@@ -1,4 +1,5 @@
 import { button, h, heading, icon, sectionTitle } from '../ui.js';
+import { crowdNote } from '../shared/kamige-cast.js';
 import { lengthLabel, ordered, tierLabel, tierNote } from '../shared/labels.js';
 import { createGmPicker } from './gm-picker.js';
 import { createPersonaPicker } from './persona-picker.js';
@@ -190,6 +191,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         matchGmOutfitToGenre: draft.matchGmOutfitToGenre,
         onPick: (_gm, meta) => {
             renderGmOutfitHint();
+            refreshGmInStory();
             refreshTerms();
             advance.reveal([inStoryField, pagerNextButton], { origin: meta?.origin, key: 'gm:choice' });
         },
@@ -301,6 +303,30 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         h('span', { text: 'Use downloaded art' }),
     ]);
 
+    const storyGenders = new Map();
+    const storyGenderRows = h('div', { hidden: true });
+    function renderStoryGenders() {
+        storyGenderRows.hidden = !card?.storyGenders;
+        if (storyGenderRows.hidden) {
+            storyGenderRows.replaceChildren();
+            return;
+        }
+        if (!storyGenders.has(card.id)) {
+            const saved = resume?.scenarioId === card.id ? resume.storyGenders : null;
+            storyGenders.set(card.id, { ...card.storyGenders, ...saved });
+        }
+        const picked = storyGenders.get(card.id);
+        const genders = { male: 'Male', female: 'Female', neutral: 'Neutral' };
+        storyGenderRows.replaceChildren(
+            ...Object.entries({ miso: 'Miso', taro: 'Taro', nori: 'Nori' }).map(([id, name]) => h('label', { class: 'bk-field' }, [
+                h('span', { class: 'bk-field-label', text: name }),
+                h('select', { onchange: event => { picked[id] = event.target.value; }, class: 'text_pole' },
+                    Object.entries(genders).map(([value, text]) => h('option', { value, text, selected: picked[id] === value }))),
+            ])),
+            h('p', { class: 'bk-hint', text: 'This is for this game. Your choice on Home stays as it is.' }),
+        );
+    }
+
     const openingArtInput = h('input', {
         type: 'checkbox',
         id: 'bk-setup-opening-art',
@@ -353,12 +379,13 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         powersPanel.reset();
         sheetEditor?.reset();
         picker.setOutfitPreview({ genre: card?.genre || '', matchGmOutfitToGenre: draft.matchGmOutfitToGenre });
+        renderStoryGenders();
         renderArtPrompt();
         renderGmOutfitHint();
         renderRules();
+        refreshGmInStory();
         refreshTerms();
         refreshBegin();
-        castPicker?.setAuthoredCompanion(draft.gmInStory);
         if (card && meta?.origin === 'activate') {
             advance.reveal([useArtPacksRow, pagerNextButton], { origin: 'activate', key: 'story:scenario' });
         }
@@ -462,7 +489,29 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ].filter(Boolean);
     }
 
+    function linkedGm() {
+        const gm = picker.current();
+        const name = gm?.kind === 'custom' && gm.displayName?.normalize('NFKC').trim().toLowerCase();
+        return card?.houseFaces?.find(person => person.id === gm?.id || person.name.toLowerCase() === name);
+    }
+    const extraCompanion = () => draft.gmInStory && !linkedGm();
+
+    function refreshGmInStory() {
+        const linked = linkedGm();
+        inStory.disabled = Boolean(linked);
+        inStory.checked = Boolean(linked) || draft.gmInStory;
+        inStoryNote.textContent = linked?.id === 'mecha-kris'
+            ? 'Mecha-Kris is already in this story.'
+            : linked ? `${linked.name} is already in this story.` : gmStoryHelp;
+        castPicker?.setAuthoredCompanion(draft.gmInStory && !linked);
+    }
+
     function refreshTerms() {
+        const companion = extraCompanion();
+        const mainCount = (draft.castSelection?.starters || 0) + Number(companion);
+        const crowd = kamige ? crowdNote(draft.castSelection?.count) : mainCount > 3
+            ? `Large main cast (${mainCount} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`
+            : '';
         terms.replaceChildren(...[
             h('li', { text: `Scenario: ${card?.title || 'None chosen'}` }),
             ...(Array.isArray(card?.startingAllies) && card.startingAllies.length > 0
@@ -476,7 +525,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             h('li', { text: card?.picks?.gm
                 ? 'Game Master: chosen by the surprise'
                 : `Game Master: ${picker.current()?.displayName || 'the house Game Master'}` }),
-            draft.gmInStory ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
+            companion ? h('li', { text: 'Your Game Master travels with you and can fall like anyone else.' }) : null,
             draft.personaMode === 'brief' ? h('li', { text: 'Write for me: Brief reactions. The Game Master can write short spoken lines and reactions for your character (choices and rules stay locked).' }) : null,
             draft.personaMode === 'full' ? h('li', { text: 'Write for me: Full character. The Game Master writes your dialogue, actions and thoughts until your next choice (choices and rules stay locked).' }) : null,
             draft.openingArt ? h('li', { text: 'Draw the first scene: queued in the background with Quick Image Gen.' }) : null,
@@ -491,10 +540,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                         ? 'Invited library cast: 1 guest (read-only snapshot; rotates in automatically).'
                         : `Invited library cast: ${draft.castSelection.count} guests (read-only snapshot; rotates in automatically, with one prioritised guest).`,
             }) : null,
-            ((draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)) > 3 ? h('li', {
-                class: 'bk-setup-large-cast-warn',
-                text: `Large main cast (${(draft.castSelection?.starters || 0) + (draft.gmInStory ? 1 : 0)} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest wait at camp (swappable at act breaks).`,
-            }) : null,
+            crowd ? h('li', { class: 'bk-setup-large-cast-warn', text: crowd }) : null,
             h('li', { text: kamige?.saves ?? 'You can save once. Load that save as often as you like, even after the adventure ends. A roll already made stays the same.' }),
             h('li', { text: kamige?.rolls ?? 'Every roll is final. Rerolls follow the difficulty you chose.' }),
             h('li', { text: kamige?.ending ?? 'The ending is permanent. Play again starts a separate copy from the beginning or your saved checkpoint.' }),
@@ -577,7 +623,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         class: 'bk-accept-box',
         onchange: event => {
             draft.gmInStory = event.target.checked;
-            castPicker?.setAuthoredCompanion(draft.gmInStory);
+            castPicker?.setAuthoredCompanion(extraCompanion());
             refreshTerms();
         },
     });
@@ -709,12 +755,14 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         ]))),
     ]);
 
+    const gmStoryHelp = 'They walk beside you and can lend a hand a few times. They get hurt, and they can die. They know only what you know.';
+    const inStoryNote = h('p', { class: 'bk-quiet bk-gm-story-note', text: gmStoryHelp });
     const inStoryField = h('div', { class: 'bk-gm-story' }, [
         h('label', { class: 'bk-accept', for: 'bk-setup-gm-story' }, [
             inStory,
             h('span', { text: 'Put your Game Master in the story' }),
         ]),
-        h('p', { class: 'bk-quiet bk-gm-story-note', text: 'They walk beside you and can lend a hand a few times. They get hurt, and they can die. They know only what you know.' }),
+        inStoryNote,
     ]);
 
     const writeForPlayerField = personaModeField({
@@ -761,6 +809,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
+            ...(card.storyGenders ? { storyGenders: storyGenders.get(card.id) } : {}),
             ...(simple() ? {} : { levels: draft.levels === 'off' ? { enabled: false } : { pace: draft.levels, ...(card.source === 'build' ? { startLevel: draft.startLevel } : {}) }, chatroom: draft.chatroom }),
             writeForPlayer: draft.personaMode !== 'off',
             personaMode: draft.personaMode,
@@ -954,8 +1003,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                 const pickerInstance = castPicker = mod.createCastPicker({
                     api,
                     signal,
-                    hasAuthoredCompanion: draft.gmInStory,
+                    hasAuthoredCompanion: extraCompanion(),
                     initialSelection: draft.castSelection?.id ?? null,
+                    novel: Boolean(kamige),
                     written: () => kamige && card?.source === 'bundled',
                     onChange: next => {
                         if (castPicker !== pickerInstance) return;
@@ -1037,7 +1087,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         {
             id: 'story',
             label: 'Story',
-            nodes: [sectionTitle('Scenario'), gallery.element, useArtPacksRow, openingArtRow, autoArtRow, artPrompt],
+            nodes: [sectionTitle('Scenario'), gallery.element, storyGenderRows, useArtPacksRow, openingArtRow, autoArtRow, artPrompt],
         },
         {
             id: 'gm',
@@ -1260,16 +1310,16 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         draft.startLevel = lv.startLevel || 1;
         useCast(made.build?.cast || null);
         const { focus, bonds } = read?.build?.brief?.kamige ?? {};
-        pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, locks: {}, focus, bonds: focus !== 'mystery' || bonds === true });
+        pickScenario({ ...scenario, id, source: 'build', draftId: made.id, build: made.build, art: made.art, storyGenders: made.storyGenders, locks: {}, focus, bonds: focus !== 'mystery' || bonds === true });
         kamige?.show(card);
         done?.();
-        wizardPager.go(1);
+        wizardPager.go(made.storyGenders ? 0 : 1);
     }
 
     const previous = resume?.previous;
     const restoredBuild = previous?.build?.id === resume?.scenarioId && previous?.build;
     const selected = restoredBuild
-        ? { ...previous.scenario, id: previous.build.id, source: 'build', draftId: previous.id, build: previous.build, art: previous.art, locks: {}, focus: resume.focus, bonds: resume.bonds }
+        ? { ...previous.scenario, id: previous.build.id, source: 'build', draftId: previous.id, build: previous.build, art: previous.art, storyGenders: previous.storyGenders, locks: {}, focus: resume.focus, bonds: resume.bonds }
         : surpriseCardForDraft(previous) || gallery.current();
     pickScenario(selected);
     if (resume) {
@@ -1277,7 +1327,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         if (resume.gm) picker.select(resume.gm);
         if (resume.persona?.id) personaPicker.select(resume.persona.id, resume.persona.noteIds);
         nameInput.value = draft.name = String(resume.name ?? '').slice(0, 200);
-        inStory.checked = draft.gmInStory = resume.gmInStory === true;
+        draft.gmInStory = resume.gmInStory === true;
         if (archetypes.some(item => item.id === resume.archetype)) archetypeControl.select?.(resume.archetype);
         if (!card?.locks?.tier && tiers.some(item => item.id === resume.tier)) draft.tier = resume.tier;
         if (!card?.locks?.length && lengths.some(item => item.id === resume.length)) draft.length = resume.length;
@@ -1289,6 +1339,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             useCast({ id, revision, manifestHash, count: items.length, starters, guests: items.length - starters });
         }
         castPickerDrawer.open = resume.castOpen === true;
+        refreshGmInStory();
         renderRules();
         refreshTerms();
         refreshBegin();
@@ -1314,6 +1365,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         const persona = personaPicker.current();
         return {
             scenarioId, name, gmInStory, archetype, tier, length, intensity, startLevel,
+            storyGenders: storyGenders.get(scenarioId),
             gm: picker.current()?.id,
             persona: persona ? { id: persona.id, noteIds: persona.noteIds } : null,
             draftId: card?.draftId,

@@ -11,6 +11,7 @@ import {
     WORKSHOP_FACES,
     assignCampaignAssetSlots,
     deleteCampaignAsset,
+    normaliseLook,
     readAssetManifest,
     resolveCampaignOrArchiveDir,
     saveCampaignAsset,
@@ -145,7 +146,7 @@ function removeObject(root, assetId) {
  * Writes several faces of one set with a single index update. A face written
  * after `since` (a revision tick) is newer work and is left alone.
  */
-export async function putLibraryFaces(root, { kind, owner, outfit = '', name = '', variant = null, faces = [], source = 'qig', since } = {}) {
+export async function putLibraryFaces(root, { kind, owner, outfit = '', name = '', variant = null, faces = [], source = 'qig', since, looks = null } = {}) {
     for (const item of faces) {
         if (!FACE_SET.has(item.face)) throw new StoreError(400, 'bad_slot', 'That expression is not valid.');
         if (!item.bytes?.length) throw new StoreError(400, 'bad_image', 'That picture is empty.');
@@ -188,6 +189,7 @@ export async function putLibraryFaces(root, { kind, owner, outfit = '', name = '
             if (staged.length) {
                 set.name = String(name || set.name || '').slice(0, 80);
                 if (variant?.noteId) set.variant = { kind: 'note', noteId: String(variant.noteId).slice(0, 120), label: String(variant.label || set.variant?.label || '').slice(0, 80) };
+                if (looks?.length) set.looks = looks.slice(0, 1).map(normaliseLook);
                 library.sets[key] = set;
                 writeLibrary(root, library);
             }

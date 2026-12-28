@@ -57,11 +57,25 @@ function createMockResponse() {
     return response;
 }
 
+const LINUX_PORT_HEX = {
+    5555: '15B3',
+    5556: '15B4',
+    5557: '15B5',
+    5558: '15B6',
+};
+
 function createLinuxTcpTable(state = '01') {
     return [
         '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode',
         `   0: 0100007F:1F90 0200007F:15B3 ${state} 00000000:00000000 00:00000000 00000000   100        0 0`,
     ].join('\n');
+}
+
+function createLinuxTcpTableEntries(entries) {
+    const header = '  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode';
+    const rows = entries.map((entry, index) => `   ${index}: 0100007F:1F90 0200007F:${LINUX_PORT_HEX[entry.port]} ${entry.state ?? '01'} 00000000:00000000 00:00000000 00000000   100        0 0`);
+
+    return [header, ...rows].join('\n');
 }
 
 function createEmptyLinuxTable() {
@@ -217,6 +231,202 @@ describe('isSocketAddressConnected', () => {
         await expect(isSocketConnected(clearedSocket)).resolves.toBe(true);
         await expect(isSocketAddressConnected(address)).resolves.toBe(false);
     });
+
+    test('warm cache miss refreshes once and detects a newly established socket across entry points', async () => {
+        mockPlatform.mockReturnValue('linux');
+        let includeSocketB = false;
+        mockReadFile.mockImplementation(async file => {
+            if (file !== '/proc/net/tcp') {
+                return createEmptyLinuxTable();
+            }
+
+            return includeSocketB
+                ? createLinuxTcpTableEntries([{ port: 5555 }, { port: 5556 }])
+                : createLinuxTcpTableEntries([{ port: 5555 }]);
+        });
+
+        const socketA = createSocket({ remotePort: 5555 });
+        const socketB = createSocket({ remotePort: 5556 });
+        const addrB = testExports.getSocketAddress(socketB);
+
+        // 1. isSocketAddressConnected
+        await expect(isSocketConnected(socketA)).resolves.toBe(true);
+        includeSocketB = true;
+        await expect(isSocketAddressConnected(addrB)).resolves.toBe(true);
+
+        // 2. isSocketConnected (fresh warm cache)
+        testExports.clearConnectionTableCache();
+        includeSocketB = false;
+        await expect(isSocketConnected(socketA)).resolves.toBe(true);
+        includeSocketB = true;
+        await expect(isSocketConnected(socketB)).resolves.toBe(true);
+    });
+
+    test('warm cache miss still detects a genuine disconnect immediately', async () => {
+        mockPlatform.mockReturnValue('linux');
+        mockReadFile.mockImplementation(async file => file === '/proc/net/tcp'
+            ? createLinuxTcpTableEntries([{ port: 5555 }, { port: 5556, state: '08' }])
+            : createEmptyLinuxTable());
+
+        const socketA = createSocket({ remotePort: 5555 });
+        const addrB = testExports.getSocketAddress(createSocket({ remotePort: 5556 }));
+
+        await expect(isSocketConnected(socketA)).resolves.toBe(true);
+        await expect(isSocketAddressConnected(addrB)).resolves.toBe(false);
+    });
+
+    test('cold cache miss on a genuine disconnect performs only one OS table read', async () => {
+        mockPlatform.mockReturnValue('linux');
+        mockReadFile.mockImplementation(async file => file === '/proc/net/tcp'
+            ? createLinuxTcpTable('08')
+            : createEmptyLinuxTable());
+
+        const address = testExports.getSocketAddress(createSocket());
+        await expect(isSocketAddressConnected(address)).resolves.toBe(false);
+        expect(mockReadFile).toHaveBeenCalledTimes(2);
+
+        testExports.clearConnectionTableCache();
+        mockPlatform.mockReturnValue('win32');
+        mockExecFile.mockImplementation((command, args, options, callback) => {
+            callback(null, '  TCP    127.0.0.1:8080    127.0.0.2:5555    CLOSE_WAIT    1234\n', '');
+        });
+
+        await expect(isSocketAddressConnected(address)).resolves.toBe(false);
+        expect(mockExecFile).toHaveBeenCalledTimes(1);
+    });
+
+    test('in-flight cold-cache joiners coalesce onto a single refresh on win32', async () => {
+        mockPlatform.mockReturnValue('win32');
+        let resolveFirstNetstat;
+        let callCount = 0;
+
+        mockExecFile.mockImplementation((command, args, options, callback) => {
+            callCount++;
+            if (callCount === 1) {
+                resolveFirstNetstat = callback;
+                return;
+            }
+
+            callback(
+                null,
+                [
+                    '  TCP    127.0.0.1:8080    127.0.0.2:5555    ESTABLISHED    1234',
+                    '  TCP    127.0.0.1:8080    127.0.0.2:5556    ESTABLISHED    1234',
+                ].join('\n'),
+                '',
+            );
+        });
+
+        const addrA = testExports.getSocketAddress(createSocket({ remotePort: 5555 }));
+        const addrB = testExports.getSocketAddress(createSocket({ remotePort: 5556 }));
+        const addrMissing = testExports.getSocketAddress(createSocket({ remotePort: 5557 }));
+
+        const firstPromise = isSocketAddressConnected(addrA);
+        const secondPromise = isSocketAddressConnected(addrB);
+        const missingPromise = isSocketAddressConnected(addrMissing);
+
+        expect(mockExecFile).toHaveBeenCalledTimes(1);
+        resolveFirstNetstat(null, '  TCP    127.0.0.1:8080    127.0.0.2:5555    ESTABLISHED    1234\n', '');
+
+        await expect(Promise.all([firstPromise, secondPromise, missingPromise])).resolves.toEqual([true, true, false]);
+        expect(mockExecFile).toHaveBeenCalledTimes(2);
+    });
+
+    test('concurrent misses on the same stale cache on win32 coalesce to a single netstat refresh even past expiresAt', async () => {
+        jest.useFakeTimers();
+        try {
+            mockPlatform.mockReturnValue('win32');
+            let callCount = 0;
+            let deferredCallback;
+
+            mockExecFile.mockImplementation((command, args, options, callback) => {
+                callCount++;
+                if (callCount === 1) {
+                    callback(null, '  TCP    127.0.0.1:8080    127.0.0.2:5555    ESTABLISHED    1234\n', '');
+                    return;
+                }
+
+                deferredCallback = callback;
+                jest.advanceTimersByTime(60);
+            });
+
+            const addrA = testExports.getSocketAddress(createSocket({ remotePort: 5555 }));
+            const addrB = testExports.getSocketAddress(createSocket({ remotePort: 5556 }));
+            const addrC = testExports.getSocketAddress(createSocket({ remotePort: 5557 }));
+            const addrD = testExports.getSocketAddress(createSocket({ remotePort: 5558 }));
+
+            await expect(isSocketAddressConnected(addrA)).resolves.toBe(true);
+            jest.advanceTimersByTime(10);
+
+            const resultsPromise = Promise.all([
+                isSocketAddressConnected(addrB),
+                isSocketAddressConnected(addrC),
+                isSocketAddressConnected(addrD),
+            ]);
+
+            while (!deferredCallback) {
+                await Promise.resolve();
+            }
+
+            deferredCallback(
+                null,
+                [
+                    '  TCP    127.0.0.1:8080    127.0.0.2:5555    ESTABLISHED    1234',
+                    '  TCP    127.0.0.1:8080    127.0.0.2:5556    ESTABLISHED    1234',
+                    '  TCP    127.0.0.1:8080    127.0.0.2:5557    ESTABLISHED    1234',
+                ].join('\n'),
+                '',
+            );
+
+            await expect(resultsPromise).resolves.toEqual([true, true, false]);
+            expect(mockExecFile).toHaveBeenCalledTimes(2);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    test('refresh fails open on netstat error and evicts cache so subsequent calls retry', async () => {
+        mockPlatform.mockReturnValue('win32');
+        jest.spyOn(console, 'debug').mockImplementation(() => undefined);
+
+        let callCount = 0;
+        mockExecFile.mockImplementation((command, args, options, callback) => {
+            callCount++;
+            if (callCount === 1) {
+                callback(null, '  TCP    127.0.0.1:8080    127.0.0.2:5555    ESTABLISHED    1234\n', '');
+                return;
+            }
+            if (callCount === 2) {
+                callback(new Error('netstat failed'), '', '');
+                return;
+            }
+
+            callback(null, '  TCP    127.0.0.1:8080    127.0.0.2:5555    ESTABLISHED    1234\n', '');
+        });
+
+        const addrA = testExports.getSocketAddress(createSocket({ remotePort: 5555 }));
+        const addrB = testExports.getSocketAddress(createSocket({ remotePort: 5556 }));
+
+        await expect(isSocketAddressConnected(addrA)).resolves.toBe(true);
+        await expect(isSocketAddressConnected(addrB)).resolves.toBe(true);
+        await expect(isSocketAddressConnected(addrB)).resolves.toBe(false);
+        expect(mockExecFile).toHaveBeenCalledTimes(3);
+
+        testExports.clearConnectionTableCache();
+        callCount = 0;
+        mockExecFile.mockImplementation((command, args, options, callback) => {
+            callCount++;
+            if (callCount === 1) {
+                callback(null, '  TCP    127.0.0.1:8080    127.0.0.2:5555    ESTABLISHED    1234\n', '');
+                return;
+            }
+
+            callback(null, '  TCP    127.0.0.1:8080    127.0.0.2:5555    HERGESTELLT    1234\n', '');
+        });
+
+        await expect(isSocketAddressConnected(addrA)).resolves.toBe(true);
+        await expect(isSocketAddressConnected(addrB)).resolves.toBe(true);
+    });
 });
 
 describe('pollSocketConnection', () => {
@@ -299,6 +509,51 @@ describe('pollSocketConnection', () => {
         expect(disconnectHandler).toHaveBeenCalledTimes(1);
 
         stopPolling();
+    });
+
+    test('does not fire onDisconnect for a new socket during a warm 50 ms cache', async () => {
+        mockPlatform.mockReturnValue('linux');
+        let includeSocketB = false;
+        mockReadFile.mockImplementation(async file => {
+            if (file !== '/proc/net/tcp') {
+                return createEmptyLinuxTable();
+            }
+
+            return includeSocketB
+                ? createLinuxTcpTableEntries([{ port: 5555 }, { port: 5556 }])
+                : createLinuxTcpTableEntries([{ port: 5555 }]);
+        });
+
+        await expect(isSocketConnected(createSocket({ remotePort: 5555 }))).resolves.toBe(true);
+
+        includeSocketB = true;
+        const disconnectHandler = jest.fn();
+        const stopPolling = pollSocketConnection(createSocket({ remotePort: 5556 }), 50, disconnectHandler);
+        try {
+            await new Promise(resolve => setImmediate(resolve));
+            expect(disconnectHandler).not.toHaveBeenCalled();
+        } finally {
+            stopPolling();
+        }
+    });
+
+    test('fires onDisconnect once promptly when a socket is absent on warm cache refresh', async () => {
+        mockPlatform.mockReturnValue('linux');
+        mockReadFile.mockImplementation(async file => file === '/proc/net/tcp'
+            ? createLinuxTcpTableEntries([{ port: 5555 }, { port: 5556, state: '08' }])
+            : createEmptyLinuxTable());
+
+        await expect(isSocketConnected(createSocket({ remotePort: 5555 }))).resolves.toBe(true);
+
+        const disconnectHandler = jest.fn();
+        jest.spyOn(console, 'info').mockImplementation(() => undefined);
+        const stopPolling = pollSocketConnection(createSocket({ remotePort: 5556 }), 50, disconnectHandler);
+        try {
+            await new Promise(resolve => setImmediate(resolve));
+            expect(disconnectHandler).toHaveBeenCalledTimes(1);
+        } finally {
+            stopPolling();
+        }
     });
 });
 

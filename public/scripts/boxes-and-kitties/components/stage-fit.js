@@ -36,7 +36,7 @@ function figureOf(slot, img, url, art) {
 }
 
 /** New art stays hidden until its fit is written. */
-export function createStageFit({ stage, slots = [], getArt = () => null }) {
+export function createStageFit({ stage, slots = [], getArt = () => null, onFaces = null }) {
     if (!stage) return Object.freeze({ refit() {}, destroy() {} });
     let frame = 0;
     const root = stage.closest('#bk-root');
@@ -46,6 +46,8 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
     const namesEl = stage.querySelector('.bk-stage-cast');
     const namesHome = namesEl?.parentElement;
     let namesFor = '';
+    let facesFor = '';
+    let faceEnd = 0;
     const placed = new Map();
 
     /** Where the title and the names end, for the layout that puts the portrait and the story below them. */
@@ -60,17 +62,51 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         if (key !== namesFor) style.removeProperty('--bk-names-end');
         namesFor = key;
         if (!active) return void style.removeProperty('--bk-plate-end');
+        const before = style.getPropertyValue('--bk-plate-end') + style.getPropertyValue('--bk-names-end');
         const top = stage.getBoundingClientRect().top;
         const plateEnd = plateEl.getBoundingClientRect().bottom - top;
         set('--bk-plate-end', `${Math.ceil(plateEnd)}px`);
         if (shown(namesEl)) set('--bk-names-end', `${Math.ceil(Math.max(plateEnd, namesEl.getBoundingClientRect().bottom - top))}px`);
+        if (before !== style.getPropertyValue('--bk-plate-end') + style.getPropertyValue('--bk-names-end')) onFaces?.([]);
+    };
+
+    const bringNamesHome = () => {
+        if (!namesEl || !namesHome) return;
+        if (namesEl.parentElement !== namesHome) namesHome.append(namesEl);
+        for (const edge of ['top', 'left', 'right']) namesEl.style.removeProperty(edge);
+    };
+
+    /** A head estimated from the drawing's outline ends well above the real chin. */
+    const faceOf = ({ slot, head }) => {
+        const box = slot.getBoundingClientRect();
+        const [x, y, size] = HEAD_VARS.map(name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0);
+        const [wide, tall] = head?.guess ? [0.375, 1.25] : [0.3, 0.85];
+        return { left: box.left + x - size * wide, right: box.left + x + size * wide, top: box.top + y, bottom: box.top + y + size * tall, chin: box.top + y + size * (head?.chin ?? (head?.guess ? tall : 1)) };
+    };
+
+    /** Where the faces end, for a notice above the story. The lowest one counts for the whole scene, as it stands before the choices raise it, so the story's room does not change from page to page. */
+    const markFaces = (jobs, phone, layout) => {
+        const style = stage.parentElement?.style;
+        if (!style) return;
+        const active = phone && layout !== 'nvl-overlay';
+        const key = active ? [layout, stage.clientWidth, stage.clientHeight, getComputedStyle(document.documentElement).fontSize, plateEl?.querySelector('.bk-scene-title')?.textContent].join('|') : '';
+        if (key !== facesFor) faceEnd = 0;
+        facesFor = key;
+        const seen = active ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden') : [];
+        const faces = seen.map(faceOf);
+        const top = stage.getBoundingClientRect().top;
+        faceEnd = Math.min(stage.clientHeight / 2, Math.max(faceEnd, ...faces.map((face, i) => Math.ceil(Math.max(face.bottom, face.chin) - top + (seen[i].lift || 0)))));
+        const value = faceEnd > 0 ? `${faceEnd}px` : '';
+        if (style.getPropertyValue('--bk-face-end') !== value) {
+            if (value) style.setProperty('--bk-face-end', value);
+            else style.removeProperty('--bk-face-end');
+        }
+        if (faces.length) onFaces?.(faces);
     };
 
     /** Names a figure would cover move clear of the faces and of a Persona's initials; the figures stay where they are. */
     const clearNames = jobs => {
         if (!namesEl || !namesHome) return;
-        if (namesEl.parentElement !== namesHome) namesHome.append(namesEl);
-        for (const edge of ['top', 'left', 'right']) namesEl.style.removeProperty(edge);
         if (root?.dataset.bkLayout === 'nvl-overlay' || !shown(namesEl) || slots.every(slot => getComputedStyle(slot).visibility === 'hidden')) return;
         const room = stage.getBoundingClientRect();
         const boxes = () => [...namesEl.children].map(name => name.getBoundingClientRect());
@@ -95,10 +131,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
                 continue;
             }
             if (!w || !h) continue;
-            // A head estimated from the drawing's outline ends well above the real chin.
-            const [wide, tall] = job.head?.guess ? [0.375, 1.25] : [0.3, 0.85];
-            faces.push({ left: box.left + headX - headS * wide, right: box.left + headX + headS * wide, top: box.top + headY, bottom: box.top + headY + headS * tall });
-            below = Math.max(below, box.top - room.top + headY + headS * tall);
+            const face = faceOf(job);
+            faces.push(face);
+            below = Math.max(below, face.bottom - room.top);
             const left = box.left + x;
             const cutout = slot.dataset.bkCutout === 'true' && job.rows?.length ? job.rows : [[0, 1]];
             covered ||= names.some(name => {
@@ -197,7 +232,8 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         });
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
-        markPlate(phone && layout === 'nvl-overlay');
+        bringNamesHome();
+        markPlate(layout === 'nvl-overlay');
         const bias = root?.dataset.bkSpriteBias || 'left';
         const grow = Number(root?.dataset.bkSpriteSize) || 1;
         // A crest beside the Persona takes a figure's place.
@@ -252,6 +288,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const { slot, url, speaker, index, stageW, stageH, bounds, plate } = jobs[i];
             const d = slot.dataset;
             const { at, over, face, lift } = facing(fit, jobs[i]);
+            jobs[i].lift = lift;
             // Eyes end three quarters of the way down a face; where they still reach into the box, its shading starts below them.
             if (!phone && layout === 'standing-stage' && lift && face.top - lift + face.height > over.top) shade = Math.max(shade, Math.ceil(face.top - lift + 0.75 * face.height - over.top));
             // The pair's shared head size changes only when a partner comes, goes or differs.
@@ -280,6 +317,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         else story?.style.removeProperty('--bk-shade');
         for (const slot of slots) if (slot.dataset.bkInitials && shown(slot)) placeInitials(slot, { layout, phone, duo, bias });
         clearNames(jobs);
+        markFaces(jobs, phone, layout);
     };
     const schedule = () => {
         if (!frame) frame = requestAnimationFrame(measure);

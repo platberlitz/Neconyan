@@ -49,6 +49,18 @@ export async function closeStageCard(page, phone) {
     while (await go.count()) await press(page, go.first(), phone);
 }
 
+export async function checkTravellingInvite(page, phone, name) {
+    await goToChoicesPage(page, phone);
+    const choices = page.locator(`${ROOT} .bk-page--choices`);
+    const party = choices.getByRole('button', { name: 'My party', exact: true, includeHidden: true });
+    await goToChoice(page, party, phone);
+    await press(page, party, phone);
+    const chat = page.getByRole('dialog', { name: 'My party' });
+    await expect(chat.getByRole('button').filter({ hasText: name }).getByText('Travelling', { exact: true })).toBeVisible();
+    await press(page, chat.getByRole('button', { name: 'Leave', exact: true }), phone);
+    await expect(chat).toHaveCount(0);
+}
+
 /** Presses what the scene still needs: a line, an answer, a person, then Move on. */
 export async function playOne(page, phone, turn) {
     await closeStageCard(page, phone);
@@ -73,7 +85,7 @@ export async function playOne(page, phone, turn) {
     const answer = open('.bk-plaque-plain[data-bk-kind="decision"]:not([disabled])');
     if (await answer.count()) return pick(answer.first());
     // The Game Master always has something to say, so a chat with them never moves the scene on.
-    const people = open('.bk-talk-chip:not([disabled])').filter({ hasNotText: '(GM)' });
+    const people = open('.bk-talk-chip:not(.bk-my-party):not([disabled])').filter({ hasNotText: '(GM)' });
     const count = await people.count();
     if (count) return pick(people.nth(turn % count));
     return pick(open('.bk-plaque-plain[data-bk-kind="scene-on"]:not([disabled])').first());
@@ -197,9 +209,14 @@ export async function beginStory(page, title, phone) {
     await page.locator('#bk-setup-name').fill('Wren Ashdown');
     await goToSetupStep(page, 'terms', phone);
     await press(page, page.locator('#bk-setup-accept'), phone);
-    await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+    const [begun] = await Promise.all([
+        page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/boxes-and-kitties/begin'),
+        press(page, page.locator(`${ROOT} .bk-begin`), phone),
+    ]);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await settled(page);
+    const { campaignId } = await begun.json();
+    return campaignId;
 }
 
 /** Where the narrator's face is, as the top of the standing picture, and what is laid over the story now. */

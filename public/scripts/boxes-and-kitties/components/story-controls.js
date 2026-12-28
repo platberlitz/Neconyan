@@ -39,7 +39,7 @@ const PERSONA_MODES = [
 
 export function campaignLengthState(view) {
     const st = view?.state;
-    if (!st) return null;
+    if (!st || st.kamige) return null;
     return {
         current: st.length || view?.frozen?.length || 'standard',
         starting: view?.frozen?.length || null,

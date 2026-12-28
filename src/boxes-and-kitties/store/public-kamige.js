@@ -4,11 +4,12 @@
 // routes, or what an answer is worth.
 
 import { currentStage, driftOf, hasLeft, isComplicated, nextStage } from '../rules/bonds.js';
-import { currentScene } from '../rules/kamige.js';
+import { currentScene, systemOn } from '../rules/kamige.js';
 import { isSevered } from '../rules/meters.js';
+import { publicPartyChat } from '../rules/party-chat.js';
 import { SOLO, isUnlocked } from '../rules/routes.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
-import { DECISIVE_WARNING, knownPeople, openHints, runningHearing, unsettledIn } from '../rules/testimony.js';
+import { finalHearingWarning, knownPeople, openHints, runningHearing, unsettledIn } from '../rules/testimony.js';
 
 const FIFTHS = 5;
 const CLUE_TIERS = Object.freeze(['housecat', 'alley-cat']);
@@ -92,16 +93,17 @@ function publicHints(state, world, scene) {
 /** The hearing as far as it has been heard: never what is weak, what breaks it, or a statement still to come. */
 function publicTestimony(state, world, scene) {
     const running = runningHearing(state, world);
+    const warning = decisive => decisive ? finalHearingWarning(world.sealed.kamige) : null;
     if (!running) {
         const hearing = scene ? unsettledIn(state, world, scene)?.hearing : null;
-        return hearing ? { title: hearing.title, npc: hearing.npc, warning: hearing.decisive ? DECISIVE_WARNING : null, open: false } : null;
+        return hearing ? { title: hearing.title, npc: hearing.npc, warning: warning(hearing.decisive), open: false } : null;
     }
     const { def, live } = running;
     const broken = new Map(live.broken.map(index => [def.contradictions[index].statement, def.contradictions[index].reveal ?? '']));
     return {
         title: def.title,
         npc: def.npc,
-        warning: live.decisive ? DECISIVE_WARNING : null,
+        warning: warning(live.decisive),
         open: true,
         patience: { now: live.patience, max: KAMIGE_TABLES.testimonies.patience },
         statements: def.statements.flatMap((statement, index) => (live.shown.includes(statement.id) ? [{
@@ -166,9 +168,9 @@ function closedBehind(kamige, routes, npc) {
 /**
  * @param {object} state
  * @param {object} world the full world, read here and never passed on
- * @param {{exact?: boolean, tierId?: string}} [options] `exact` shows the figures themselves
+ * @param {{exact?: boolean, tierId?: string, cast?: object|null, writing?: function}} [options] `exact` shows the figures themselves
  */
-export function publicKamige(state, world, { exact = false, tierId = null } = {}) {
+export function publicKamige(state, world, { exact = false, tierId = null, cast = null, telling, writing } = {}) {
     const kamige = state.kamige;
     if (!kamige) return null;
     const scene = currentScene(state, world);
@@ -184,7 +186,9 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
     return {
         focus: kamige.focus,
         script: kamige.script,
-        fights: kamige.systems?.fights === true,
+        fights: systemOn(state, 'fights'),
+        trading: systemOn(state, 'trading'),
+        myParty: publicPartyChat(state, world, { cast, telling, writing }),
         chapterOpening: state.act > 1 && state.phase === 'awaiting-choice' && state.clocks?.extra?.actTurns === 0,
         scene: scene ? {
             title: scene.title,

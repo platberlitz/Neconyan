@@ -13,6 +13,7 @@ import * as bk from '../boxes-and-kitties/service.js';
 import { BUILD_BODY_LIMIT, router as buildsRouter } from './boxes-and-kitties-builds.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
 import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
+import { STORY_GENDERS, WORKROOM_PEOPLE } from '../boxes-and-kitties/rules/story-gender.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
@@ -191,6 +192,7 @@ const settingsPatch = closed({
     preparation: { check: value => validateEditorRole(value).ok, code: 'bad_preparation' },
     tropeGuardRoute: { check: value => validateEditorRole(value).ok, code: 'bad_trope_guard_route' },
     summary: { check: value => validateEditorRole(value).ok, code: 'bad_summary_route' },
+    picturePrompts: { check: value => validateEditorRole(value).ok, code: 'bad_picture_prompts_route' },
     chatroom: { check: value => validateEditorRole(value).ok, code: 'bad_chatroom_route' },
     storyLanguage: {
         check: value => isPlainObject(value)
@@ -212,7 +214,8 @@ const settingsPatch = closed({
     artInstructions: { check: isString(ART_INSTRUCTIONS_MAX_CHARS), code: 'bad_art_instructions' },
     workshopGlobalArtCues: { check: isString(WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS), code: 'bad_workshop_global_art_cues' },
     workshopPromptMode: { check: value => bk.WORKSHOP_PROMPT_MODES.includes(value), code: 'bad_workshop_prompt_mode' },
-    workshopShareAppearance: { check: value => typeof value === 'boolean', code: 'bad_workshop_share_appearance' },
+    // No longer a setting: an older open page may still send it, and it is ignored.
+    workshopShareAppearance: { check: () => true, code: 'bad_workshop_share_appearance' },
     writeForPlayer: { check: value => typeof value === 'boolean', code: 'bad_write_for_player' },
     personaMode: { check: value => PERSONA_MODES.includes(value), code: 'bad_persona_mode' },
     prose: { check: (value, key) => { proseShape(value, key); return true; }, code: 'bad_prose' },
@@ -336,6 +339,10 @@ const levelsShape = closed({
     startLevel: { check: value => Number.isInteger(value) && value >= 1 && value <= 3, code: 'bad_levels' },
 });
 
+const storyGendersShape = closed(Object.fromEntries(WORKROOM_PEOPLE.map(id => [
+    id, { check: value => STORY_GENDERS.includes(value), code: 'bad_story_gender' },
+])));
+
 const BEGIN_FIELDS = {
     tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -361,6 +368,7 @@ const BEGIN_FIELDS = {
     personaMode: { check: value => PERSONA_MODES.includes(value), code: 'bad_persona_mode' },
     prose: { check: nested(proseShape), code: 'bad_prose' },
     story: { check: value => isStoryPatchValid(value), code: 'bad_story' },
+    storyGenders: { check: nested(storyGendersShape), code: 'bad_story_gender' },
     tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
     matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
@@ -537,6 +545,22 @@ export const SCHEMAS = Object.freeze({
     party: closed({
         seq: SEQ,
         active: { required: true, check: value => Array.isArray(value) && value.length <= 6 && value.every(isString(24)), code: 'bad_party' },
+    }),
+    partyChat: closed({
+        seq: SEQ,
+        visit: { required: true, check: isString(120), code: 'bad_visit' },
+        person: { required: true, check: isString(100), code: 'no_target' },
+        requestId: { required: true, check: value => isString(120)(value) && value.trim() !== '', code: 'bad_request_id' },
+        prompt: { check: isString(20), code: 'bad_prompt' },
+        text: { check: isString(FREE_ACTION_MAX_CHARS), code: 'bad_party_chat_line' },
+    }),
+    partyChatDecision: closed({
+        seq: SEQ,
+        visit: { required: true, check: isString(120), code: 'bad_visit' },
+        person: { required: true, check: isString(100), code: 'no_target' },
+        requestId: { required: true, check: value => isString(120)(value) && value.trim() !== '', code: 'bad_request_id' },
+        number: { required: true, check: value => Number.isSafeInteger(value) && value > 0, code: 'bad_exchange' },
+        action: { required: true, check: value => value === 'retry' || value === 'keep', code: 'bad_action' },
     }),
     adventure: closed({
         seq: SEQ,
@@ -1922,6 +1946,8 @@ router.post('/campaigns/:id/remove', route(QUERIES.none, async (request, respons
 }));
 
 router.post('/campaigns/:id/choose', generationRoute('turn', SCHEMAS.choose, bk.choose));
+router.post('/campaigns/:id/party-chat', playRoute(SCHEMAS.partyChat, bk.sendPartyChat));
+router.post('/campaigns/:id/party-chat/answer', playRoute(SCHEMAS.partyChatDecision, bk.decidePartyChat));
 
 router.get('/campaigns/:id/battle', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getBattle(accountRoot(request), request.params.id));
@@ -2382,6 +2408,8 @@ export const ROUTE_TABLE = Object.freeze([
     'DELETE /campaigns/:id',
     'POST /campaigns/:id/remove',
     'POST /campaigns/:id/choose',
+    'POST /campaigns/:id/party-chat',
+    'POST /campaigns/:id/party-chat/answer',
     'GET /campaigns/:id/battle',
     'POST /campaigns/:id/party',
     'POST /campaigns/:id/adventure',

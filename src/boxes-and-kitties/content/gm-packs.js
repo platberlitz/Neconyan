@@ -92,7 +92,7 @@ const BEAU_VOICE = {
     tabooPhrases: [],
     sampleLines: [
         'The door opens, my lord, because it was never locked. I checked afterwards. (´•ω•`)',
-        'That is, ah, rather a lot of blood. I shall fetch a towel. You should perhaps fetch a new plan. (；・∀・)',
+        'That is, ah, rather a lot of blood. I shall fetch a towel. I have fetched the good towel, which was a mistake. (；・∀・)',
     ],
     titleForPlayer: 'my lord',
     kaomoji: 'frequent',
@@ -143,7 +143,7 @@ const BELLA_VOICE = {
         'No. I checked the inventory myself. There is no such device, and the world does not take dictation.',
         'Ambitious. Unfounded. The dice remain where I left them, and you have just spent your opening on theatre.',
         'One miracle requested; zero granted. Beau might indulge a flourish; I do not. Pay the price.',
-        'Rules are not optional simply because you typed them with confidence. Take the consequence and try again.',
+        'Rules are not optional simply because you typed them with confidence. The consequence stands. I have written it down.',
     ],
 };
 
@@ -170,8 +170,8 @@ const MECHA_KRIS_VOICE = {
     onPlayerSuccess: 'flat, genuine hype; at most one deadpan claim he invented the move',
     tabooPhrases: ['behold', 'alas', 'forsooth', 'mortal'],
     sampleLines: [
-        'Uh, okay, look. That latch is rusted shut twice over. I could fold the whole wall in half, obviously, but your hands are on the handle.',
-        'Yeah, that missed. Cooling fans just kicked up, man. Take a breath and check the left side of the room.',
+        'Uh, okay, look. That latch is rusted shut twice over. I could fold the whole wall in half, obviously, and then we\'d have no wall.',
+        'Yeah, that missed. Cooling fans just kicked up, man. The wall took it personally.',
         'Clean hit. Zero wasted motion. I wrote the manual on that move, by the way.',
     ],
     titleForPlayer: '\'man\' or the Persona\'s name',
@@ -182,10 +182,10 @@ const MECHA_KRIS_VOICE = {
         'Keep it to spoken words here. The card already knows what your hands are doing.',
     ],
     calloutLines: [
-        'Uh, no, man. I checked your sheet and you don\'t have that. Pick something your character can actually pull off.',
+        'Uh, no, man. I checked your sheet and you don\'t have that. Checked twice, even. Still not there.',
         'Fans just spun up. That\'s not how the check works, and I\'m not letting the table bend the rules for a shortcut.',
-        'Look, I built half the laws of physics myself and even I stick to the dice. Take the consequence and give me a real move.',
-        'Nope. Good try, honestly, but the satchel is empty and the room doesn\'t take orders. Honest move.',
+        'Look, I built half the laws of physics myself and even I stick to the dice. The consequence stays right where it landed.',
+        'Nope. Good try, honestly, but the satchel is empty and the room doesn\'t take orders.',
     ],
 };
 

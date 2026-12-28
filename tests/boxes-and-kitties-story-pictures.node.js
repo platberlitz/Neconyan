@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { buildStoryChapter } from '../scripts/boxes-and-kitties-story-packs.js';
-import { ART_MANIFEST, uprightUrlFor } from '../src/boxes-and-kitties/art/manifest.js';
-import { matchBackdrop, matchCampaignArt } from '../src/boxes-and-kitties/art/match.js';
+import { ART_MANIFEST, scenarioCoverId, uprightUrlFor } from '../src/boxes-and-kitties/art/manifest.js';
+import { matchBackdrop, matchCampaignArt, matchScenarioSprite } from '../src/boxes-and-kitties/art/match.js';
 import { artTesting, chapterDir, listArtPacks, PACK_RECEIPT_FILE, resolveArtAsset } from '../src/boxes-and-kitties/art/packs.js';
 import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
-import { currentStoryCg, seenStoryCgs, storyBackground, storyChapterId, storyIds } from '../src/boxes-and-kitties/art/story-art.js';
+import { currentStoryCg, endingStoryCg, seenStoryCgs, storyBackground, storyChapterId, storyIds } from '../src/boxes-and-kitties/art/story-art.js';
+import { openStoryPicture, storyPictureList } from '../src/boxes-and-kitties/art/story-view.js';
 import { advanceOffers } from '../src/boxes-and-kitties/rules/arc.js';
 import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
 import { advance } from '../src/boxes-and-kitties/rules/turn-machine.js';
@@ -25,6 +26,7 @@ import { openRun } from './boxes-and-kitties-kamige-stored.js';
 import { finish, requestId, stop } from './boxes-and-kitties-kamige-tellings.js';
 
 const PICTURES = JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/story-pictures.json', import.meta.url), 'utf8')).stories;
+const WORKROOM = JSON.parse(fs.readFileSync(new URL('../src/boxes-and-kitties/art/workroom-pictures.json', import.meta.url), 'utf8')).stories;
 const CROWN = 'crown-of-thistles';
 const PEOPLE = JSON.parse(fs.readFileSync(new URL('../scripts/boxes-and-kitties-pack-details.json', import.meta.url), 'utf8')).people;
 const KNEADING = bundledKamige().entries['kneading-you'];
@@ -86,8 +88,10 @@ async function crown(t, { packs = true } = {}) {
 
 describe('Story pictures', () => {
     it('name only places, scenes and events that exist in their story', () => {
-        assert.equal(storyIds().length, 14);
-        for (const [story, { backgrounds, cgs }] of Object.entries(PICTURES)) {
+        const pictures = { ...PICTURES, ...WORKROOM };
+        assert.equal(storyIds().length, 18);
+        assert.deepEqual(storyIds().sort(), Object.keys(pictures).sort());
+        for (const [story, { backgrounds, cgs }] of Object.entries(pictures)) {
             const world = JSON.stringify(worldOf(story));
             const known = id => assert.ok(world.includes(`"${id}"`), `${story}: ${id}`);
             for (const row of backgrounds) [row.place, row.puzzle, ...(row.scenes ?? [])].filter(Boolean).forEach(known);
@@ -105,6 +109,17 @@ describe('Story pictures', () => {
         assert.deepEqual(seenStoryCgs(saveWith('ending:health'), CROWN), [], 'an early loss keeps the shared plate');
         const failed = { ...saveWith('scene:x'), kamige: { scene: null, past: [], bonds: {}, solved: { 'never-reached': 'failed' } } };
         assert.deepEqual(seenStoryCgs(failed, 'twelve-for-supper'), []);
+    });
+
+    it('opens one Stall Goes Dark picture from each route and has an upright Fryer picture for phones', () => {
+        const story = 'noon-at-midnight';
+        for (const suffix of ['-mecha-kris', '-soraia', '-kovacs', '']) {
+            const proof = `ending:the-stall-goes-dark${suffix}`;
+            assert.deepEqual(seenStoryCgs(saveWith(proof), story).map(cg => cg.id), ['cg-10ca6f4d67']);
+        }
+        const fryer = cgOf(story, 'scene:under-the-fryer');
+        assert.ok(DRAWN.has(fryer.id));
+        assert.match(uprightUrlFor(fryer.id), /variant=phone-portrait/);
     });
 
     it('follow the place, and a solved puzzle changes it', () => {
@@ -147,25 +162,30 @@ describe('Story pictures', () => {
         assert.equal(currentStoryCg(talked(3), CROWN), null);
     });
 
-    it('keep the finale\'s picture for a lost finale in every campaign, and out of every early loss', () => {
+    it('show the right ending picture for the finale and early losses of every campaign', () => {
         const campaigns = storyIds().filter(id => bundledEntry(id));
-        assert.equal(campaigns.length, 12);
+        assert.equal(campaigns.length, 14);
         for (const story of campaigns) {
             const { world } = bundledEntry(story);
             const lose = (changes, options = {}) => {
-                const state = { status: 'active', mode: 'story', turn: 9, flags: {}, scars: [], battles: [], turns: [], choices: { finale: Boolean(options.finale) }, character: { health: { now: 5, max: 5 }, resolve: { now: 5, max: 5 } }, clocks: { doom: { now: 2, max: 6 } }, ...changes };
-                const seen = seenStoryCgs({ ...state, status: 'archived', ending: evaluateEnding(state, world, options) }, story);
-                return seen.filter(cg => cg.proof.some(proof => proof.startsWith('ending:'))).map(cg => cg.id);
+                const state = { status: 'active', mode: 'story', turn: 9, noFights: world.sealed.noFights, flags: {}, scars: [], battles: [], turns: [], choices: { finale: Boolean(options.finale) }, sheet: { health: { now: 5, max: 5 }, resolve: { now: 5, max: 5 } }, clocks: { doom: { now: 2, max: 6 } }, ...changes };
+                const finished = { ...state, status: 'archived', ending: evaluateEnding(state, world, options) };
+                const pictures = seenStoryCgs(finished, story)
+                    .filter(cg => cg.proof.some(proof => proof.startsWith('ending:'))).map(cg => cg.id);
+                assert.equal(endingStoryCg(finished, story)?.id, pictures[0], `${story}: ending page and Album agree`);
+                return pictures;
             };
             const full = { clocks: { doom: { now: 6, max: 6 } } };
             const finale = { finale: { outcome: 'failure' } };
             const lost = lose({}, finale);
             assert.equal(lost.length, 1, `${story} keeps the picture of its lost finale`);
-            assert.deepEqual(lose(full), [], `${story}: doom in an ordinary turn`);
-            assert.deepEqual(lose(full, finale), [], `${story}: doom on the finale turn`);
+            const exhaustion = story === 'doors-at-six' ? ['cg-9439fbc9b9'] : [];
+            const doom = story === 'the-pale-blue-envelope' ? ['cg-d74046cb99'] : exhaustion;
+            assert.deepEqual(lose(full), doom, `${story}: doom in an ordinary turn`);
+            assert.deepEqual(lose(full, finale), doom, `${story}: doom on the finale turn`);
             assert.deepEqual(lose({}, { forfeit: true }), [], `${story}: walking away`);
-            assert.deepEqual(lose({ character: { health: { now: 0, max: 5 }, resolve: { now: 5, max: 5 } } }), [], `${story}: health`);
-            assert.deepEqual(lose({ character: { health: { now: 5, max: 5 }, resolve: { now: 0, max: 5 } } }), [], `${story}: resolve`);
+            assert.deepEqual(lose({ sheet: { health: { now: 0, max: 5 }, resolve: { now: 5, max: 5 } } }), exhaustion, `${story}: health`);
+            assert.deepEqual(lose({ sheet: { health: { now: 5, max: 5 }, resolve: { now: 0, max: 5 } } }), exhaustion, `${story}: resolve`);
             const classes = new Set(world.sealed.endings.map(ending => ending.class));
             for (const early of ['death', 'broken', 'forfeit']) assert.ok(!classes.has(early), `${story} writes no ending for ${early}`);
         }
@@ -432,10 +452,28 @@ describe('Story pictures', () => {
         assert.deepEqual(await reads(), [0, 0]);
     });
 
-    it('come with the people of a kamige, who keep standing in for themselves once the pack is there', async t => {
+    it('come with the story people, who keep standing in for themselves once the pack is there', async t => {
+        const startingCompanions = {
+            'the-pale-blue-envelope': ['ally-unit-44-b-clatter', "Unit 44-B 'Clatter'"],
+            'doors-at-six': ['ally-wilf-halloran', 'Wilf Halloran'],
+        };
         for (const [story, people] of Object.entries(PEOPLE)) {
-            const names = Object.values(worldOf(story).sealed.cast).map(person => person.name).sort();
-            assert.deepEqual(people.map(person => person.name).sort(), names, `${story} has a drawing for everyone in it`);
+            const { cast, allies } = worldOf(story).sealed;
+            const names = cast
+                .filter(person => !person.houseFace && !(['doors-at-six', 'the-parcel-for-nobody'].includes(story) && ['Miso', 'Taro', 'Nori'].includes(person.name)))
+                .map(person => person.name);
+            if (startingCompanions[story]) {
+                const [id, name] = startingCompanions[story];
+                const companion = allies.find(ally => ally.id === id && ally.joinsAct === 1);
+                assert.equal(companion?.name, name, `${name} joins ${story} in Act 1`);
+                names.push(name);
+                const drawing = people.find(person => person.name === name);
+                assert.ok(drawing, `${name} has a packed drawing`);
+                const installedChapters = new Set([storyChapterId(story)]);
+                const hit = matchScenarioSprite({ actor: companion, scenarioId: story, installedChapters });
+                assert.equal(hit?.assetId, `${drawing.id}${drawing.neutralSuffix ?? ''}`);
+            }
+            assert.deepEqual(people.map(person => person.name).sort(), names.sort(), `${story} has a drawing for everyone in it`);
         }
         const server = await startServer(t);
         const dataRoot = path.dirname(server.accountRoot);
@@ -452,15 +490,62 @@ describe('Story pictures', () => {
 
 describe('Story packs', () => {
     it('are added beside the packs of the first release, which stay as they are', () => {
-        const old = ART_MANIFEST.chapters.slice(0, 18);
+        const old = ART_MANIFEST.chapters.slice(0, 34);
         const fingerprint = crypto.createHash('sha256').update(JSON.stringify(old.map(({ id, archive, bytes, sha256 }) => [id, archive, bytes, sha256]))).digest('hex');
-        assert.equal(fingerprint, '802c50eb032aae7b2adc065a4aad6b2c152ab6285d55bd6b012edf5f6853fd8e');
+        assert.equal(fingerprint, '939c4d630718a38d8863ca4e65250c288c2f68e4be3fb4f60d46a2a6c71efe65');
         assert.equal(ART_MANIFEST.artVersion, '1.0.0');
         assert.equal(ART_MANIFEST.releaseTag, 'art-v1.0.0');
         assert.equal(ART_MANIFEST.catalogue.revision, 5);
         const added = ART_MANIFEST.chapters.slice(18);
-        assert.deepEqual(added.map(chapter => chapter.id).sort(), ['covers-stories', 'genre-romance', ...storyIds().map(storyChapterId)].sort());
+        assert.deepEqual(added.map(chapter => chapter.id).sort(), ['covers-stories', 'genre-romance', 'people-workroom', ...storyIds().map(storyChapterId)].sort());
         assert.ok(added.every(chapter => chapter.bytes < 48 * 1024 * 1024));
+    });
+
+    it('gives both Workroom stories wide and upright covers and backgrounds', () => {
+        assert.equal(ART_MANIFEST.chapters.find(chapter => chapter.id === 'people-workroom')?.fileCount, 108);
+        for (const [story, fileCount] of [['doors-at-six', 90], ['the-parcel-for-nobody', 164]]) {
+            const chapter = ART_MANIFEST.chapters.find(entry => entry.id === storyChapterId(story));
+            assert.equal(chapter.fileCount, fileCount);
+            assert.ok(chapter.bytes < 48 * 1024 * 1024);
+            const installed = new Set([chapter.id]);
+            assert.match(uprightUrlFor(scenarioCoverId(story, installed)), /variant=phone-portrait/);
+            for (const row of WORKROOM[story].backgrounds) {
+                const state = {
+                    scene: { location: row.place },
+                    ...(row.scenes && { kamige: { scene: { id: row.scenes[0] } } }),
+                };
+                assert.equal(storyBackground({ state, storyId: story, installedChapters: new Set() }), null);
+                assert.equal(storyBackground({ state, storyId: story, installedChapters: installed }).assetId, row.id);
+                assert.match(uprightUrlFor(row.id), /variant=phone-portrait/);
+            }
+        }
+    });
+
+    it('offers only proved Workroom moments and opens the drawing chosen for that telling', async t => {
+        const server = await startServer(t);
+        const dataRoot = path.dirname(server.accountRoot);
+        for (const story of Object.keys(WORKROOM)) {
+            const chapter = storyChapterId(story);
+            install(dataRoot, chapter);
+            const campaign = { frozen: { scenario: { id: story }, storyGenders: {} } };
+            for (const row of WORKROOM[story].cgs) {
+                const request = { dataRoot, variant: 'phone-portrait' };
+                assert.equal(openStoryPicture(campaign, saveWith('scene:never-reached'), row.id, request), null);
+                for (const [gender, assetId] of Object.entries({ neutral: row.id, ...row.variants })) {
+                    if (row.person) campaign.frozen.storyGenders[row.person] = gender;
+                    for (const proof of row.proof) {
+                        const state = saveWith(proof);
+                        const pictures = storyPictureList('workroom-game', campaign, state, dataRoot);
+                        assert.ok(pictures.some(picture => picture.id === row.id && picture.uprightUrl?.endsWith(`/${row.id}?variant=phone-portrait`)));
+                        const file = openStoryPicture(campaign, state, row.id, request);
+                        const variant = resolveArtAsset(assetId, { ...request, storyPicture: true });
+                        assert.ok(file && variant);
+                        assert.deepEqual(file, variant);
+                        if (assetId !== row.id) assert.equal(openStoryPicture(campaign, state, assetId, request), null);
+                    }
+                }
+            }
+        }
     });
 
     it('give a Romance place its own background in both shapes', () => {

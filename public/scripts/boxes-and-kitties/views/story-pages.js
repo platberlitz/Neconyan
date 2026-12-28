@@ -50,7 +50,6 @@ export function latestTurn(view) {
     return turns.reduce((last, turn) => (Number(turn.n) > Number(last?.n || 0) ? turn : last), null);
 }
 
-/** Table page-turn flow: one speaker beat per page, then the Choices page. */
 export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, onFaces, onOpenLog } = {}) {
     let lastContentKey = '';
     let lastBaseKey = '';
@@ -75,9 +74,15 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let passages = [];
     let resizing = null;
     let measuredAhead = false;
+    let finishing = null;
+    let slowest = 0;
     let deferredTalk = null;
     let choiceAnchor;
+    let facesEnd = '';
     let turned = null;
+    let statusPage = -1;
+    let toldRefusal = null;
+    const WRITING = '.bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-say-edit, .bk-say-clear';
 
     function rememberChoice() {
         const current = pager.current();
@@ -96,9 +101,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const find = test => pages.findIndex(page => page.kind === 'choices' && test(page.node));
         const held = find(node => node.contains(control));
         if (held >= 0) return held;
-        const writing = '.bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-say-edit, .bk-say-clear';
         const { choiceId } = control.dataset;
-        const alike = control.matches(writing) ? node => node.matches(writing)
+        const alike = control.matches(WRITING) ? node => node.matches(WRITING)
             : node => (choiceId ? node.dataset.choiceId === choiceId : node.textContent === control.textContent);
         return find(node => [...node.querySelectorAll('button:not([hidden])')].some(alike));
     }
@@ -190,6 +194,19 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         render(lastRenderArgs, limit);
     }
 
+    /** A notice over a face takes less room, and the pages follow when the room below the faces changes. */
+    function clearFaces(covers) {
+        const notice = lastRenderArgs?.notice;
+        if (!drawnFor || editingChoices()) return;
+        const style = pager.element.closest('.bk-left')?.style;
+        const end = ['--bk-face-end', '--bk-plate-end', '--bk-names-end'].map(name => style?.getPropertyValue(name) || '').join('|');
+        const tight = Boolean(notice?.textContent) && 'bkTight' in notice.dataset;
+        if (notice?.textContent && !tight && covers(notice)) notice.dataset.bkTight = '';
+        else if (end === facesEnd || !(tight || recovering)) return;
+        facesEnd = end;
+        render(lastRenderArgs);
+    }
+
     /** After a new text size the passages are measured one at a time, so the page answers in between; then they are laid out. */
     function measureAhead([passage, ...rest]) {
         if (listening.signal.aborted) return;
@@ -201,6 +218,20 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         resizing = null;
         measuredAhead = true;
         refit();
+        measuredAhead = false;
+    }
+
+    /** On a slow phone the finished turn is measured the same way; what was being read stays until all of it is ready. */
+    function finishAhead([passage, ...rest]) {
+        if (listening.signal.aborted) return;
+        if (passage && boxOf() === drawnFor) {
+            pageFit.fitPages([passage], pager);
+            finishing = setTimeout(finishAhead, 0, rest);
+            return;
+        }
+        finishing = null;
+        measuredAhead = true;
+        render(lastRenderArgs);
         measuredAhead = false;
     }
 
@@ -253,7 +284,13 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     });
 
     function syncJumpButton(index = pager.index()) {
-        toChoicesBtn.hidden = index >= choicesPageIndex;
+        const arrived = index >= choicesPageIndex;
+        toChoicesBtn.hidden = false;
+        // In a second row its room stays on the choices pages, or Previous and Next would drop by a row.
+        const held = arrived && choicesPageIndex > 0 && Boolean(boxOf())
+            && toChoicesBtn.getBoundingClientRect().top >= pager.element.querySelector('.bk-pager-prev').getBoundingClientRect().bottom - 1;
+        toChoicesBtn.hidden = arrived && !held;
+        toChoicesBtn.style.visibility = held ? 'hidden' : '';
     }
 
     function topOfChoices() {
@@ -268,6 +305,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     }
 
     function render(args, limit, squeezed = null) {
+        if (finishing) {
+            if (args.hasChoices && boxOf() === drawnFor) return void (lastRenderArgs = args);
+            clearTimeout(finishing);
+            finishing = null;
+        }
         const focus = squeezed ? squeezed.focus : pager.track.contains(document.activeElement) ? document.activeElement : null;
         const currentRuling = pager.current()?.node?.querySelector('.bk-ruling');
         restoreChoices();
@@ -386,7 +428,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 contentKey = `${baseKey}:${state.opening?.source || ''}:${state.phase}:sealed:${openingBeats.length}`;
             }
             if (chapterOpening) contentKey += `:chapter:${state.act}`;
-            // A failed telling keeps the last readable pages ahead of the interrupted turn.
+            // Keep the last readable pages when a reply fails.
             if (pending) {
                 addPending();
                 contentKey += `:paused:${pending.n}:${pages.length}`;
@@ -425,8 +467,15 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const canGive = box => Boolean(box) && !('bkTight' in box.dataset);
         const draft = canGive(dockWorking && workingNode) || canGive(noticeText && notice);
         passages = pages.map(page => ({ ...page, node: page.node.cloneNode(true) }));
-        if (drawnFor && pageFit) ({ pages, measured } = pageFit.fitPages(pages, pager, { reading: talkReading, limit, draft }));
-        else if (drawnFor) {
+        if (drawnFor && pageFit && hasChoices && choicesPageIndex < 0 && slowest > 120 && passages.length > 1 && !measuredAhead) {
+            finishing = setTimeout(finishAhead, 0, passages);
+            return;
+        }
+        const began = performance.now();
+        if (drawnFor && pageFit) {
+            ({ pages, measured } = pageFit.fitPages(pages, pager, { reading: talkReading, limit, draft }));
+            slowest = hasChoices ? 0 : Math.max(slowest, performance.now() - began);
+        } else if (drawnFor) {
             drawnFor = '';
             import('../components/page-fit.js').then((m) => {
                 pageFit = m;
@@ -500,7 +549,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         } else if (state.phase === 'rerolling' && wasOnChoices) {
             returnToChoices = true;
         }
-        // The place is kept in the words: another screen or text size pages them afresh.
+        // Keep the reading position on reflow.
         const placeOf = ([i, from]) => Math.max(0, pages.findLastIndex(({ at }) => at && (at[0] < i || (at[0] === i && at[1] <= from))));
         let jumpTo = !sameTurn ? 0 : reading ? placeOf(reading) : prevIndex;
         if (!sameTurn) wordsSeen = false;
@@ -518,7 +567,9 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const newExchange = sameTurn && !resumed && !restoredTalk && phoneTalk?.transcript.length && phoneTalk.key !== lastTalkKey
             && (wasOnChoices || pager.current()?.kind === 'talk');
         if (newExchange) {
-            jumpTo = placeOf([talkStart, 0]);
+            // Held sideways one page holds little: until the answer comes, it is the one that says who is thinking.
+            const thinking = shortLandscape.matches ? pages.findIndex(page => page.node.querySelector('.bk-talk-wait')) : -1;
+            jumpTo = thinking >= 0 ? thinking : placeOf([talkStart, 0]);
             reading = pages[jumpTo].at;
         }
         // Regrouping can move the same controls to a different page number.
@@ -526,6 +577,19 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const anchoredPage = anchor ? pageOfControl(pages, anchor) : -1;
         choiceAnchor = null;
         if (sameTurn && wasOnChoices && !newExchange && anchoredPage >= 0) jumpTo = anchoredPage;
+        // A move just sent shows that it is being judged, and gives the writing controls back if it is refused.
+        const drawnStatus = statusPage;
+        const holding = selector => pages.findIndex(page => page.kind === 'choices' && page.node.querySelector(selector));
+        statusPage = holding('.bk-free-action-status:not(.bk-press-refused)');
+        if (sameTurn && wasOnChoices && !turned && (statusPage >= 0 ? drawnStatus < 0 || prevIndex === drawnStatus : prevIndex === drawnStatus)) {
+            const shown = statusPage >= 0 ? statusPage : holding(WRITING);
+            if (shown >= 0) jumpTo = shown;
+        }
+        // A refusal is read at once, wherever the press left the reader.
+        const refused = holding('.bk-press-refused');
+        const refusal = refused >= 0 ? pager.element.closest('.bk-table-view')?.dataset.bkRefused : null;
+        if (refusal && refusal !== toldRefusal && !turned) jumpTo = refused;
+        toldRefusal = refusal;
         if (sameTurn && turned?.from >= 0 && choicesPageIndex >= 0) {
             jumpTo = choicesPageIndex;
             while (jumpTo + 1 < pages.length && lengthOf(pages.slice(choicesPageIndex, jumpTo + 1).map(page => page.node)) <= turned.from) jumpTo += 1;
@@ -537,7 +601,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
 
         pager.setPages(pages, { jumpTo, instant: true, silent: true });
         if (focus?.isConnected && !focus.closest('[inert]')) focus.focus({ preventScroll: true });
-        // Redraws keep the scroll place.
         if (sameContent && place) pager.track.children[pager.index()].scrollTop = place;
         syncJumpButton();
         const current = pager.current();
@@ -586,6 +649,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         pager,
         render,
         refit,
+        clearFaces,
         restoreChoices,
         isOnChoicesPage,
         next: () => pager.next(),
@@ -593,6 +657,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         destroy() {
             watch.disconnect();
             fontWatch?.disconnect();
+            clearTimeout(finishing);
             listening.abort();
             restoreChoices();
             pager.destroy();

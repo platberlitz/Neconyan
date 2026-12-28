@@ -131,6 +131,7 @@ export const KAMIGE_HANDLERS = Object.freeze({
             route: null,
             freeTime: 0,
             carried: data.carried ? clone(data.carried) : null,
+            ...(data.guest ? { guest: data.guest } : {}),
         };
         return state;
     },
@@ -178,6 +179,17 @@ export const KAMIGE_HANDLERS = Object.freeze({
     },
     'decision.made'(state, data) {
         state.kamige.chose[data.decision] = data.option;
+        return state;
+    },
+    'party-chat.sent'(state, data) {
+        if (!state.kamige) return state;
+        (state.kamige.partyChat ??= []).push(clone(data));
+        return state;
+    },
+    'party-chat.updated'(state, { telling, visit, person, number, patch }) {
+        const entry = state.kamige?.partyChat?.find(line =>
+            line.telling === telling && line.visit === visit && line.person === person && line.number === number);
+        if (entry) Object.assign(entry, clone(patch));
         return state;
     },
 });

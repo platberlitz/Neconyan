@@ -9,7 +9,7 @@ import { castSelectionPath, draftDir, featureRoot } from '../src/boxes-and-kitti
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, buildFile, importBuild } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToChoice, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { script } from './boxes-and-kitties-kamige-maker-model.js';
 
@@ -278,7 +278,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await begin();
         expect(prompts.at(-1)).toContain('Hazel Thorne');
         await goToChoicesPage(page, phone);
-        const talk = page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: /Talk to Hazel/ });
+        const talk = page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: /Talk to Hazel/, includeHidden: true });
+        await goToChoice(page, talk, phone);
         await talk.scrollIntoViewIfNeeded();
         await show('surprise-3-talk');
         await tap(talk);
@@ -307,14 +308,14 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             })).toBeLessThanOrEqual(1);
             await expect(page.locator(`${ROOT} .bk-more-below:visible`)).toHaveCount(0);
             await show('surprise-4-next-choices');
-            const leave = page.locator(`${ROOT} .bk-page[data-bk-active="true"] .bk-talk-leave`);
-            const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
-            while (!await leave.count()) await tap(next);
+            const leave = page.locator(`${ROOT} .bk-talk-leave`);
+            await goToChoice(page, leave, phone);
             await tap(page.getByRole('button', { name: 'Back to the Hall' }));
             await tap(page.getByRole('button', { name: /^Continue / }).first());
             await settled(page);
             await closeStageCard(page, phone);
-            await expect(leave).toBeVisible();
+            await goToChoice(page, leave, phone);
+            await expect(leave).toBeEnabled();
         }
         await journal('Hazel Thorne');
         await show('surprise-5-journal');
@@ -330,26 +331,23 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const { id: list, revision, manifestHash } = createCastSelection(root, { items });
         await updateBuild(root, id, {}, build => ({ ...build, setup: { ...build.setup, castSelection: { id: list, revision, manifestHash } } }));
 
-        // Three do not fit: Play says so, and she is still invited.
+        // A large cast gets a warning and still keeps all the story and Setup invitations.
         await gallery('mine');
         await invite('hazel.png', 'Main character');
-        await setup.pressPlay(id);
-        const refusal = page.locator(ROOT).getByText(/^A kamige has room for two invited characters, counting anybody it brings itself\./);
-        await expect(refusal).toBeVisible({ timeout: 30000 });
-        await refusal.scrollIntoViewIfNeeded();
-        await show('kamige-1-refused');
-        await goToSetupStep(page, 'character', phone);
-        await expect(row('hazel.png').locator('input')).toBeChecked();
-        await tap(row('hazel.png').locator('.bk-cast-picker-option'));
-        await expect(row('hazel.png').locator('input')).not.toBeChecked();
         await setup.play(id);
-        await terms('2 characters (2 main from turn 1, 0 guests');
-
-        // Mira makes room for her, and does not come back.
+        await terms('3 characters (3 main from turn 1, 0 guests');
+        const warning = page.locator(`${ROOT} .bk-setup-large-cast-warn`);
+        await expect(warning).toBeVisible();
+        await expect(warning).toContainText(/^Large cast \(3 invited characters\)/);
+        await show('kamige-1-large-cast');
         await goToSetupStep(page, 'character', phone);
+        for (const key of ['mira.png', 'jade.png', 'hazel.png']) {
+            await expect(row(key).locator('input')).toBeChecked();
+        }
+
+        // Removing an included person and changing a role both survive another Play.
         await tap(row('mira.png').locator('.bk-cast-picker-option'));
         await expect(row('mira.png').locator('input')).not.toBeChecked();
-        await invite('hazel.png', 'Main character');
         await tap(row('jade.png').locator('.bk-cast-role-toggle'));
         await expect(row('jade.png').locator('.bk-cast-role-toggle')).toHaveText('Guest');
         for (let again = 0; again < 2; again += 1) {

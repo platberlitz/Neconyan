@@ -242,7 +242,24 @@ export function createTableSide({
     }
 
     let dismissedNotice = '';
+    let offFaces = false;
     let overStage = false;
+
+    /** A closed notice leaves faces clear: one laid over the scene goes to the story, where it can take less room. Touching a chin is fine, except where large text lets it take less room anyway. */
+    function clearFaces(faces) {
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+        const large = noticeOverlay.parentElement?.clientWidth <= 20 * rem;
+        const covers = node => {
+            const box = node.getBoundingClientRect();
+            return box.height > 0 && faces.some(face => box.left < face.right && box.right > face.left
+                && box.bottom > face.top && box.top < face.chin + (large ? 4 : (face.top - face.chin) * 0.12));
+        };
+        if (noticeCard?.parentElement === noticeOverlay && covers(noticeCard)) {
+            offFaces = true;
+            placeNotice();
+        }
+        storyPages.clearFaces(covers);
+    }
 
     /** A notice that can be put away lies over the stage. Where it would also cover the story, it takes its own room. */
     function placeNotice() {
@@ -250,7 +267,7 @@ export function createTableSide({
         const left = noticeOverlay.parentElement;
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
         const narrow = shortLandscapeMedia().matches || (bkRoot?.dataset.bkDevice === 'phone' && left?.clientWidth <= 18 * rem);
-        const host = overStage && !(narrow && 'bkSmallPages' in tableElement.dataset) ? noticeOverlay : noticeHost;
+        const host = overStage && !((narrow || offFaces) && 'bkSmallPages' in tableElement.dataset) ? noticeOverlay : noticeHost;
         if (noticeCard.parentElement !== host) host.append(noticeCard);
     }
 
@@ -266,6 +283,7 @@ export function createTableSide({
         noticeKey = key;
         noticeCard?.remove();
         noticeCard = null;
+        offFaces = false;
         if (!notice || (dismissible && (dismissedNotice || putAway(view.id)) === identity)) return;
         if (!storytellerMod) {
             ensureStorytellerNotice();
@@ -293,13 +311,15 @@ export function createTableSide({
     // The announcer reads this out, so it is no live region.
     let refusal = null;
     const who = state => String(state.party?.active?.map(member => member.id));
-    function refused(error, said, was) {
+    /** `told`: the table shows the words among the choices, so no card is added here. */
+    function refused(error, said, was, told = false) {
         refusal?.remove();
         if (!error) return;
         const now = error.code === 'stale_seq' && error.body?.state;
         const text = !now ? said : now.advance && now.advance.act === was.advance?.act && who(now) !== who(was)
             ? 'Your party was changed on another device. Check it, then choose again.'
             : 'The story moved on before that press arrived. Choose again.';
+        if (told) return text;
         refusal = h('div', { class: 'bk-storyteller-notice bk-press-failed' }, [
             icon('fa-triangle-exclamation', 'bk-storyteller-notice-mark'),
             h('p', { class: 'bk-storyteller-notice-text', text }),
@@ -599,7 +619,7 @@ export function createTableSide({
         if (chatOnItem) chatOnItem.hidden = !canChat || view.chatroom?.enabled === true;
         if (chatOffItem) chatOffItem.hidden = !canChat || !view.chatroom?.enabled;
         if (chatStyleItem) chatStyleItem.hidden = chatOffItem.hidden || document.documentElement.classList.contains('neconyan-simple-mode');
-        if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.status !== 'active' || !actions.confirm;
+        if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.kamige?.trading === false || view.state?.status !== 'active' || !actions.confirm;
         if (saveOnceItem) {
             if (!actions.saveCampaign || !save) {
                 saveOnceItem.hidden = true;
@@ -685,7 +705,7 @@ export function createTableSide({
         }
         stageFitLoading ??= import('../components/stage-fit.js').then(({ createStageFit }) => {
             if (isDestroyed()) return;
-            stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean), getArt: () => getView()?.art });
+            stageFit = createStageFit({ stage, slots: [primaryActorSlot, secondaryActorSlot].filter(Boolean), getArt: () => getView()?.art, onFaces: clearFaces });
             stageFit.refit();
         }).catch(() => {
             stageFitLoading = null;

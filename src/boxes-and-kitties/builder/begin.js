@@ -21,7 +21,7 @@ import { createCastSelection, getCastSelection, setupCastEdits } from '../store/
 import { StoreError } from '../store/paths.js';
 import { compileBuild, lastingFaults, layoutCast } from './compile.js';
 import { labelsOf } from './kamige-names.js';
-import { castForBegin, castMissingError, crowdedError, crowdedSetupError, leftOutError, lostInvitesError, verifyInvitedCast } from './kamige-cast.js';
+import { castForBegin, castMissingError, leftOutError, lostInvitesError, verifyInvitedCast } from './kamige-cast.js';
 import { bondsClash } from './kamige-meters.js';
 import { kamigeSettings } from './kamige-parts.js';
 import { linesMissing, unfinishedParts, withPlainLines } from './kamige-run.js';
@@ -164,10 +164,9 @@ function selectionByKey(root, id) {
  * @param {string|null} [input.invitedId] the selection Setup held when Play was pressed
  * @param {object[]} [input.drafts] every setup there is
  * @param {object|null} [input.kept] the setup an earlier Play of this build left
- * @param {object|null} [input.kamige] the kamige being played, which has room for only so many
  * @returns {{cast: object|null, castFrom: object[], setAside?: object[]}}
  */
-export function playCast(root, { ref, people = null, invitedId = null, drafts = [], kept = null, kamige = null }) {
+export function playCast(root, { ref, people = null, invitedId = null, drafts = [], kept = null }) {
     // Old setups kept a handful of copied lists inside the draft when refreshing.
     const oldPlay = invitedId && drafts.flatMap(draft => draft?.build ? [draft.build, ...(draft.build.setAside ?? [])] : [])
         .find(play => play.cast?.id === invitedId);
@@ -198,8 +197,6 @@ export function playCast(root, { ref, people = null, invitedId = null, drafts = 
     for (const [key, item] of own) if (!items.has(key)) items.set(key, item);
     const setAside = kept?.build?.setAside ? { setAside: kept.build.setAside } : {};
     if (!items.size && !invitedId) return { cast: null, castFrom, ...setAside };
-    const crowded = kamige && crowdedSetupError(kamige, items.size);
-    if (crowded) throw crowded;
     const copy = createCastSelection(root, {
         items: [...items.values()],
         setup: { lent: castFrom.filter(person => !person.own).map(person => person.key), overrides: edits.overrides },
@@ -243,11 +240,10 @@ export async function playPlanFor(root, id, directories = null) {
     try {
         plan = playPlan(found.build, { gm, invited: cast.invited });
     } catch (error) {
-        // Nobody is taken out by writing the rest, so too many people are named before it starts.
         if (!people || !['build_invalid', 'build_unfinished'].includes(error?.code)) throw error;
-        throw crowdedError(found.build, cast.invited) ?? await leftOutError(found.build, cast.invited, directories) ?? error;
+        throw await leftOutError(found.build, cast.invited, directories) ?? error;
     }
-    return { ...plan, people, kamige: people && found.build, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
+    return { ...plan, people, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }
 
 /**

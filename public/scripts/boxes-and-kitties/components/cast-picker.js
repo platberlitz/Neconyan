@@ -1,5 +1,6 @@
 /** Library cast picker for setup; never changes the Roleplay character library. */
 
+import { crowdNote } from '../shared/kamige-cast.js';
 import { clear, h } from '../ui.js';
 
 function el(tag, { className, attrs, ...rest } = {}, children = []) {
@@ -48,8 +49,9 @@ export function createCastPicker({
     onChange = null,
     initialSelection = null,
     hint = '',
-    // A kamige has little room, and everybody invited stays on its list, card or no card.
+    // In the maker everybody invited stays on the list, card or no card.
     kamige = false,
+    novel = kamige,
     // Is it a kamige written ahead? An invited guest would be in no scene of it.
     written = () => false,
 }) {
@@ -158,17 +160,7 @@ export function createCastPicker({
     let searchTimer = null;
     let requestToken = 0;
 
-    function totalMainCount() {
-        return starterCount() + (authoredCompanion ? 1 : 0);
-    }
-
-    function starterCount() {
-        let count = 0;
-        for (const entry of selectedMap.values()) {
-            if (entry.role === 'starter') count += 1;
-        }
-        return count;
-    }
+    const starterCount = () => [...selectedMap.values()].filter(entry => entry.role === 'starter').length;
 
     let failedSave;
     function setFeedback(text = '') {
@@ -180,10 +172,11 @@ export function createCastPicker({
     function emitChange() {
         if (typeof onChange !== 'function') return;
         const count = selectedMap.size;
+        const starters = starterCount();
         onChange({
             count,
-            starters: starterCount(),
-            guests: count - starterCount(),
+            starters,
+            guests: count - starters,
             id: count > 0 && selectionId ? selectionId : null,
             revision: selectionRevision,
             manifestHash,
@@ -216,17 +209,16 @@ export function createCastPicker({
     function renderHeader() {
         const count = selectedMap.size;
         const starters = starterCount();
-        const mains = totalMainCount();
+        const mains = starters + (authoredCompanion ? 1 : 0);
         statusPill.textContent = count === 0
             ? 'None selected'
             : starters > 0
                 ? `${count} selected (${starters} main)`
                 : `${count} selected`;
-        const overRecommended = mains > RECOMMENDED_STARTERS;
-        largeWarn.hidden = !overRecommended;
-        largeWarn.textContent = overRecommended
+        largeWarn.textContent = novel ? crowdNote(count) : mains > RECOMMENDED_STARTERS
             ? `Large main cast (${mains} main characters): best with a state-of-the-art model and significantly raises prompt token cost. Three fight in battle while the rest travel at camp (swappable at act breaks).`
             : '';
+        largeWarn.hidden = !largeWarn.textContent;
         clearBtn.disabled = busy || count === 0;
         addAllBtn.disabled = busy || matched === 0;
         selectedOnlyBtn.setAttribute('aria-pressed', selectedOnly ? 'true' : 'false');
@@ -318,9 +310,9 @@ export function createCastPicker({
 
     function renderRows() {
         renderHeader();
-        roleHint.textContent = hint || (kamige && 'A kamige has room for two invited characters, or one when your Game Master is somebody to bond with.') || (written()
+        roleHint.textContent = hint || (written()
             ? 'Main characters come along from turn 1 and can be talked to. They have no scenes of their own here, and you cannot bond with them. Guests only turn up if the Game Master mentions them.'
-            : 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).');
+            : novel ? 'Invite as many library characters as you like.' : 'Invite as many library characters as you like. Any number of main characters can travel in the story from turn 1; in battle, 3 fight alongside you while the rest wait at camp (swappable at act breaks).');
         const rows = visibleRows();
         syncBackingSelect(rows);
         clear(list);
@@ -553,7 +545,6 @@ export function createCastPicker({
     const load = id => api.castSelection(id).then(doc => {
         if (doc?.id === selectionId && doc.revision < selectionRevision) return;
         applyServerSelection(doc);
-        renderHeader();
         renderRows();
     });
 
@@ -566,7 +557,6 @@ export function createCastPicker({
     loadLibrary({ append: false });
 
     return {
-        el: root,
         element: root,
         setAuthoredCompanion(present) {
             authoredCompanion = Boolean(present);
@@ -582,14 +572,6 @@ export function createCastPicker({
                 root.closest('details')?.setAttribute('open', '');
                 throw failedSave.error;
             }
-        },
-        getSelection() {
-            if (!selectionId || selectedMap.size === 0) return null;
-            return {
-                id: selectionId,
-                revision: selectionRevision,
-                manifestHash,
-            };
         },
     };
 }

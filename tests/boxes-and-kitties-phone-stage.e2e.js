@@ -116,6 +116,8 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
 
     const fitOf = text => text.evaluate(line => {
         const slide = line.closest('.bk-page');
+        // The pages were laid out again since the line was found.
+        if (!slide?.parentElement) return null;
         const track = slide.parentElement.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(line);
@@ -180,21 +182,21 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
         await readOpening(`twelve-for-supper-opened-sideways-${parseInt(zoom)}`);
     }
 
-    // A card that cannot be split grows the page, and the player can scroll to its end.
+    // A card that cannot be split scrolls inside its page, and the page buttons stay on the screen.
     const tallCard = await page.addStyleTag({ content: '#bk-root .bk-story-pager .bk-bubble { min-height: 400px !important; }' });
     await page.evaluate(() => { document.documentElement.style.fontSize = '100%'; });
     await expect(active).toHaveClass(/bk-page--full-content/);
     await settle(page);
     const reach = await active.evaluate(slide => {
         const scroller = slide.closest('.bk-scroll');
-        scroller.scrollTop = scroller.scrollHeight;
+        slide.scrollTop = slide.scrollHeight;
         const [card, track, view, next] = [slide.querySelector('.bk-bubble'), slide.parentElement, scroller, slide.closest('.bk-story-pager').querySelector('.bk-pager-next')]
             .map(node => node.getBoundingClientRect());
-        const result = { tall: card.height >= 399, whole: track.height >= card.height - 1, end: card.bottom <= view.bottom + 1, next: next.bottom <= view.bottom + 1, scrolled: scroller.scrollTop > 0 };
-        scroller.scrollTop = 0;
+        const result = { tall: card.height >= 399, end: card.bottom <= track.bottom + 1, next: next.top >= track.bottom - 1 && next.bottom <= view.bottom + 1, scrolled: slide.scrollTop > 0, still: scroller.scrollTop === 0 };
+        slide.scrollTop = 0;
         return result;
     });
-    expect(reach).toEqual({ tall: true, whole: true, end: true, next: true, scrolled: true });
+    expect(reach).toEqual({ tall: true, end: true, next: true, scrolled: true, still: true });
     await tallCard.evaluate(style => style.remove());
     await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
     await expect(active).not.toHaveClass(/bk-page--full-content/);
@@ -538,8 +540,10 @@ async function checkNarrationPlate(page, info) {
                 label.style.padding = '.25rem .5rem';
                 return label;
             }));
-            cast.parentElement.hidden = true;
-            cast.parentElement.after(old);
+            // The names may have moved onto the stage itself, so take their place in the plate.
+            const wrap = cast.closest('.bk-table-view').querySelector('.bk-stage-cast-wrap');
+            wrap.hidden = true;
+            wrap.after(old);
         });
         const before = await steady();
         await page.evaluate(() => {
@@ -602,6 +606,8 @@ async function largeText(page, phone) {
 async function openTalk(page, phone) {
     await goToChoicesPage(page, phone);
     await press(page, page.locator(ACTIVE).getByRole('button', { name: 'Talk to Beau' }), phone);
+    // The ordinary choices stay on screen until the conversation has its own pages.
+    await expect(page.locator(`${ROOT} .bk-story-pager .bk-talk-line`).first()).toBeAttached();
     await settled(page);
     await goToChoicesPage(page, phone);
 }
@@ -664,9 +670,67 @@ async function sidewaysTalk(page, phone, info) {
         await press(page, sheet.locator('.bk-free-action-cancel'), phone);
         await expect(sheet).toHaveCount(0);
         await expect(own).toBeInViewport({ ratio: 0.99 });
+
+        // Sending puts the sheet away and shows who is thinking; a refused line brings the sheet and its words back.
+        const held = Promise.withResolvers();
+        const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+        await page.route(move, async route => {
+            await held.promise;
+            await route.fulfill({ status: 500, json: { error: 'The line was not taken.' } });
+        });
+        await press(page, own, phone);
+        await field.fill('I listen at the door.');
+        await press(page, sheet.locator('.bk-free-action-submit'), phone);
+        const thinking = page.locator(`${ACTIVE} .bk-talk-wait`);
+        await expect(thinking).toBeInViewport({ ratio: 0.99 });
+        await expect(page.locator(`${ROOT} dialog.bk-action-sheet`)).toBeHidden();
+        expect(await thinking.evaluate(node => {
+            const { left, top, width, height } = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        }), 'nothing covers the waiting line').toBe(true);
+        const waiting = await open(page);
+        expect(waiting.fullContent).toBe(false);
+        expect(Math.max(waiting.over, waiting.cut)).toBeLessThanOrEqual(1);
+        await screenshot(page, info, `talk-sideways-thinking-${parseInt(size)}`);
+        held.resolve();
+        await expect(field).toHaveValue('I listen at the door.');
+        await expect(field).toBeEnabled();
+        await expect(sheet.getByText('Could not send right now')).toBeVisible();
+        await page.unroute(move);
+        await field.fill('');
+        await press(page, sheet.locator('.bk-free-action-cancel'), phone);
+        await expect(sheet).toHaveCount(0);
+        await goToChoice(page, own, phone);
     }
-    await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
     await page.setViewportSize({ width: 393, height: 852 });
+
+    // Upright the sheet stays open while a line is answered, and says who is thinking.
+    const upright = page.locator(`${ROOT} .bk-story-pager .bk-act-speak-pill`).first();
+    const name = (await page.locator(`${ROOT} .bk-story-pager .bk-talk-head strong`).first().textContent()).trim();
+    for (const size of ['16px', '24px']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
+        await settle(page);
+        const held = Promise.withResolvers();
+        const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+        await page.route(move, async route => {
+            await held.promise;
+            await route.fulfill({ status: 500, json: { error: 'The line was not taken.' } });
+        });
+        await goToChoice(page, upright, phone);
+        await press(page, upright, phone);
+        await sheet.getByRole('textbox', { name: 'Write your own action' }).fill('I listen at the door.');
+        await press(page, sheet.locator('.bk-free-action-submit'), phone);
+        const note = sheet.getByRole('alert').filter({ visible: true });
+        await expect(note).toHaveText(`${name} Thinking`);
+        for (const node of [note, sheet.locator('.bk-free-action-cancel'), sheet.locator('.bk-free-action-submit')]) await expect(node).toBeInViewport({ ratio: 1 });
+        await screenshot(page, info, `talk-upright-thinking-${parseInt(size)}`);
+        held.resolve();
+        await expect(note).toHaveText(/^Could not send right now/);
+        await page.unroute(move);
+        await sheet.getByRole('textbox', { name: 'Write your own action' }).fill('');
+        await press(page, sheet.locator('.bk-free-action-cancel'), phone);
+        await expect(sheet).toHaveCount(0);
+    }
 }
 
 async function keepTypingInTalk(page, sheet) {
@@ -1300,9 +1364,9 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                     document.documentElement.style.fontSize = zoom;
                 }, [layout, zoom]);
                 await settle(page);
-                await expect.poll(() => sharedFace(page), { message: `${layout} at ${zoom} text`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
                 // NVL Overlay has room for one person beside its page.
                 if (layout === 'nvl-overlay') await expect(page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:visible`)).toHaveCount(1);
+                else await expect.poll(() => sharedFace(page), { message: `${layout} at ${zoom} text`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
                 await expect(page.locator(`${ROOT} .bk-stage-cast > span`)).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
                 await settleCssTransitions(page);
                 expect(await namesOnFaces(page), `${layout} at ${zoom} text: no name lies on a face`).toEqual([]);

@@ -125,7 +125,7 @@ export function fillTableMenu(menu, ctx) {
         chatOnItem,
         chatOffItem,
         chatStyleItem,
-        api.call ? keepItem : null,
+        !kamige && api.call ? keepItem : null,
         actions.safeLook ? mi('Safe look / Reset CSS', 'fa-shield-halved', 'bk-menu-safe-look', doSafeLook) : null,
         mi(kamige ? 'Give up this kamige' : 'Forfeit this campaign', 'fa-flag', 'bk-forfeit', () => forfeit(kamige
             ? { title: 'Give up this kamige?', text: 'This telling ends here and goes to the Hall of Records. Your saves stay, so you can load one afterwards and carry on from there. What you\'ve learned comes with you into the next telling.', ok: 'Give up' }

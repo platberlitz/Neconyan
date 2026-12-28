@@ -1023,7 +1023,7 @@ describe('Home mode picker', () => {
         }
     }
 
-    function createPickerContext(activeMode, newMode = null) {
+    function createPickerContext(activeMode, newModes = null) {
         const context = vm.createContext({
             KAMIGE_MAKER_NAME,
             document: { createElement: tag => new FakeElement(tag), body: { dataset: { neconyanChatMode: 'conversation' } } },
@@ -1033,7 +1033,7 @@ describe('Home mode picker', () => {
         });
         vm.runInContext([
             constant('WELCOME_PANEL_MODES'), constant('NECONYAN_WORKSPACE_MODES'),
-            newMode === null ? constant('NECONYAN_HOME_NEW_MODE') : `const NECONYAN_HOME_NEW_MODE = ${JSON.stringify(newMode)};`,
+            newModes === null ? constant('NECONYAN_HOME_NEW_MODES') : `const NECONYAN_HOME_NEW_MODES = ${JSON.stringify(newModes)};`,
             'let neconyanHomeModesCount = 0;',
             extract('getNeconyanHomeActiveMode'), extract('createNeconyanHomeModes'), extract('placeNeconyanHomeModes'),
         ].join('\n'), context);
@@ -1052,7 +1052,7 @@ describe('Home mode picker', () => {
         return { root, actions, primary, find };
     }
 
-    test('renders six labelled mode buttons in rail order, marks the current one and highlights only Kamige Maker', () => {
+    test('renders six labelled mode buttons in rail order, marks the current one and highlights Boxes & Kitties and Kamige Maker', () => {
         const context = createPickerContext('story');
         const group = context.createNeconyanHomeModes();
         expect(group.classes.has('neconyan-home-modes')).toBe(true);
@@ -1078,14 +1078,19 @@ describe('Home mode picker', () => {
         expect(buttons.map(button => button.getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false', 'true', 'false', 'false']);
         expect(buttons[3].classes.has('is-active')).toBe(true);
         const highlighted = buttons.filter(button => button.classes.has('neconyan-home-mode-new'));
-        expect(highlighted.map(button => button.dataset.neconyanChatMode)).toEqual(['kamige-maker']);
-        const badge = highlighted[0].querySelector('.neconyan-home-mode-badge');
-        expect(badge.textContent).toBe('New');
-        expect(highlighted[0].getAttribute('aria-describedby')).toBe(badge.id);
-        expect(buttons.filter(button => button.querySelector('.neconyan-home-mode-badge'))).toHaveLength(1);
+        expect(highlighted.map(button => button.dataset.neconyanChatMode)).toEqual(['boxes-and-kitties', 'kamige-maker']);
+        for (const button of highlighted) {
+            const badge = button.querySelector('.neconyan-home-mode-badge');
+            expect(badge.textContent).toBe('New');
+            expect(button.getAttribute('aria-describedby')).toBe(badge.id);
+        }
+        expect(buttons.filter(button => button.querySelector('.neconyan-home-mode-badge'))).toEqual(highlighted);
 
         const second = context.createNeconyanHomeModes();
         expect(second.getAttribute('aria-labelledby')).not.toBe(group.getAttribute('aria-labelledby'));
+        const ids = [group, second].flatMap(picker => picker.descendants()).map(node => node.id).filter(Boolean);
+        expect(ids).toHaveLength(18);
+        expect(new Set(ids).size).toBe(ids.length);
     });
 
     test('falls back to the body mode, then Roleplay, and retires the highlight through one constant', () => {
@@ -1094,7 +1099,7 @@ describe('Home mode picker', () => {
         const unknown = createPickerContext('advanced');
         unknown.document.body.dataset.neconyanChatMode = 'advanced';
         expect(unknown.getNeconyanHomeActiveMode()).toBe('roleplay');
-        const retired = createPickerContext('roleplay', '').createNeconyanHomeModes().children[1].children;
+        const retired = createPickerContext('roleplay', []).createNeconyanHomeModes().children[1].children;
         expect(retired).toHaveLength(6);
         expect(retired.some(button => button.classes.has('neconyan-home-mode-new') || button.querySelector('.neconyan-home-mode-badge'))).toBe(false);
         expect(retired.some(button => button.getAttribute('aria-describedby'))).toBe(false);
