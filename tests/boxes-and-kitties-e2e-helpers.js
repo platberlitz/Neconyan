@@ -26,7 +26,7 @@ export async function installStoryScreenshotArt(app, scenario, { workroom = fals
     if (workroom) await downloadChapter('people-workroom', options);
 }
 
-export async function storyScreenshot(page, info, scenario, phone, view) {
+export async function storyScreenshot(page, info, scenario, phone, view, { moment } = {}) {
     if (!STORY_SCREENSHOTS) return;
     if (view === 'gallery') {
         const card = page.locator(`${ROOT} .bk-scn-card[data-scenario-id="${scenario}"]`);
@@ -37,11 +37,19 @@ export async function storyScreenshot(page, info, scenario, phone, view) {
     }
     if (view === 'opening') {
         const stage = page.locator(`${ROOT} .bk-stage`);
-        const background = stage.locator('.bk-stage-bg:not(.bk-stage-bg-prev)');
-        await expect(background).toBeVisible();
-        await expect.poll(() => background.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
-        const faces = stage.locator('.bk-stage-actors img:visible');
-        await expect.poll(() => faces.evaluateAll(images => images.some(img => img.naturalWidth > 0))).toBe(true);
+        if (moment) {
+            // A written moment fills the stage and hides the individual sprites.
+            const art = stage.locator('.bk-moment-art');
+            await expect(art).toHaveAttribute('src', new RegExp(`/${moment}(?:[?]|$)`));
+            await expect(art).toBeVisible();
+            await expect.poll(() => art.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+        } else {
+            const background = stage.locator('.bk-stage-bg:not(.bk-stage-bg-prev)');
+            await expect(background).toBeVisible();
+            await expect.poll(() => background.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+            const faces = stage.locator('.bk-stage-actors img:visible');
+            await expect.poll(() => faces.evaluateAll(images => images.some(img => img.naturalWidth > 0))).toBe(true);
+        }
         await stage.scrollIntoViewIfNeeded();
     }
     if (view === 'choice') {

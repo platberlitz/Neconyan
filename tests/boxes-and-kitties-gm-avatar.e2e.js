@@ -1,7 +1,7 @@
 /* global document */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, openMode, press, screenshot, storyScreenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, openMode, press, screenshot, settle, storyScreenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // The Game Master in the story: an opt-in companion with visible health and a
 // small, never-refilled number of helps. Spending one is an ordinary choice.
@@ -58,8 +58,10 @@ for (const device of ['phone', 'desktop']) {
         });
 
         await showSheet(page, phone);
+        await expect(page.getByRole('complementary', { name: 'Character sheet' })).toBeVisible();
+        await settle(page);
         await expect.poll(() => avatarPanel(page)).toEqual({ alive: 'true', name: 'Bella', stats: ['Health 14 of 14', 'Help left: 3 of 3'] });
-        await page.locator(`${ROOT} .bk-avatar`).scrollIntoViewIfNeeded();
+        await page.locator(`${ROOT} .bk-avatar`).evaluate(panel => panel.scrollIntoView({ block: 'center' }));
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `${device}-gm-story-sheet`);
 

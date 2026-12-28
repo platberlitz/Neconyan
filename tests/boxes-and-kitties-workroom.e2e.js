@@ -35,7 +35,7 @@ async function captureQuietEnding(page, info, root, { scenario, phone, kamige = 
         data: { stage: 'outcome', effects: [{ type: 'resolve', value: -99, source: 'nerve' }] },
     }], { at: new Date().toISOString(), campaign });
     const mode = kamige ? 'kamige-maker' : 'boxes-and-kitties';
-    await page.goto(new URL(`/?neconyanView=${mode}&campaign=${campaign.id}`, page.url()));
+    await page.goto(new URL(`/?neconyanView=${mode}&campaign=${campaign.id}`, page.url()).href);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     if (kamige) {
         await settled(page);

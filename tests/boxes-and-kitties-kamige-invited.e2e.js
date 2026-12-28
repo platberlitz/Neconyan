@@ -7,7 +7,7 @@ import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, press, screenshot, settle, storyScreenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STORY_SCREENSHOTS, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, press, screenshot, settle, storyScreenshot } from './boxes-and-kitties-e2e-helpers.js';
 import { checkTravellingInvite, closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { script } from './boxes-and-kitties-kamige-maker-model.js';
 import { next } from './boxes-and-kitties-kamige-server.js';
@@ -323,17 +323,38 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const cast = page.locator(`${ROOT} details[data-bk-setup-extra="cast"]`);
         await press(page, cast.locator('summary'), phone);
         const row = cast.locator('[data-cast-key="rowan-kite.png"]');
-        await press(page, row.locator('.bk-cast-picker-option'), phone);
-        await expect(row.locator('.bk-cast-role-toggle')).toHaveText('Main character');
-        await goToSetupStep(page, 'terms', phone);
-        await press(page, page.locator('#bk-setup-accept'), phone);
-        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+        const castSave = request => request.method() === 'PUT' && /\/cast-selections\/[^/]+$/.test(new URL(request.url()).pathname);
+        const saveAllowed = Promise.withResolvers();
+        await page.route(/\/cast-selections\/[^/]+$/, async route => {
+            if (castSave(route.request())) await saveAllowed.promise;
+            await route.continue();
+        });
+        const begin = page.locator(`${ROOT} .bk-begin`);
+        // A quick Begin must still freeze the invitation while its save is in flight.
+        const [begun] = await Promise.all([
+            page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/boxes-and-kitties/begin'),
+            (async () => {
+                try {
+                    await Promise.all([page.waitForRequest(castSave), press(page, row.locator('.bk-cast-picker-option'), phone)]);
+                    await goToSetupStep(page, 'terms', phone);
+                    await press(page, page.locator('#bk-setup-accept'), phone);
+                    await press(page, begin, phone);
+                    await expect(begin).toBeDisabled();
+                } finally {
+                    saveAllowed.resolve();
+                }
+            })(),
+        ]);
+        expect(begun.ok()).toBe(true);
+        const { campaign } = await begun.json();
+        expect(campaign.invitedCast).toMatchObject({ count: 1, starters: 1, members: [{ name: 'Rowan Kite' }] });
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
         await settled(page);
         await closeStageCard(page, phone);
         await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText('Rowan Kite has the next stool along and is already on a second boat of shrimp.');
-        await storyScreenshot(page, info, scenario, phone, 'opening');
+        await storyScreenshot(page, info, scenario, phone, 'opening', { moment: 'cg-9eaf8b6cea' });
         await screenshot(page, info, `noon-first-scene-${size}`);
+        if (STORY_SCREENSHOTS) await press(page, page.getByRole('button', { name: 'Back to the scene', exact: true }), phone);
 
         await goToChoicesPage(page, phone);
         const choices = page.locator(`${ROOT} .bk-page--choices`);
