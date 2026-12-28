@@ -258,25 +258,26 @@ export class AutoComplete {
                 }
             });
         }
-        // Character/editor surfaces replace their textareas in place. Retire
-        // the resize callback once its input leaves the document so viewport
-        // changes cannot keep positioning a detached autocomplete forever.
         this.windowResizeHandler = () => {
             if (!this.getLayer()) {
-                window.removeEventListener('resize', this.windowResizeHandler);
-                window.visualViewport?.removeEventListener('resize', this.windowResizeHandler);
-                window.visualViewport?.removeEventListener('scroll', this.windowResizeHandler);
                 this.hide();
-                return;
-            }
-            if (!this.isActive) {
                 return;
             }
             this.updatePositionDebounced();
         };
-        window.addEventListener('resize', this.windowResizeHandler);
-        window.visualViewport?.addEventListener('resize', this.windowResizeHandler);
-        window.visualViewport?.addEventListener('scroll', this.windowResizeHandler);
+    }
+
+    /**
+     * Follow the viewport only while the list is open. Chats and editors replace
+     * their inputs all the time, and a listener left on the window would keep
+     * every removed input and its list in memory.
+     * @param {boolean} follow
+     */
+    followViewport(follow) {
+        const method = follow ? 'addEventListener' : 'removeEventListener';
+        window[method]('resize', this.windowResizeHandler);
+        window.visualViewport?.[method]('resize', this.windowResizeHandler);
+        window.visualViewport?.[method]('scroll', this.windowResizeHandler);
     }
 
     /**
@@ -791,6 +792,7 @@ export class AutoComplete {
         }
         this.selectedItem = this.selectDefaultItem(this.result);
         this.isActive = true;
+        this.followViewport(true);
         this.wasForced = isForced;
         this.renderDebounced();
     }
@@ -807,6 +809,7 @@ export class AutoComplete {
             this.detailsWrap.remove();
         }
         this.isActive = false;
+        this.followViewport(false);
         this.isShowingDetails = false;
         this.wasForced = false;
         this.updateHeaderState();
