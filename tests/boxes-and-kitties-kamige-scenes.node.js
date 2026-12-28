@@ -10,7 +10,7 @@ import { advanceOffers, finaleDue } from '../src/boxes-and-kitties/rules/arc.js'
 import { softScenePatch, validateSoftDiff } from '../src/boxes-and-kitties/soft-state.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { commit } from './boxes-and-kitties-play-harness.js';
-import { cardsOf, kamigeWorld, newKamige, playKamige, press, SCENES_PER_CHAPTER } from './boxes-and-kitties-kamige-fixture.js';
+import { cardsOf, kamigeWorld, newKamige, nextChapter, playKamige, press, SCENES_PER_CHAPTER } from './boxes-and-kitties-kamige-fixture.js';
 
 const kinds = state => cardsOf(state).map(card => card.kind);
 const inTalk = state => Boolean(state.adventure.talk);
@@ -173,7 +173,7 @@ describe('Kamige scenes', () => {
         assert.throws(() => tm.reroll(play.state, play.game, { seq: play.state.seq }), error => error.status === 409);
         const straightOn = straight('warm');
         while (play.state.kamige.scene.kind !== 'finale') {
-            if (play.state.phase === 'awaiting-advance') play.state = play.step(play.state, tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: 'hardy', rest: 2 }).events);
+            if (play.state.phase === 'awaiting-advance') nextChapter(play);
             else press(play, straightOn(cardsOf(play.state), play.state));
         }
         assert.equal(play.state.choices.finale, true);
@@ -457,7 +457,7 @@ describe('Kamige scenes', () => {
         };
         const { state } = atBreak();
         for (const offers of [state.advance.offers, advanceOffers(fought(state))]) {
-            assert.deepEqual(offers.map(offer => offer.id), ['train-most', 'train-two', 'hardy']);
+            assert.deepEqual(offers.map(offer => offer.id), ['train-most', 'train-two']);
             assert.ok(trained(offers).length > 0);
             assert.deepEqual(trained(offers).filter(skill => ['melee', 'ranged'].includes(skill)), []);
         }
@@ -469,7 +469,9 @@ describe('Kamige scenes', () => {
         }
         const { kamige, ...campaign } = fought(state);
         assert.equal(trained(advanceOffers(campaign))[0], 'melee', 'a campaign still trains what was used most');
+        assert.ok(advanceOffers(campaign).some(offer => offer.id === 'hardy'), 'ordinary campaigns still offer Hardy');
         const fighting = { ...fought(state), kamige: { ...kamige, systems: { ...kamige.systems, fights: true } } };
         assert.equal(trained(advanceOffers(fighting))[0], 'melee', 'so does a kamige with fights');
+        assert.ok(advanceOffers(fighting).some(offer => offer.id === 'hardy'), 'kamige with fights still offer Hardy');
     });
 });
