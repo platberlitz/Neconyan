@@ -69,6 +69,8 @@ import {
     sendMessageAsUser,
     getBiasStrings,
     flushPendingChatSavesForNavigation,
+    leaveCurrentChat,
+    prepareOpenChatForDeletion,
     flushCharacterSaveDebounced,
     deactivateSendButtons,
     activateSendButtons,
@@ -5584,7 +5586,7 @@ export async function renameGroupChat(groupId, oldChatId, newChatId) {
 }
 
 /**
- * Deletes a group chat by its name. Doesn't affect displayed chat.
+ * Deletes a group chat by its name. A chat that is on screen is closed, so its messages never stay under another chat's name.
  * @param {string} groupId Group ID
  * @param {string} chatName Name of the chat to delete
  * @returns {Promise<boolean>} Whether the chat was deleted
@@ -5592,6 +5594,11 @@ export async function renameGroupChat(groupId, oldChatId, newChatId) {
 export async function deleteGroupChatByName(groupId, chatName, { move = null } = {}) {
     const group = groups.find(x => x.id === groupId);
     if (!group || !group.chats.includes(chatName)) {
+        return false;
+    }
+
+    const isOnScreen = () => selected_group === groupId && groups.find(x => x.id === groupId)?.chat_id === chatName;
+    if (isOnScreen() && !await prepareOpenChatForDeletion()) {
         return false;
     }
 
@@ -5619,10 +5626,16 @@ export async function deleteGroupChatByName(groupId, chatName, { move = null } =
         return false;
     }
 
+    if (isOnScreen()) {
+        await leaveCurrentChat();
+    }
+
+    // The list may have been reloaded meanwhile.
+    const live = groups.find(x => x.id === groupId) ?? group;
+    live.chats = live.chats.filter(name => name !== chatName);
     // If the deleted chat was the current chat, switch to the last chat in the group
-    if (group.chat_id === chatName) {
-        const newChatName = group.chats.length ? group.chats[group.chats.length - 1] : humanizedDateTime();
-        group.chat_id = newChatName;
+    if (live.chat_id === chatName) {
+        live.chat_id = live.chats.length ? live.chats[live.chats.length - 1] : humanizedDateTime();
     }
 
     await editGroup(groupId, true, true);

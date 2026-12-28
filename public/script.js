@@ -2705,7 +2705,20 @@ export async function deleteOpenChat(move = null) {
 }
 
 /**
- * Deletes a character chat by its name.
+ * Readies the chat on screen for being deleted by name. The latest edits go into the kept copy, and a save that fails does not stop the delete.
+ * @returns {Promise<boolean>} False while a reply is being written, which would otherwise land in another chat.
+ */
+export async function prepareOpenChatForDeletion() {
+    if (is_send_press || is_group_generating) {
+        toastr.info(t`Please stop the message generation first.`);
+        return false;
+    }
+    await flushPendingChatSavesForNavigation();
+    return true;
+}
+
+/**
+ * Deletes a character chat by its name. A chat that is on screen is closed, so its messages never stay under another chat's name.
  * @param {string} characterId Character ID to delete chat for
  * @param {string} fileName Name of the chat file to delete (without .jsonl extension)
  * @param {object} [options] Options
@@ -2723,6 +2736,11 @@ export async function deleteCharacterChatByName(characterId, fileName, { move = 
         return false;
     }
 
+    const isOnScreen = () => !selected_group && characters[this_chid]?.avatar === character.avatar && characters[this_chid].chat === fileName;
+    if (isOnScreen() && !await prepareOpenChatForDeletion()) {
+        return false;
+    }
+
     const response = await sendDelete(move, extra => sendRoleplayLifecycle('/api/chats/delete', { chatfile: `${fileName}.jsonl`, avatar_url: character.avatar, ...extra },
         uuidv4(), (body, signal) => fetch('/api/chats/delete', { method: 'POST', headers: getRequestHeaders(), body, signal })));
 
@@ -2731,16 +2749,25 @@ export async function deleteCharacterChatByName(characterId, fileName, { move = 
         return false;
     }
 
-    if (fileName === character.chat) {
+    if (isOnScreen()) {
+        await leaveCurrentChat();
+    }
+
+    const findCharacter = () => characters.findIndex(row => row.avatar === character.avatar);
+    if (characters[findCharacter()]?.chat === fileName) {
         const chatsResponse = await fetch('/api/characters/chats', {
             method: 'POST',
             headers: getRequestHeaders(),
             body: JSON.stringify({ avatar_url: character.avatar }),
         });
-        const chats = Object.values(await chatsResponse.json());
-        chats.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
-        const newChatName = chats.length && typeof chats[0] === 'object' ? chats[0].file_name.replace('.jsonl', '') : newCharacterChatName(character.name, chats);
-        await updateRemoteChatName(characterId, newChatName);
+        const chats = chatsResponse.ok ? Object.values(await chatsResponse.json()) : null;
+        // Another chat of this character may have been opened during the lookup; that one stays its latest.
+        const index = findCharacter();
+        if (chats && characters[index]?.chat === fileName) {
+            chats.sort((a, b) => sortMoments(timestampToMoment(a.last_mes), timestampToMoment(b.last_mes)));
+            const newChatName = chats.length && typeof chats[0] === 'object' ? chats[0].file_name.replace('.jsonl', '') : newCharacterChatName(character.name, chats);
+            await updateRemoteChatName(index, newChatName);
+        }
     }
 
     await eventSource.emit(event_types.CHAT_DELETED, fileName, character.avatar);
@@ -22685,6 +22712,22 @@ export async function renameChat(oldFileName, newName) {
     });
 }
 
+/** Takes the current chat off the screen without saving it. Saves still waiting for it are dropped. */
+export async function leaveCurrentChat() {
+    await clearChat({ clearData: true });
+    resetSelectedGroup();
+    setCharacterId(undefined);
+    setCharacterName('');
+    setActiveCharacter(null);
+    setActiveGroup(null);
+    this_edit_mes_id = undefined;
+    chat_metadata = {};
+    selected_button = 'characters';
+    $('#rm_button_selected_ch').children('h2').text('');
+    select_rm_characters();
+    await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+}
+
 /**
  * Closes the current chat, clearing all associated data and resetting the UI.
  * If a message generation is in progress, it prompts the user to stop it first.
@@ -22698,18 +22741,7 @@ export async function closeCurrentChat() {
             return false;
         }
 
-        await clearChat({ clearData: true });
-        resetSelectedGroup();
-        setCharacterId(undefined);
-        setCharacterName('');
-        setActiveCharacter(null);
-        setActiveGroup(null);
-        this_edit_mes_id = undefined;
-        chat_metadata = {};
-        selected_button = 'characters';
-        $('#rm_button_selected_ch').children('h2').text('');
-        select_rm_characters();
-        await eventSource.emit(event_types.CHAT_CHANGED, getCurrentChatId());
+        await leaveCurrentChat();
         return true;
     } else {
         toastr.info(t`Please stop the message generation first.`);

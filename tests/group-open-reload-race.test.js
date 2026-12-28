@@ -18,10 +18,10 @@ const extract = (source, names) => parse(source, { ecmaVersion: 'latest', source
     .map(row => source.slice(row.start, row.end)).join('\n');
 const groupOpens = extract(groupSource, ['validateGroup', 'reportVanishedGroupOpen', 'getGroupChat',
     'captureGroupGreetingValidity', 'emitGroupGreetingMessageEvents', 'openGroupById', 'openGroupChat',
-    'openSavedGroupChat', 'deleteGroup', 'openingGroupChats', 'beginGroupChatOpening', 'endGroupChatOpening',
-    'recordOpenedGroupChat', 'snapshotGroupMetadata']);
+    'openSavedGroupChat', 'deleteGroup', 'openingGroupChats', 'beginGroupChatOpening', 'followGroupChatOpening', 'endGroupChatOpening',
+    'recordOpenedGroupChat', 'snapshotGroupMetadata', 'deleteGroupChatByName']);
 const characterOpens = extract(scriptSource, ['selectCharacterById', 'openCharacterChat', 'recordOpenedChat', 'openSavedCharacterChat',
-    'closeCurrentChat', 'renameCharacter', 'getCharacters', 'deleteCharacter']);
+    'closeCurrentChat', 'leaveCurrentChat', 'prepareOpenChatForDeletion', 'deleteCharacterChatByName', 'renameCharacter', 'getCharacters', 'deleteCharacter']);
 const welcomeSource = fs.readFileSync(new URL('../public/scripts/welcome-screen.js', import.meta.url), 'utf8');
 const recentOpens = extract(welcomeSource, ['openRecentCharacterChat', 'openRecentGroupChat', 'openPermanentAssistantChat']);
 const powerUserSource = fs.readFileSync(new URL('../public/scripts/power-user.js', import.meta.url), 'utf8');
@@ -79,7 +79,8 @@ function setup() {
         getCurrentUserHandle: () => owner,
         getChatGeneration: () => generation, incrementChatGeneration: () => { generation++; },
         onlyUnique: (value, index, array) => array.indexOf(value) === index,
-        groupChatExists: async id => { await pause('info', id); return 'present'; },
+        groupChatExists: async id => { await pause('info', id); return runtime.missingChats.has(id) ? 'missing' : 'present'; },
+        missingChats: new Set(),
         editGroup: jest.fn(async id => { await pause('save', id); return true; }),
         unshallowGroupMembers: async () => {}, loadItemizedPrompts: async () => {},
         loadGroupChat: async id => {
@@ -138,7 +139,8 @@ function setup() {
             }
         },
         ...chatOpenRequests, window: { dispatchEvent() {} }, CustomEvent: class { constructor(type) { this.type = type; } },
-        $: () => ({ val() {}, children: () => ({ text() {} }) }), updateRemoteChatName: async () => {},
+        $: () => ({ val() {}, children: () => ({ text() {} }) }),
+        updateRemoteChatName: jest.fn(async (id, name) => { runtime.characters[id].chat = name; }),
         setActiveCharacter: jest.fn(), setActiveGroup: jest.fn(), select_rm_characters() {},
         event_types: { CHAT_CHANGED: 'chat_changed', GROUP_CHAT_CREATED: 'group_chat_created',
             MESSAGE_RECEIVED: 'message_received', CHARACTER_MESSAGE_RENDERED: 'character_message_rendered',
@@ -165,9 +167,15 @@ function setup() {
                 await pause('chardelete', 'all');
                 return { ok: true };
             }
+            if (url === '/api/characters/chats') {
+                await pause('chats', 'all');
+                return { ok: true, json: async () => runtime.savedChats.map(name => ({ file_name: `${name}.jsonl`, last_mes: '' })) };
+            }
             await pause('rename', 'all');
             return { ok: true, json: async () => ({ avatar: 'kit.png' }) };
         },
+        savedChats: ['cat-2'], sortMoments: () => 0, timestampToMoment: value => value, newCharacterChatName: name => `${name}-new`,
+        saveFailureKind: () => '', deletionSaveFailureMessage: () => 'not deleted',
         serverCharacters: null, structuredClone, startupCharacterListPromise: null, pendingCharacterSaveTimer: null,
         queuedCharacterSaveRevision: null, readCharacterName: character => character.name, getGroups: async () => {},
         printCharacters: async () => {}, neutralCharacterName: 'Assistant', getPastCharacterChats: async () => [],
@@ -2030,4 +2038,150 @@ test.each(Object.keys(recentTaps))('a chat that opened stays open when it cannot
     expect(runtime.getCurrentChatId()).toBe(chatName);
     expect(runtime.toastr.error).not.toHaveBeenCalled();
     expect(runtime.toastr.warning.mock.calls).toEqual([['This chat is open, but it could not be saved as the last one you opened here.']]);
+});
+
+const groupChatTaps = {
+    openGroupById: runtime => runtime.openGroupById('A', { chatId: 'A2' }),
+    openGroupChat: runtime => {
+        runtime.selected_group = 'A';
+        return runtime.openGroupChat('A', 'A2');
+    },
+};
+const savedLastChat = (runtime) => {
+    const saved = [];
+    runtime.editGroup = jest.fn(async id => {
+        saved.push(runtime.snapshotGroupMetadata(runtime.groups.find(group => group.id === id)).chat_id);
+        return true;
+    });
+    return saved;
+};
+
+test.each(Object.keys(groupChatTaps).flatMap(route => ['info', 'get', 'opened'].map(moment => [route, moment])))(
+    '%s records the chat it opened when the group list reloads (%s)', async (route, moment) => {
+        const { runtime, hold, messages } = setup();
+        const saved = savedLastChat(runtime);
+        let open;
+        if (moment === 'opened') {
+            // The reload lands after the chat is on screen and before its name is saved.
+            const load = runtime.getGroupChat;
+            runtime.getGroupChat = async (...args) => {
+                const opened = await load(...args);
+                runtime.groups = freshGroups();
+                return opened;
+            };
+            open = groupChatTaps[route](runtime);
+        } else {
+            const held = hold(moment, 'A2');
+            open = groupChatTaps[route](runtime);
+            await held.reached;
+            runtime.groups = freshGroups();
+            held.release();
+        }
+        await open;
+
+        expect(messages()).toEqual(['Hello from A2']);
+        expect(runtime.getCurrentChatId()).toBe('A2');
+        expect(saved.at(-1)).toBe('A2');
+    },
+);
+
+test.each(Object.keys(groupChatTaps))('%s records the chat that opened in place of one without a file', async route => {
+    const { runtime, messages } = setup();
+    const saved = savedLastChat(runtime);
+    runtime.missingChats.add('A2');
+    await groupChatTaps[route](runtime);
+
+    expect(messages()).toEqual(['Hello from A1']);
+    expect(runtime.getCurrentChatId()).toBe('A1');
+    expect(saved.at(-1)).toBe('A1');
+});
+
+const openDeletes = {
+    character: {
+        open: runtime => runtime.selectCharacterById(0),
+        remove: runtime => runtime.deleteCharacterChatByName(0, 'cat-1'),
+        tap: runtime => runtime.openRecentCharacterChat('cat.png', 'cat-2'),
+        last: runtime => { runtime.savedChats = []; },
+        deleted: 'cat-1', survivor: 'cat-2', fresh: 'Cat-new', latest: runtime => runtime.characters[0].chat,
+    },
+    group: {
+        open: runtime => runtime.openGroupById('A'),
+        remove: runtime => runtime.deleteGroupChatByName('A', 'A1'),
+        tap: runtime => runtime.openRecentGroupChat('A', 'A2'),
+        last: runtime => { runtime.groups[0].chats = ['A1']; },
+        deleted: 'A1', survivor: 'A2', fresh: 'fresh-chat', latest: runtime => runtime.groups[0].chat_id,
+    },
+};
+
+describe.each(Object.keys(openDeletes))('deleting the open %s chat by its name', (kind) => {
+    const owner = openDeletes[kind];
+
+    test('closes it, and a tap on the chat that is left loads its own messages', async () => {
+        const { runtime, messages, visible } = setup();
+        await owner.open(runtime);
+        expect(messages()).toEqual([`Hello from ${owner.deleted}`]);
+        await expect(owner.remove(runtime)).resolves.toBe(true);
+
+        expect(messages()).toEqual([]);
+        expect(runtime.getCurrentChatId()).toBeUndefined();
+        expect(owner.latest(runtime)).toBe(owner.survivor);
+
+        await owner.tap(runtime);
+        expect(runtime.getCurrentChatId()).toBe(owner.survivor);
+        expect(messages()).toEqual([`Hello from ${owner.survivor}`]);
+        expect(visible()).toEqual([`Hello from ${owner.survivor}`]);
+    });
+
+    test('leaves nothing loaded when it was the last one', async () => {
+        const { runtime, messages } = setup();
+        owner.last(runtime);
+        await owner.open(runtime);
+        await expect(owner.remove(runtime)).resolves.toBe(true);
+        expect(messages()).toEqual([]);
+        expect(runtime.getCurrentChatId()).toBeUndefined();
+        expect(owner.latest(runtime)).toBe(owner.fresh);
+    });
+
+    test('saves waiting edits first, so the kept copy has them', async () => {
+        const { runtime } = setup();
+        await owner.open(runtime);
+        const order = [];
+        runtime.flushPendingChatSavesForNavigation = async () => { order.push(`save ${runtime.getCurrentChatId()}`); return true; };
+        runtime.sendDelete = async () => { order.push('delete'); return { ok: true }; };
+        await owner.remove(runtime);
+        expect(order).toEqual([`save ${owner.deleted}`, 'delete']);
+    });
+
+    test('keeps it open when the server refuses', async () => {
+        const { runtime, messages } = setup();
+        await owner.open(runtime);
+        runtime.sendDelete = async () => ({ ok: false, status: 500 });
+        await expect(owner.remove(runtime)).resolves.toBe(false);
+        expect(messages()).toEqual([`Hello from ${owner.deleted}`]);
+        expect(runtime.getCurrentChatId()).toBe(owner.deleted);
+    });
+
+    test('is refused while a reply is being written', async () => {
+        const { runtime, messages } = setup();
+        await owner.open(runtime);
+        runtime.is_send_press = true;
+        runtime.sendDelete = jest.fn();
+        await expect(owner.remove(runtime)).resolves.toBe(false);
+        expect(runtime.sendDelete).not.toHaveBeenCalled();
+        expect(messages()).toEqual([`Hello from ${owner.deleted}`]);
+    });
+
+    test('does not pull the reader out of a chat opened meanwhile', async () => {
+        const { runtime, hold, messages } = setup();
+        await owner.open(runtime);
+        const held = hold('delete', 'all');
+        const removing = owner.remove(runtime);
+        await held.reached;
+        await runtime.selectCharacterById(1);
+        held.release();
+        await expect(removing).resolves.toBe(true);
+        expect(messages()).toEqual(['Hello from dog-1']);
+        expect(runtime.getCurrentChatId()).toBe('dog-1');
+        expect(owner.latest(runtime)).toBe(owner.survivor);
+    });
 });
