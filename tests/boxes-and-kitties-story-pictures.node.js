@@ -452,12 +452,18 @@ describe('Story pictures', () => {
         assert.deepEqual(await reads(), [0, 0]);
     });
 
-    it('come with the people of a kamige, who keep standing in for themselves once the pack is there', async t => {
+    it('come with the story people, who keep standing in for themselves once the pack is there', async t => {
         for (const [story, people] of Object.entries(PEOPLE)) {
-            const names = Object.values(worldOf(story).sealed.cast)
+            const { cast, allies } = worldOf(story).sealed;
+            const names = cast
                 .filter(person => !person.houseFace && !(['doors-at-six', 'the-parcel-for-nobody'].includes(story) && ['Miso', 'Taro', 'Nori'].includes(person.name)))
-                .map(person => person.name).sort();
-            assert.deepEqual(people.map(person => person.name).sort(), names, `${story} has a drawing for everyone in it`);
+                .map(person => person.name);
+            if (story === 'the-pale-blue-envelope') {
+                const clatter = allies.find(ally => ally.id === 'ally-unit-44-b-clatter' && ally.joinsAct === 1);
+                assert.ok(clatter, 'Clatter belongs to the Envelope cast from Act 1');
+                names.push(clatter.name);
+            }
+            assert.deepEqual(people.map(person => person.name).sort(), names.sort(), `${story} has a drawing for everyone in it`);
         }
         const server = await startServer(t);
         const dataRoot = path.dirname(server.accountRoot);

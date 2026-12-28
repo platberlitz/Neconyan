@@ -1,7 +1,8 @@
 import { h, icon, sectionTitle } from '../ui.js';
 import { setImageSource } from '../../loaded-images.js';
 import { resolveActorArt } from '../shared/actor-art.js';
-import { DISPOSITIONS, dispositionLabel, logPages, peopleHere, trackerViews, translate, worldClock } from './world-status.js';
+import { DISPOSITIONS, dispositionLabel, logPages, peopleHere, trackerViews, worldClock } from './world-status.js';
+import { translate } from '../shared/translate.js';
 export { DISPOSITIONS, dispositionLabel, logPages, peopleHere, trackerViews, worldClock };
 
 const SVG = 'http://www.w3.org/2000/svg';

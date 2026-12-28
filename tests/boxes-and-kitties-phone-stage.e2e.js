@@ -45,10 +45,13 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
     const opening = 'The bus sets you down in Nether Wick and pulls away before you have both straps of your bag on. The driver does not look back. The road behind you is already empty.';
     await expect(active).toContainText('The bus sets you down');
     await expect(pager(page, 'prev')).toBeDisabled();
-    await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
     await page.setViewportSize({ width: 852, height: 393 });
 
-    await expect(page.locator('#neconyan-workspace-rail')).toBeHidden();
+    const rail = page.locator('#neconyan-workspace-rail');
+    const back = page.getByRole('button', { name: 'Back to the Hall', exact: true });
+    const reader = page.getByRole('group', { name: 'Reading', exact: true });
+    const persona = page.locator(`${ROOT} .bk-stage-actors [data-bk-actor-id="pc"]`);
+    await expect(rail).toBeHidden();
     await expect(pager(page, 'prev')).toBeDisabled();
     await expect.poll(() => page.locator(ROOT).evaluate(root => {
         const bounds = selector => root.querySelector(selector).getBoundingClientRect();
@@ -60,24 +63,76 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
         };
     })).toEqual({ fullWidth: true, portraitsBelow: true });
 
+    const textFits = text => expect.poll(() => text.evaluate(line => {
+        const slide = line.closest('.bk-page');
+        const track = slide.parentElement.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(line);
+        const words = range.getBoundingClientRect();
+        return words.height > 0 && words.top >= track.top - 1 && words.bottom <= track.bottom + 1
+            && words.left >= track.left - 1 && words.right <= track.right + 1
+            && slide.scrollHeight <= slide.clientHeight + 1 && !slide.classList.contains('bk-page--full-content');
+    })).toBe(true);
+
+    for (const zoom of ['100%', '125%']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await settle(page);
+        await expect(active.locator('.bk-bubble-text')).toContainText('The bus sets you down');
+        await textFits(active.locator('.bk-bubble-text'));
+        await expect(persona).toBeInViewport({ ratio: 0.5 });
+        await expect(pager(page, 'prev')).toBeInViewport({ ratio: 0.99 });
+        for (const control of [back, pager(page, 'next'), ...[/^Read the story so far$/, /^Auto$/, /^Speed:/].map(name => reader.getByRole('button', { name }))]) {
+            await expect(control).toBeInViewport({ ratio: 0.99 });
+            await control.tap({ trial: true });
+        }
+    }
+
     let read = '';
     for (let part = 0; part < 10 && read.length < opening.length; part++) {
         const text = active.locator('.bk-bubble-text');
-        await expect.poll(() => text.evaluate(line => {
-            const slide = line.closest('.bk-page');
-            const track = slide.parentElement.getBoundingClientRect();
-            const range = document.createRange();
-            range.selectNodeContents(line);
-            const words = range.getBoundingClientRect();
-            return words.height > 0 && words.top >= track.top - 1 && words.bottom <= track.bottom + 1
-                && slide.scrollHeight <= slide.clientHeight + 1 && !slide.classList.contains('bk-page--full-content');
-        })).toBe(true);
+        await textFits(text);
         if (!part) await screenshot(page, info, 'twelve-for-supper-sideways-large-page1');
         read = `${read} ${(await text.innerText()).trim()}`.trim();
         if (read.length < opening.length) await press(page, pager(page, 'next'), true);
     }
     expect(read).toBe(opening);
-    await pager(page, 'next').tap({ trial: true });
+    await turnTo(page, true, 'Oh! You came on the bus.');
+    for (const zoom of ['100%', '125%']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+        await expect(active.locator('.bk-bubble-name')).toHaveText('Bryony Sallow');
+        await textFits(active.locator('.bk-bubble-name'));
+        await textFits(active.locator('.bk-bubble-text'));
+    }
+    await back.tap();
+    await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
+    await expect(rail).toBeVisible();
+    await screenshot(page, info, 'twelve-for-supper-sideways-large-hall');
+    await page.locator(`${ROOT} .bk-new-game`).tap();
+    await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+    await expect(rail).toBeVisible();
+});
+
+test('a short sideways Boxes & Kitties table gives the sidebar back to the Hall and Setup', async ({ app }) => {
+    test.setTimeout(180000);
+    const { page } = await openAccount(app, { phone: true });
+    await openMode(page);
+    await beginCampaign(page, { phone: true });
+    await page.setViewportSize({ width: 852, height: 393 });
+
+    const rail = page.locator('#neconyan-workspace-rail');
+    const back = page.getByRole('button', { name: 'Back to the Hall', exact: true });
+    await expect(rail).toBeHidden();
+    for (const size of ['100%', '125%']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
+        await expect(back).toBeInViewport({ ratio: 0.99 });
+        await back.tap({ trial: true });
+    }
+    await back.tap();
+    await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
+    await expect(rail).toBeVisible();
+    await page.locator(`${ROOT} .bk-new-game`).tap();
+    await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+    await expect(rail).toBeVisible();
 });
 
 function storyParts([lead, other]) {

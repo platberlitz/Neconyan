@@ -12,8 +12,40 @@ const { world } = bundledKamige().entries['noon-at-midnight'];
 const { kamige } = world.sealed;
 const sceneOf = id => kamige.chart.scenes.find(scene => scene.id === id);
 
+// These two cool routes depend on explicit answers as well as the bond.
+const QUIET_ANSWERS = {
+    soraia: {
+        'noon-company': 'soraia', 'eyes-up': 'soraia',
+        'clamp-on-the-plate': 'lie', 'what-you-promise': 'nobody',
+        'ten-minutes': 'soraia', 'twelve-chits-upfront': 'gloves', 'box-on-the-shelf': 'soraia',
+        'bench-hour': 'soraia', 'knee-first': 'coat', 'four-minutes-over': 'soraia',
+        'curfew-hour': 'soraia', 'before-you-ask': 'wait', 'four-chits': 'pay',
+        'sweeping-hour': 'soraia', 'who-walks': 'soraia',
+        'late-wave': 'wave', 'not-supposed-to': 'safe', 'spare-gloves': 'soraia',
+        'twelfth-hat': 'gentle', 'who-says-it': 'with-you', 'half-past-four': 'soraia',
+    },
+    kovacs: {
+        'noon-company': 'kris', 'eyes-up': 'stool',
+        'clamp-on-the-plate': 'lie', 'what-you-promise': 'nobody',
+        'ten-minutes': 'lap', 'twelve-chits-upfront': 'pay', 'box-on-the-shelf': 'say',
+        'bench-hour': 'kovacs', 'knee-first': 'lamp', 'four-minutes-over': 'kovacs',
+        'curfew-hour': 'kovacs', 'before-you-ask': 'wait', 'four-chits': 'pay',
+        'sweeping-hour': 'kovacs', 'who-walks': 'kovacs',
+        'stand-where-he-says': 'wash', 'the-same-sign': 'nothing', 'decided-not-to-ask': 'humble',
+        'only-lock': 'cost', 'an-hour-of-his': 'kovacs', 'two-on-the-step': 'patient', 'speak-or-not': 'speak',
+    },
+};
+
 /** Hears every line and favours a particular companion and level of Heat. */
-function reader(weights) {
+function reader(weights, chosen) {
+    if (chosen) {
+        return (_cards, state) => nextCard(state, world, answers => {
+            const { decision } = answers[0].decision;
+            const card = answers.find(({ decision: answer }) => answer.option === chosen[decision]);
+            assert.ok(card, `expected answer ${chosen[decision]} for ${decision}`);
+            return card;
+        });
+    }
     const worth = ({ decision: { scene, decision, option } }) => {
         const current = sceneOf(scene);
         const { effects = [], tags = [], npc } = decisionsOf(kamige, current)
@@ -34,9 +66,9 @@ function reader(weights) {
     return (_cards, state) => nextCard(state, world, answers => answers.reduce((best, card) => (worth(card) > worth(best) ? card : best)));
 }
 
-function finish(weights, { lose = false, wearDown = false } = {}) {
+function finish(weights, { lose = false, wearDown = false, chosen } = {}) {
     const play = newKamige({ world, lengthId: 'standard', tierId: 'housecat', seedText: 'worked' });
-    const pick = reader(weights);
+    const pick = reader(weights, chosen);
     if (!lose && !wearDown) return playKamige(play, pick, { solve: true });
     const inFinale = state => sceneOf(state.kamige.scene?.id)?.kind === 'finale' && state.phase === 'awaiting-choice';
     const atKip = state => state.kamige.testimony?.id === 'kip-on-the-catwalk';
@@ -83,10 +115,11 @@ describe('Noon at Midnight', () => {
         });
 
         it(`reaches the quieter ending on ${route}`, () => {
-            const play = finish({ ...weights, heat: -0.4 });
+            const play = finish({ ...weights, heat: -0.4 }, { chosen: QUIET_ANSWERS[route] });
             assert.equal(play.state.kamige.route, route);
             assert.ok(play.state.kamige.story.heat < 7);
             assert.equal(play.log.find(event => event.type === 'ending.triggered')?.data.id, clean);
+            assert.equal(play.log.filter(event => event.type === 'testimony.ended').at(-1).data.reason, 'solved');
         });
     }
 

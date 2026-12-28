@@ -30,6 +30,7 @@ import { OUTCOMES } from '../src/boxes-and-kitties/rules/outcome.js';
 import { GOAL_FLAG } from '../src/boxes-and-kitties/worldgen/stock.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, featureRoot, userScenarioPath } from '../src/boxes-and-kitties/store/paths.js';
+import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
@@ -111,7 +112,8 @@ test('the Envelope starts on the landing with one written Mecha-Kris and four re
         const { campaign, state } = loadCampaign(root, begun.body.campaignId);
         assert.equal(state.scene.location, 'the-fourth-floor-landing');
         assert.equal(campaign.frozen.gm.asNpc, gm !== 'mecha-kris' && gmInStory);
-        assert.equal(Object.hasOwn(state.npcs, 'npc-gm-avatar'), campaign.frozen.gm.asNpc);
+        assert.equal(state.avatar?.id ?? null, campaign.frozen.gm.asNpc ? 'npc-gm-avatar' : null);
+        assert.equal(Object.hasOwn(state.npcs, 'npc-gm-avatar'), false);
         const world = readWorld(campaignDir(root, begun.body.campaignId));
         assert.deepEqual(world.sealed.cast.filter(person => person.houseFace).map(person => person.id), ['mecha-kris']);
         const ready = { flags: { [GOAL_FLAG]: true } };
@@ -133,7 +135,8 @@ test('every Envelope advance offer tells the first bridge crossing before the ne
     await testing.idle();
     const id = begun.body.campaignId;
     const { campaign, state } = loadCampaign(root, id);
-    const world = readWorld(campaignDir(root, id));
+    const dir = campaignDir(root, id);
+    const world = readWorld(dir);
     assert.equal(world.sealed.locations.find(place => place.id === 'south-overpass-market').worseExit, 'the-fourth-floor-landing');
     const offers = advanceOffers(state);
     const atBreak = commitEvents(root, id, state, [
@@ -141,8 +144,8 @@ test('every Envelope advance offer tells the first bridge crossing before the ne
         { type: 'act.completed', turn: state.turn, data: { act: 1, offers, settled: true } },
     ], { campaign });
     const enter = offer => ({ seq: atBreak.seq, advanceId: offer.id, rest: 0 });
+    const game = { world, tierId: campaign.frozen.tier, lengthId: campaign.frozen.length, seed: campaignSeed(dir), campaignId: id };
     for (const offer of offers) {
-        const game = { world, tierId: BEGIN.tier, lengthId: BEGIN.length, seed: 'bridge-test', campaignId: id };
         const { events, after } = previewAdvance(atBreak, game, enter(offer));
         const words = events.filter(entry => entry.type === 'turn.narrated');
         assert.equal(words.length, 1, offer.id);

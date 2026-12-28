@@ -1,5 +1,5 @@
-import { translate } from '../../i18n.js';
 import { beatsForLines } from './beats.js';
+import { translate } from './translate.js';
 
 export function partyChatBeats({ person, name, expression, reply, status, prompt, spoken, player }, view) {
     const text = reply && (status === 'written' ? reply : translate(reply));

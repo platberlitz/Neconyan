@@ -468,7 +468,7 @@ export default [
         id: 'bk.kamige-my-party',
         title: 'Boxes & Kitties: My party in a kamige',
         keys: ['My party', 'talk to anyone in a kamige', 'type my own line in a kamige', 'party conversation', 'talk to a reserve character'],
-        sources: [bk + 'views/kamige-party-chat.js', bk + 'views/kamige-scene.js', bk + 'views/relog.js'],
+        sources: [bk + 'views/kamige-party-chat.js', bk + 'views/kamige-scene.js', bk + 'views/relog.js', bk + 'views/story-pages.js'],
         anchors: ['My party', 'This chat takes no turn and changes no answers.', 'At camp', 'Your words', 'Send', 'Log'],
         content: 'On the Choices page of a kamige, open My party, pick a main character travelling with you or At camp, then pick a line or type in Your words and press Send. This chat takes no turn and changes no answers. Each person has their own Patience for that scene visit. After the scene, read the conversation in Log under My party. For clues and story actions use the ordinary Talk to button. A local, guest or Game Master speaks there when the story gives them something to say; a printed scene keeps its authored lines. My party is available between story beats when you can make a normal choice, including before a free-time invitation. It stays out of hearings, required evidence and endings. Quick or offline chats give a simple reply; Written uses the Storyteller when one is connected.',
     },

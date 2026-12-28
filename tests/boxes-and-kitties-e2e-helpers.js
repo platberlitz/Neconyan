@@ -206,7 +206,7 @@ export async function showStudioPreview(page, phone) {
 }
 
 export async function goToChoicesPage(page, phone) {
-    const isPages = await page.evaluate(() => document.querySelector('#bk-root')?.dataset.bkFlow === 'pages');
+    const isPages = await page.locator(`${ROOT}[data-bk-flow="pages"], ${ROOT} [data-bk-paged-talk="true"]`).count();
     if (!isPages) return;
     const hasChoicesPage = await page.locator(`${ROOT} .bk-page--choices`).count();
     if (!hasChoicesPage) return;
@@ -232,6 +232,25 @@ export async function goToChoicesPage(page, phone) {
         const target = document.querySelector(selector);
         return Boolean(track && target && Math.abs(target.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4);
     }, active), { timeout: 10000 }).toBe(true);
+}
+
+/** Turns to a particular choice before trying to tap it, even when more than one page offers choices. */
+export async function goToChoice(page, choice, phone) {
+    const pages = page.locator(`${ROOT} .bk-story-pager .bk-page`);
+    const limit = await pages.count();
+    for (let i = 0; i < limit; i++) {
+        const offset = await choice.evaluate(button => {
+            const slide = button.closest('.bk-page');
+            if (!slide) return 0;
+            const siblings = [...slide.parentElement.children];
+            return siblings.indexOf(slide) - siblings.findIndex(node => node.dataset.bkActive === 'true');
+        });
+        if (!offset) break;
+        const direction = offset > 0 ? 'next' : 'prev';
+        await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-${direction}`), phone);
+    }
+    await expect(choice).toBeVisible();
+    await expect.poll(() => choice.evaluate(button => !button.closest('[inert]'))).toBe(true);
 }
 
 export function currentTurnNumber(page) {
@@ -326,33 +345,13 @@ export function bestPlaque(page) {
     });
 }
 
-// Long lists of choices take more than one phone page: turns to the page that holds this one, with the buttons a player has.
-async function turnToChoice(page, choice, phone) {
-    const place = () => choice.evaluate(element => {
-        const slide = element.closest('.bk-story-pager .bk-pages > *');
-        if (!slide || element.closest('#bk-root').dataset.bkFlow !== 'pages') return 'open';
-        const open = slide.parentElement.querySelector(':scope > [data-bk-active="true"]');
-        if (open === slide) {
-            return Math.abs(slide.getBoundingClientRect().left - slide.parentElement.getBoundingClientRect().left) <= 4 ? 'open' : 'turning';
-        }
-        const pages = [...slide.parentElement.children];
-        return open && pages.indexOf(slide) < pages.indexOf(open) ? 'before' : 'after';
-    });
-    for (let turns = 0; turns < 16; turns += 1) {
-        const where = await place();
-        if (where !== 'before' && where !== 'after') break;
-        await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-${where === 'before' ? 'prev' : 'next'}`), phone);
-    }
-    await expect.poll(place, { timeout: 10000, message: 'the page with the choice is open' }).toBe('open');
-}
-
 export async function chooseBest(page, phone) {
     await goToChoicesPage(page, phone);
     const { index } = await bestPlaque(page);
     const plaques = page.locator(`${ROOT} .bk-plaques .bk-plaque:not(.bk-offer)`);
-    await turnToChoice(page, plaques.nth(Math.max(index, 0)), phone);
     const confirmMove = page.locator(`${ROOT} [data-bk-confirm-move='true']`);
     if (index >= 0) {
+        await goToChoice(page, plaques.nth(index), phone);
         await press(page, plaques.nth(index), phone);
         if (await confirmMove.isVisible().catch(() => false)) {
             await press(page, confirmMove, phone);
@@ -360,6 +359,7 @@ export async function chooseBest(page, phone) {
         return;
     }
     // Every choice is Deadly: preview confirm in battle, or second press in exploration.
+    await goToChoice(page, plaques.first(), phone);
     await press(page, plaques.first(), phone);
     if (await confirmMove.isVisible().catch(() => false)) {
         await press(page, confirmMove, phone);

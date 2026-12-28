@@ -78,7 +78,7 @@ for (const device of ['phone', 'desktop']) {
             if (/Narrate this turn:/i.test(prompt)) {
                 streamHeld = true;
                 return {
-                    first: `@say ${activeNpc.id} (grim): ${liveLine}`,
+                    first: `@say ${activeNpc.id} (grim):${phone ? '' : ` ${liveLine}`}`,
                     rest: `\n@narrate: Cold rain sweeps across the lantern stones while the iron gate shifts on its hinges.\n@aside ${activeNpc.id} (smug): Still thinks the rusted bolt will hold.\n@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・\`)`,
                 };
             }
@@ -189,27 +189,45 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
         await waitForChoices(page);
 
-        // Start a turn: streamReply will send beat 0 and PAUSE before [DONE].
+        // Start a turn: on the phone the provider pauses after the speaker header, before the first word.
         app.provider.mode.finishStream = null;
         streamHeld = false;
         await chooseBest(page, phone);
 
-        // Wait until the provider has flushed beat 0 and is paused mid-stream.
+        // Wait until the provider has flushed its first chunk and is paused mid-stream.
         await expect.poll(() => Boolean(streamHeld && typeof app.provider.mode.finishStream === 'function'), {
             timeout: 20000,
-            message: 'provider paused mid-stream after beat 0',
+            message: 'provider paused mid-stream after its first chunk',
         }).toBe(true);
         finishNarrationStream = app.provider.mode.finishStream;
         app.provider.mode.finishStream = null;
 
         // (a) Mid-stream assertions BEFORE SSE closes:
         // Real .bk-bubble is visible on screen with the NPC's speaker key, expression, text, and streaming caret.
-        const allLive = page.locator(`${ROOT} .bk-bubble[data-bk-live='true'][data-bk-speaker='${activeNpc.id}']`);
+        const live = `.bk-bubble[data-bk-live='true'][data-bk-speaker='${activeNpc.id}']`;
+        const slides = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-page-index]`);
+        const allLive = slides.locator(live);
         await expect(allLive.first()).toBeAttached({ timeout: 15000 });
-        const activeSlide = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`);
-        const liveBubble = phone ? activeSlide.locator(allLive) : allLive;
+        const activeSlide = slides.and(page.locator('[data-bk-active=true]'));
+        const liveBubble = activeSlide.locator(live);
         const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
-        if (phone && !await liveBubble.count()) await press(page, next, phone);
+        const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+        if (phone) {
+            expect(page.viewportSize()).toEqual({ width: 393, height: 852 });
+            await expect(activeSlide.getByLabel('Ruling', { exact: true })).toBeVisible();
+            await expect(allLive.locator('.bk-live-caret')).toBeAttached();
+            await expect(allLive.locator('.bk-spoken-line')).toHaveText(/^[\s‘’]*$/);
+            app.provider.mode.writeStream(` ${liveLine}`);
+        }
+        const firstLive = allLive.filter({ hasText: 'brass latch catches in the rain' });
+        await expect(firstLive).toBeAttached({ timeout: 15000 });
+        if (phone) {
+            const first = Number(await firstLive.evaluate(bubble => bubble.closest('.bk-page').dataset.bkPageIndex));
+            const current = Number(await activeSlide.getAttribute('data-bk-page-index'));
+            for (let i = current; i !== first; i += Math.sign(first - current)) {
+                await press(page, first < current ? previous : next, phone);
+            }
+        }
         await expect(liveBubble).toBeVisible({ timeout: 15000 });
         await expect(liveBubble.locator('.bk-bubble-name')).toHaveText(activeNpc.name);
         await expect(liveBubble.locator('.bk-bubble-expr')).toHaveText('Grim');
@@ -220,7 +238,9 @@ for (const device of ['phone', 'desktop']) {
         const dock = page.locator(`${ROOT} .bk-working-dock:not([hidden])`);
         await expect(dock.locator('[data-bk-compact=true]')).toBeVisible();
         if (phone) {
-            for (let i = 0; i < 6; i += 1) {
+            const pageCount = await slides.count();
+            expect(pageCount).toBeGreaterThan(1);
+            for (let i = 0; i < pageCount; i += 1) {
                 await expect.poll(() => activeSlide.evaluate(slide => {
                     const track = slide.parentElement.getBoundingClientRect();
                     const page = slide.getBoundingClientRect();

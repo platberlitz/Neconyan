@@ -6,9 +6,9 @@ import { h } from '../public/scripts/boxes-and-kitties/ui.js';
 import { installFakeDom } from './boxes-and-kitties-fake-dom.js';
 
 /** A deterministic substitute for browser layout: measure only the story and its attachments. */
-function measurePages(beats, attachment, contextBeat) {
+function measurePages(beats, attachment, contextBeat, prefix) {
     const doc = installFakeDom();
-    globalThis.getComputedStyle = () => ({ maxHeight: '140px' });
+    global.getComputedStyle = () => ({ maxHeight: '140px' });
     const create = doc.createElement;
     doc.createElement = tag => {
         const node = create(tag);
@@ -22,13 +22,21 @@ function measurePages(beats, attachment, contextBeat) {
     };
     const track = h('div', { class: 'bk-pages' });
     const element = h('div', { class: 'bk-story-pager' }, [track]);
-    const pages = beats.map((beat, i) => ({
-        at: [i, 0], beat, contextBeat,
-        node: h('div', { class: 'bk-page-inner' }, [
-            ...(contextBeat ? renderAside(beat, contextBeat) : [renderBubble(beat)]),
-            i === beats.length - 1 ? attachment?.() : null,
-        ]),
-    }));
+    const pages = beats.map((beat, i) => {
+        const bubbles = contextBeat ? renderAside(beat, contextBeat) : [renderBubble(beat)];
+        if (beat.live) {
+            const line = bubbles[0].querySelector('.bk-spoken-line');
+            line.replaceChildren(doc.createTextNode(''), h('span', { class: 'bk-live-caret' }));
+        }
+        return {
+            at: [i, 0], beat, contextBeat, live: beat.live,
+            node: h('div', { class: 'bk-page-inner' }, [
+                i === 0 ? prefix?.() : null,
+                ...bubbles,
+                i === beats.length - 1 ? attachment?.() : null,
+            ]),
+        };
+    });
     return fitPages(pages, { track, element, index: () => 0 }, 140).pages;
 }
 
@@ -112,6 +120,17 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(shown('.bk-report-outcome')).toEqual(['Pass']);
         expect(shown('.bk-bubble-report-detail').join(' ')).toBe(detail);
         expect(shown('.attachment')).toEqual([attachment]);
+    });
+
+    test('keeps an empty live speech and its caret when the ruling fills the previous page', () => {
+        const beat = { kind: 'spoken', tag: 'say', text: '', role: 'npc', speakerId: 'guard', speakerName: 'Harbour Guard', live: true };
+        const ruling = 'R'.repeat(140);
+        const pages = measurePages([beat], null, null, () => h('p', { class: 'attachment', text: ruling }));
+        expect(pages.map(page => page.at)).toEqual([[0, -1], [0, 0]]);
+        expect(pages[0].node.textContent).toBe(ruling);
+        expect(pages[1].beat).toBe(beat);
+        expect(pages[1].node.querySelector('.bk-bubble-name').textContent).toBe('Harbour Guard');
+        expect(pages[1].node.querySelector('.bk-live-caret')).not.toBeNull();
     });
 
     test('fits the aside and its spoken context on separate pages when they cannot fit together', () => {
