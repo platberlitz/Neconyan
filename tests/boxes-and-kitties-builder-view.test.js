@@ -766,11 +766,12 @@ describe('Campaign Builder jobs on the cards', () => {
     test('a job found on open is followed with Stop, and a stopped one offers \'Carry on\'', async () => {
         let stage = 'running';
         const live = { jobId: 'j1', status: 'running', action: 'write', parts: ['facts', 'cast'], progress: { total: 2, done: 1, running: ['cast'], parts: { facts: 'done', cast: 'running' }, thinking: false } };
+        const stopped = { operationId: 'op1', jobId: 'j1', status: 'cancelled', reason: 'stopped', retryable: true, run: { action: 'write' } };
         const server = jobServer(build(), {
             'GET /job': () => (stage === 'running'
                 ? { job: live, generations: [{ operationId: 'op1', jobId: 'j1', status: 'running', run: { action: 'write' } }] }
-                : { job: null, generations: [{ operationId: 'op1', jobId: 'j1', status: 'cancelled', reason: 'stopped', retryable: true, run: { action: 'write' } }] }),
-            'POST /generations/op1/stop': () => { stage = 'stopped'; return { generation: { operationId: 'op1', status: 'cancelled' } }; },
+                : { job: null, generations: [stopped] }),
+            'POST /generations/op1/stop': () => { stage = 'stopped'; return { generation: stopped }; },
             'POST /generations/op1/retry': { job: { ...live, progress: null }, generation: { operationId: 'op1', status: 'running', attempt: 2, run: { action: 'write' } } },
         });
         const view = await openJobs(server);

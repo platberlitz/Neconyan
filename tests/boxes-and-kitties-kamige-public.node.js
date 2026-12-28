@@ -31,6 +31,13 @@ const ALLOWED = {
     focus: 1,
     script: 1,
     fights: 1,
+    trading: 1,
+    chapterOpening: 1,
+    myParty: {
+        visit: 1,
+        roster: [{ id: 1, member: 1, name: 1, reserve: 1, position: 1, patience: { now: 1, max: 1 } }],
+        log: [{ visit: 1, person: 1, name: 1, number: 1, player: 1, spoken: 1, prompt: 1, reply: 1, reason: 1, expression: 1, status: 1 }],
+    },
     scene: { title: 1, kind: 1, place: 1, present: 1 },
     decision: { prompt: 1 },
     testimony: {
@@ -329,6 +336,7 @@ describe('Kamige browser view', () => {
         const look = () => {
             const view = viewOf(play);
             allow(view.state.kamige, ALLOWED);
+            assert.equal(typeof view.state.kamige.chapterOpening, 'boolean');
             const sent = JSON.stringify({ ...view, state: JSON.parse(apartFromChanges(view.state)) });
             const told = JSON.stringify(view.state.kamige.changes ?? {});
             for (const secret of secrets(play).filter(entry => !entry.includes('"amount"'))) assert.equal(told.includes(secret), false, `${secret} is told among the changes`);

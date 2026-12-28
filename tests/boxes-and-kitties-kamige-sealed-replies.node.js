@@ -11,7 +11,7 @@ import { KAMIGE_TABLES } from '../src/boxes-and-kitties/rules/tables/kamige-v1.j
 import { BUILD_ROUTE_TABLE } from '../src/endpoints/boxes-and-kitties-builds.js';
 import { ROUTE_TABLE } from '../src/endpoints/boxes-and-kitties.js';
 import { settled, startServer } from './boxes-and-kitties-build-run-fixture.js';
-import { evidenceFor, nextCard } from './boxes-and-kitties-kamige-fixture.js';
+import { chapterOfferId, evidenceFor, nextCard } from './boxes-and-kitties-kamige-fixture.js';
 import { openRun } from './boxes-and-kitties-kamige-stored.js';
 import { requestId } from './boxes-and-kitties-kamige-tellings.js';
 import { writeAnything } from './boxes-and-kitties-kamige-writer.js';
@@ -218,7 +218,7 @@ async function play(steps) {
         const evidence = evidenceFor(run.state, run.world);
         const body = { seq: run.state.seq };
         if (evidence) good(await game('POST /campaigns/:id/present', { ...body, requestId: requestId(), ...evidence }));
-        else if (state.phase === 'awaiting-advance') good(await game('POST /campaigns/:id/advance', { ...body, advanceId: run.state.advance.offers.find(offer => offer.id === 'hardy')?.id ?? run.state.advance.offers[0].id, rest: 2 }));
+        else if (state.phase === 'awaiting-advance') good(await game('POST /campaigns/:id/advance', { ...body, advanceId: chapterOfferId(run.state), rest: 2 }));
         else good(await game('POST /campaigns/:id/choose', { ...body, choiceId: nextCard(run.state, run.world, cards => cards[0]).id }));
         state = await settledGame();
         if (turn === 12 && state.status === 'active') {
@@ -257,6 +257,9 @@ async function everyRoute({ server, ids, ask, maker, game }, state) {
     await game('POST /campaigns/:id/opt-in', { ...act, kind: 'levels' });
     await game('POST /campaigns/:id/adventure', act);
     await game('POST /campaigns/:id/party', { seq, active: [] });
+    const chat = { ...act, visit: 'nothing-here', person: 'nothing-here' };
+    await game('POST /campaigns/:id/party-chat', { ...chat, text: 'Who did it?' });
+    await game('POST /campaigns/:id/party-chat/answer', { ...chat, number: 1, action: 'retry' });
     await game('POST /campaigns/:id/power-upgrade', { seq, cardId: 'nothing-here', option: 'nothing-here' });
     await game('POST /campaigns/:id/advance', { seq, advanceId: 'nothing-here' });
     for (const what of ['reroll', 'resume', 'skip', 'battle/retry-narration', 'trading']) await game(`POST /campaigns/:id/${what}`, { seq });

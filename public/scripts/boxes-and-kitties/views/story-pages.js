@@ -84,7 +84,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         } catch { /* Without storage a story opens on the first page of its turn. */ }
     }
 
-    // Phones, upright or sideways: a page never scrolls, a longer one goes on over further pages.
+    // Phones split long text instead of scrolling.
     const shortLandscape = shortLandscapeMedia();
     const root = document.getElementById('bk-root');
     const boxOf = () => (pager.track.clientWidth && (root?.dataset.bkDevice === 'phone' || shortLandscape.matches)
@@ -105,7 +105,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         }
         if (box === drawnFor) {
             if (!drawnFor || (!grown && !pageFit.tooTall(slide))) return;
-            // Again only with less height than measured, or more to show.
             if (isOnChoicesPage()) {
                 const signature = `${slide.scrollHeight}:${slide.clientHeight}:${pager.track.clientHeight}:${slide.textContent}`;
                 if (signature === triedChoices) return;
@@ -377,7 +376,6 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
 
         pager.setPages(pages, { jumpTo, instant: true, silent: true });
         if (focus?.isConnected && !focus.closest('[inert]')) focus.focus({ preventScroll: true });
-        // Redraws keep the scroll place.
         if (sameContent && place) pager.track.children[pager.index()].scrollTop = place;
         syncJumpButton();
         const current = pager.current();

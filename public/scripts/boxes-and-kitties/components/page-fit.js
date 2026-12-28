@@ -137,8 +137,8 @@ export function fitPages(pages, pager, room) {
             page = { ...page, className: 'bk-page--tight' };
         }
         const split = lead => { const first = [...lead, ...story]; return splitToFit(text, (part, n) => fits(part, n || !lead.length ? story : first), page.live); };
-        let lead = before;
-        let parts = split(lead);
+        let lead = text ? before : [];
+        let parts = text ? split(lead) : [{ from: 0, text }];
         // What comes before the words leaves room for a whole sentence, or takes a page of its own.
         if (lead.length && !/[.!?…]['’”")]*$/.test(parts[0].text)) parts = split(lead = []);
         const last = parts.at(-1);
@@ -163,14 +163,16 @@ export function fitPages(pages, pager, room) {
         });
         return [...(lead === before ? [] : extra(before, -1)), ...made, ...(tail === after ? [] : extra(after, text.length))];
     }
-    const fitted = pages.flatMap(fit);
-    slide.remove();
-    if (table) table.dataset.bkPageKind = kind;
-    if (open) {
-        open.dataset.bkActive = 'true';
-        open.scrollTop = place;
+    try {
+        return { pages: pages.flatMap(fit), measured: height };
+    } finally {
+        slide.remove();
+        if (table) table.dataset.bkPageKind = kind;
+        if (open) {
+            open.dataset.bkActive = 'true';
+            open.scrollTop = place;
+        }
     }
-    return { pages: fitted, measured: height };
 }
 
 /** Groups live controls into pages, measuring copies and putting the original controls back before each reflow. */

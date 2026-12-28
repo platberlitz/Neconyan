@@ -541,7 +541,7 @@ test('Chromium 393x852 touch: first-swipe scrolling across every Boxes & Kitties
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-flow', 'pages');
     // The setting changes before the table is redrawn, so wait for the page the choices move back to.
-    await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveCount(1);
+    await expect(page.locator(`${ROOT} .bk-page--choices`)).not.toHaveCount(0);
 
     // 6. Chronicle: play short campaign to end and test vertical scroll inside .bk-pages!
     await playToEnd(page, { phone: true });

@@ -144,7 +144,7 @@ export function openShop({ host, api, getView, shopId, onRefetch, cue = () => {}
         const hadFocus = active instanceof Node && dialog.contains(active);
         const focusTab = active?.getAttribute?.('role') === 'tab';
         const was = body.querySelector('.bk-shop-panel');
-        // The busy redraw can clamp the scroll and move focus off the deal.
+        // Prefer the pre-trade position.
         const keep = shelf?.top ?? (was?.dataset.bkTab === tab ? was.scrollTop : 0);
         const focusId = shelf?.id ?? active?.dataset?.bkDeal;
         const acts = () => [...body.querySelectorAll('.bk-shop-act')];

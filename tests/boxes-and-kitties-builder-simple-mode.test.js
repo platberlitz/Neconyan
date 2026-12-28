@@ -59,7 +59,7 @@ async function openBuilder(settings = null) {
     installPage();
     const saved = [];
     const view = await builder.openBuilder({
-        api: {},
+        api: { call: async () => ({ job: null, generations: [], plan: { requests: 0, thinking: false } }) },
         builderApi: {
             read: async () => ({ build: build() }),
             save: async (id, body) => { saved.push(body); return { build: { ...build(), revision: body.revision + 1 } }; },

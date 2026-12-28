@@ -88,31 +88,39 @@ describe('Play keeps the characters invited in Setup', () => {
         assert.equal(Object.keys(await membersAfterBegin(server, draft)).length, 2);
     });
 
-    it('says so when they do not all fit, and nobody is lost', async (t) => {
+    it('joins all three without changing either invitation list', async (t) => {
         const server = await table(t);
         const id = await kamige(server, { brings: { 'mira.png': 'starter', 'jade.png': 'guest' } });
         const first = await play(server, id);
         const mine = list(server, { 'hazel.png': 'starter' });
-        const refused = await call(server, 'POST', '/drafts', { buildId: id, castSelectionId: mine.id });
-        assert.equal(refused.status, 409, JSON.stringify(refused.data));
-        assert.match(JSON.stringify(refused.data), /room for two invited characters, counting anybody it brings itself/);
+        const joined = await play(server, id, mine);
+        assert.deepEqual(rolesOf(server, joined.build.cast), { 'mira.png': 'starter', 'jade.png': 'guest', 'hazel.png': 'starter' });
         assert.deepEqual(rolesOf(server, mine), { 'hazel.png': 'starter' });
         assert.deepEqual(rolesOf(server, first.build.cast), { 'mira.png': 'starter', 'jade.png': 'guest' });
-        const cast = await pick(server, first,
+        assert.deepEqual(await membersAfterBegin(server, joined), {
+            [castGuestIdForAvatar('mira.png')]: 'starter',
+            [castGuestIdForAvatar('jade.png')]: 'guest',
+            [castGuestIdForAvatar('hazel.png')]: 'starter',
+        });
+        const cast = await pick(server, await play(server, id),
             { op: 'remove', items: ['jade.png'] },
             { op: 'add', items: [{ key: 'hazel.png', name: NAMES['hazel.png'], role: 'starter' }] });
         const again = await play(server, id, cast);
         assert.deepEqual(rolesOf(server, again.build.cast), { 'mira.png': 'starter', 'hazel.png': 'starter' });
     });
 
-    it('has room for one beside a Game Master to bond with', async (t) => {
+    it('keeps both invitations alongside a bonded Game Master', async (t) => {
         const server = await table(t);
         const id = await kamige(server, { bonded: [GM_AVATAR_ID] });
-        const refused = await call(server, 'POST', '/drafts', { buildId: id, castSelectionId: list(server, { 'hazel.png': 'starter', 'mira.png': 'guest' }).id });
-        assert.equal(refused.status, 409, JSON.stringify(refused.data));
-        assert.match(JSON.stringify(refused.data), /room for one invited character when your Game Master/);
-        const draft = await play(server, id, list(server, { 'hazel.png': 'starter' }));
-        assert.deepEqual(rolesOf(server, draft.build.cast), { 'hazel.png': 'starter' });
+        const roles = { 'hazel.png': 'starter', 'mira.png': 'guest' };
+        const draft = await play(server, id, list(server, roles));
+        assert.deepEqual(rolesOf(server, draft.build.cast), roles);
+        const { campaignId } = await ok(server, 'POST', `/drafts/${draft.id}/begin`, beginBody(draft, draft.build.cast));
+        const world = JSON.parse(fs.readFileSync(path.join(campaignDir(server.root, campaignId), 'world.json'), 'utf8'));
+        assert.ok(world.sealed.kamige.people[GM_AVATAR_ID], 'the Game Master keeps their bond');
+        for (const [file, role] of Object.entries(roles)) {
+            assert.equal(world.sealed.cast.find(person => person.id === castGuestIdForAvatar(file))?.role, role);
+        }
     });
 
     it('keeps them, a changed role and somebody taken out on every later Play', async (t) => {

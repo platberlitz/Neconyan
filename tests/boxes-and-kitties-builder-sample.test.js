@@ -2,7 +2,7 @@ import fs from 'node:fs';
 
 import { afterEach, beforeAll, describe, expect, test } from '@jest/globals';
 import { localizeString } from '../public/scripts/ui-localization.js';
-import { installMiniDom } from './boxes-and-kitties-mini-dom.js';
+import { installMiniDom, waitFor } from './boxes-and-kitties-mini-dom.js';
 
 // 'Write a sample opening' on the builder screen (plan 1.6): the bar's progress, result and failure
 // lines name it, a failed sample says so on the card, and its suggestion shows the scene alone under
@@ -182,6 +182,7 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         const builderApi = { read: async () => ({ build: state.build }), saveVersion: async () => { requests += 1; return {}; } };
         const ctx = { state, signal: controller.signal, api, builderApi, settings: () => ({ values: {}, storyteller: { active: { label: 'Mock' } } }), askFirst: false, render: () => {}, announce: () => {} };
         const jobs = job.attachJobs(ctx, { root, bar });
+        await waitFor(() => !jobs.busy);
         await jobs.run('write');
         expect(root.querySelector('.bk-bld-job-alert').textContent).toBe('Your last changes are not saved yet, so the model did not start. Try again in a moment.');
         bar.querySelector('.bk-bld-version').click();
@@ -235,6 +236,7 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         const builderApi = { read: async () => ({ build: state.build }) };
         const ctx = { state, signal: controller.signal, api, builderApi, settings: () => ({ values: {}, storyteller: { active: { label: 'Mock' } } }), askFirst: false, render: () => {}, announce: () => {} };
         const jobs = job.attachJobs(ctx, { root, bar });
+        await waitFor(() => !jobs.busy);
         await jobs.run('write');
         expect(jobs.failure('opening')).toBeTruthy();
         await jobs.run('sample-opening');
@@ -309,6 +311,7 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         };
         root.appendChild(bar);
         const jobs = job.attachJobs(ctx, { root, bar });
+        await waitFor(() => !jobs.busy);
         await jobs.run('write');
         expect(root.querySelector('.bk-bld-job-alert').textContent).toBe('Polishing the scenes did not finish: there are already too many waiting suggestions.');
         expect(root.querySelector('.bk-bld-bar-note.bk-quiet').textContent).not.toContain('Wrote 0 parts');
@@ -363,6 +366,7 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         const tick = () => new Promise(resolve => setTimeout(resolve, 15));
         const jobs = job.attachJobs(ctx, { root, bar });
         const box = root.querySelector('.bk-bld-findings');
+        await waitFor(() => !jobs.busy);
 
         // 1. Failed check with zero findings must NOT show clean.
         nextJob = { id: 'op-fail', status: 'failed', run: { action: 'review' }, result: { complete: false, reviewedRevision: 5, failed: [{ part: 'review', reason: 'model_error' }] } };
@@ -460,6 +464,7 @@ describe('human failure lines, resumed progress and failed-save guards', () => {
         const tick = () => new Promise(resolve => setTimeout(resolve, 15));
         const jobs = job.attachJobs(ctx, { root, bar });
         const [box, note] = ['.bk-bld-findings', '.bk-bld-bar-note.bk-quiet'].map(name => root.querySelector(name));
+        await waitFor(() => !jobs.busy);
         await jobs.run('review');
         await tick();
         expect(box.hidden).toBe(false);
