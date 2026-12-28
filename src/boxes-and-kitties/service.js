@@ -3505,7 +3505,7 @@ export async function choose(accountRoot, id, body) {
     }
     if (!result.duplicate) {
         // A free action the house rules judged after a failed model call says why on the table.
-        if (judgeFailure) sideNotices.set(streamKey(root, id), { step: 'turn', ...judgeFailure });
+        if (judgeFailure) sideNotices.set(streamKey(root, id), { step: 'action', ...judgeFailure });
         else sideNotices.delete(streamKey(root, id));
         if (judgeFailure) extra.judgement = { source: 'code', ...judgeFailure };
     }

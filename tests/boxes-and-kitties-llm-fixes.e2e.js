@@ -5,7 +5,7 @@ import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { createMewmoryProvider } from './mewmory-provider.js';
 import {
-    ROOT, goToSetupStep, layoutProblems, openMode, openStudioTab, press, waitForChoices,
+    ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openMode, openStudioTab, press, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 // Wave 1 LLM fixes, end to end against mock providers: the Storyteller profile
@@ -216,6 +216,52 @@ for (const device of ['phone', 'desktop']) {
             await shot(page, `llm-error-${device}`);
         } finally {
             app.provider.mode.httpError = null;
+        }
+    });
+
+    test(`a typed action the house rules judged does not blame the story the model told on ${device}`, async ({ app }) => {
+        test.setTimeout(240000);
+        const phone = device === 'phone';
+        const story = storyReply([], 'Lanterns sway above the thistle court while the steward waits for your word.');
+        let checks = 0;
+        app.provider.mode.reply = body => {
+            const reply = story(body);
+            const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
+            if (/Reply with valid JSON only\.|Return a single JSON object with classification/.test(prompt)) {
+                checks += 1;
+                reply.choices[0].message.content = 'Dusk settles over the hedge gate while the lamps come up one by one.';
+            }
+            return reply;
+        };
+        try {
+            const page = await openAccount(app, phone);
+            await pickCrown(page, phone);
+            await beginCrown(page, phone);
+            await goToChoicesPage(page, phone);
+            await press(page, page.locator(`${ROOT} ${phone ? '.bk-act-speak-pill' : '.bk-free-action-pill'}`).first(), phone);
+            await page.locator('#bk-free-action-input').fill('I crouch beside the garden gate and study the mud for footprints.');
+            await press(page, page.locator(`${ROOT} .bk-free-action-submit`), phone);
+
+            const notice = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`);
+            await expect(notice).toBeVisible({ timeout: 45000 });
+            await expect(notice.locator('.bk-storyteller-notice-step')).toHaveText('This action check');
+            await expect(notice.locator('.bk-storyteller-notice-text'))
+                .toHaveText('The reply did not follow the table rules. Tried: Current chat connection. The house rules judged your action.');
+            expect(checks).toBeGreaterThan(0);
+            await expect(page.locator(`${ROOT} .bk-story`)).toContainText('The garden lanterns dip toward the flagstones', { timeout: 45000 });
+            const told = await page.evaluate(async () => {
+                const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+                const api = createApi();
+                const overview = await api.overview();
+                return (await api.campaign(overview.active[0].id)).storyteller?.notice;
+            });
+            expect(told).toMatchObject({ step: 'action', reason: 'checks_failed' });
+            await waitForChoices(page);
+            await expect(notice).toBeVisible();
+            expect(await layoutProblems(page)).toEqual([]);
+            await shot(page, `action-check-${device}`);
+        } finally {
+            app.provider.mode.reply = null;
         }
     });
 }

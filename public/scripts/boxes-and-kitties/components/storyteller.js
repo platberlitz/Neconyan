@@ -53,6 +53,7 @@ const STEPS = Object.freeze({
     ending: 'The ending',
     talk: 'This talk reply',
     lead: 'This play lead',
+    action: 'This action check',
 });
 
 const FORMAT_RULE_LABELS = Object.freeze({
@@ -97,7 +98,7 @@ export function describeChecksFailure(notice) {
     }
     const head = (raw.includes('j3:') || attempts.some(a => a?.stage === 'decision'))
         ? 'The Decision check turned down the reply'
-        : 'The Storyteller reply did not follow the table rules';
+        : notice?.step === 'action' ? LEADS.checks_failed : 'The Storyteller reply did not follow the table rules';
     const out = [why.length ? `${head}: it was ${joinPlain(why)}.` : `${head}.`];
     if (tried.length) out.push(`Tried: ${tried.join(', ')}.`);
     if (skipped.length) out.push(`Skipped: ${skipped.join(', ')}.`);
@@ -107,6 +108,7 @@ export function describeChecksFailure(notice) {
 const STEP_FALLBACKS = Object.freeze({
     talk: 'so the prepared reply was used',
     lead: 'so the stock lead was used',
+    action: 'so the house rules judged your action',
 });
 
 const SPECIALIST_ROLES = Object.freeze([
@@ -141,16 +143,16 @@ export function reasonText(reason, detail = '', retry = false, step = '') {
     if (reason === 'context_trimmed') {
         return why ? `To fit the model context window, this part left out ${why}. Raise the context size or pick a larger model to send everything.` : REASONS.context_trimmed;
     }
-    if (retry) return [`${LEADS[reason] || LEADS.model_error}${why ? ` (${why})` : ''}.`, 'Your roll stands.'].join(' ');
+    const lead = LEADS[reason] || LEADS.model_error;
+    const said = why ? `${lead} (${why})` : lead;
+    if (retry) return [`${said}.`, 'Your roll stands.'].join(' ');
     const fallback = STEP_FALLBACKS[step];
     if (fallback && reason !== 'offline_mode') {
-        const lead = LEADS[reason] || LEADS.model_error;
-        if (why) return `${lead} (${why}), ${fallback}.`;
-        return reason === 'context_too_small'
+        return !why && reason === 'context_too_small'
             ? `${lead}, ${fallback}. Raise the context size or pick a larger model.`
-            : `${lead}, ${fallback}.`;
+            : `${said}, ${fallback}.`;
     }
-    return why ? `${LEADS[reason] || LEADS.model_error} (${why}), so the house template told this part.` : REASONS[reason] || REASONS.model_error;
+    return why ? said + TOLD : REASONS[reason] || REASONS.model_error;
 }
 
 export function reasonClause(reason, detail = '') {
@@ -448,8 +450,9 @@ export function concurrencyField({ api, read, adopt, say = () => {}, id = 'bk-co
 export function storytellerNotice(notice, { onSettings, onRetry, retryBusy = false, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode' || notice.reason === 'opening_unkept') ? '' : (label || STEPS[notice.step] || 'This part');
+    const fallback = STEP_FALLBACKS[notice.step]?.replace(/^so t/, 'T') ?? 'The house template told this part';
     const checksText = notice.reason === 'checks_failed'
-        ? `${describeChecksFailure(notice)} ${notice.retry ? 'Your roll stands.' : (STEP_FALLBACKS[notice.step] ? `${STEP_FALLBACKS[notice.step].replace(/^so t/, 'T')}.` : 'The house template told this part.')}`
+        ? `${describeChecksFailure(notice)} ${notice.retry ? 'Your roll stands' : fallback}.`
         : '';
     const text = wording || checksText || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
     const retryLabel = retryBusy
