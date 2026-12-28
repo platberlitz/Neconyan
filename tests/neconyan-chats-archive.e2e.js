@@ -63,11 +63,15 @@ test.beforeAll(async () => {
                 return;
             }
             // Isolate the host, while retaining the real operations and job clients.
-            if (url.pathname === '/public/script.js' || url.pathname === '/public/scripts/user.js') {
+            // The real i18n.js needs the bundled libraries, which only the app server provides.
+            const hostModule = {
+                '/public/script.js': 'export const getRequestHeaders = () => ({"Content-Type":"application/json"});',
+                '/public/scripts/user.js': 'export const getCurrentUserHandle = () => "archive-fixture";',
+                '/public/scripts/i18n.js': 'export const t = (strings, ...values) => String.raw({ raw: strings }, ...values); export const translate = text => text;',
+            }[url.pathname];
+            if (hostModule) {
                 response.setHeader('Content-Type', 'text/javascript');
-                response.end(url.pathname.endsWith('/script.js')
-                    ? 'export const getRequestHeaders = () => ({"Content-Type":"application/json"});'
-                    : 'export const getCurrentUserHandle = () => "archive-fixture";');
+                response.end(hostModule);
                 return;
             }
             const asset = url.pathname.startsWith('/extension/')
