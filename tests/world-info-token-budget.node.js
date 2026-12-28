@@ -3,11 +3,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import express from 'express';
+
 import { createWorldInfoTokenBudget, getTokenBoundKind } from '../public/scripts/world-info-token-budget.js';
 import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
-const { countOpenAIChatTokens } = await import('../src/endpoints/tokenizers.js');
+const { countOpenAIChatTokens, router } = await import('../src/endpoints/tokenizers.js');
 
 const MODELS = ['claude', 'llama3', 'llama', 'mistral', 'yi', 'gemma', 'jamba', 'gpt-4', 'gpt-4o', 'gpt-3.5-turbo-0301'];
 const PIECES = [
@@ -100,11 +102,11 @@ test('counts every entry when the tokeniser has no proven limit', async () => {
 });
 
 test('only tokenisers with a proven limit may skip a count', () => {
-    for (const model of ['claude', 'llama3', 'gpt-4', 'gpt-4o', 'gpt-4.1-mini', 'gpt-5.1', 'gpt-3.5-turbo', 'o1', 'o3-mini', 'GPT-4o']) {
+    for (const model of ['claude', 'llama3', 'gpt-4', 'gpt-4o', 'gpt-4.1-mini', 'gpt-5.1', 'gpt-3.5-turbo', 'o1', 'o3-mini', 'GPT-4o', 'my-own-model', 'anthropic/claude-sonnet-4', 'meta/Llama-3.3-70B']) {
         assert.equal(getTokenBoundKind(model), 'pieces', model);
     }
-    for (const model of ['llama', 'mistral', 'yi', 'gemma', 'jamba']) assert.equal(getTokenBoundKind(model), 'bytes', model);
-    for (const model of ['', undefined, null, 'gpt2', 'qwen2', 'command-r', 'command-a', 'nemo', 'deepseek', 'my-own-model', 'text-davinci-003']) {
+    for (const model of ['llama', 'mistral', 'yi', 'gemma', 'jamba', 'mistral-large', 'gemini-3-pro']) assert.equal(getTokenBoundKind(model), 'bytes', model);
+    for (const model of ['', undefined, null, 'qwen2', 'qwen3-32b', 'command-r', 'command-a', 'nemo', 'deepseek', 'deepseek/deepseek-chat', 'text-davinci-003', 'nemo#gpt-4', 'a&b']) {
         assert.equal(getTokenBoundKind(model), '', String(model));
     }
 });
@@ -136,4 +138,53 @@ test('a very long run of symbols is read once', async () => {
     assert.equal(requests, 1);
     // Reading the run once takes milliseconds; trying it from every start takes minutes.
     assert.ok(performance.now() - started < 5000);
+});
+
+for (const model of MODELS) {
+    test(`${model}: a long chain of small entries stops at the same one`, async () => {
+        const random = createRandom(77);
+        const words = ['cat', 'Miso', '猫', '!', '...', ' ', 'é', '12', '\n', '🐾'];
+        const entries = Array.from({ length: 1500 }, () => ({
+            content: Array.from({ length: 1 + Math.floor(random() * 3) }, () => words[Math.floor(random() * words.length)]).join(''),
+        }));
+        const countTokens = async text => countOpenAIChatTokens(model, model, [{ role: 'system', content: text }]);
+        // Nothing is counted for a long way here, so any error in the limit would have added up.
+        for (const budget of [700, 1900]) {
+            const text = createWorldInfoTokenBudget({ countTokens, budget, boundKind: getTokenBoundKind(model) });
+            let accepted = 0;
+            while (accepted < entries.length && await text.add(`${entries[accepted].content}\n`)) accepted++;
+            assert.ok(accepted > 100 && accepted < entries.length, `${accepted} accepted`);
+            assert.ok(await countTokens(text.content) < budget);
+            assert.ok(await countTokens(`${text.content}${entries[accepted].content}\n`) >= budget);
+        }
+    });
+}
+
+test('real count requests agree for the names people type', async (t) => {
+    const app = express();
+    app.use(express.json({ limit: '10mb' }));
+    app.use(router);
+    const server = app.listen(0, '127.0.0.1');
+    t.after(() => server.close());
+    await new Promise(resolve => server.once('listening', resolve));
+
+    for (const model of ['my-own-model', 'anthropic/claude-sonnet-4', 'claude', 'meta/Llama-3.3-70B', 'mistral-large', 'gemini-3-pro', 'gpt-5.1', 'gpt-4.1-mini']) {
+        assert.notEqual(getTokenBoundKind(model), '', model);
+        let requests = 0;
+        const countTokens = async (text) => {
+            requests++;
+            const response = await fetch(`http://127.0.0.1:${server.address().port}/openai/count?model=${model}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify([{ role: 'system', content: text }]),
+            });
+            return (await response.json()).token_count;
+        };
+        const entries = createEntries(createRandom(99), 120, PIECES);
+        const result = await acceptWithBudget(entries, 1200, countTokens, getTokenBoundKind(model));
+        const quick = requests;
+        requests = 0;
+        assert.deepEqual(result, await acceptCountingEveryEntry(entries, 1200, countTokens), model);
+        assert.ok(quick < requests, `${model}: ${quick} of ${requests} requests`);
+    }
 });

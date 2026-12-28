@@ -14,24 +14,28 @@
 //   at most the last exact count, plus the bytes of that run, plus the bytes
 //   added. Special tokens hold no spaces, so none can form across a line break.
 // Any other tokeniser is asked every time.
-// Kept dependency-free so the scan and its tests can import it on its own.
+// Kept apart from the scan so its tests can import it on its own.
+
+import { getTokenizerModel } from './tokenizer-model.js';
 
 // The fixed wrapper a count adds around the text: its role and message markers.
 const WRAPPER_ALLOWANCE = 64;
-const PIECE_TOKENISERS = new Set(['claude', 'llama3', 'gpt-6-astra', 'o1']);
-const PIECE_MODEL_PATTERN = /^(?:o1-(?:preview|mini)|o3|o4-mini|chatgpt-4o-latest|gpt-(?:3\.5-turbo|4|5))/;
+const PIECE_TOKENISERS = new Set(['claude', 'llama3', 'o1', 'gpt-4o', 'gpt-4', 'gpt-4-32k', 'gpt-3.5-turbo', 'gpt-3.5-turbo-0301']);
 const BYTE_TOKENISERS = new Set(['llama', 'mistral', 'yi', 'gemma', 'jamba']);
 const encoder = new TextEncoder();
 
 /**
  * Tells which limit holds for the tokeniser that counts a chat model's text.
- * @param {string} model Tokeniser model name sent with a count
+ * @param {string} model Model name sent with a count
  * @returns {'pieces'|'bytes'|''} An empty string when no limit is known
  */
 export function getTokenBoundKind(model) {
-    const name = String(model ?? '').toLowerCase();
-    if (PIECE_TOKENISERS.has(name) || PIECE_MODEL_PATTERN.test(name)) return 'pieces';
-    return BYTE_TOKENISERS.has(name) ? 'bytes' : '';
+    const name = String(model ?? '');
+    // These change meaning in the address of a count, so the server may read another name.
+    if (!name || /[&#+%]/.test(name)) return '';
+    const tokeniser = getTokenizerModel(name);
+    if (PIECE_TOKENISERS.has(tokeniser)) return 'pieces';
+    return BYTE_TOKENISERS.has(tokeniser) ? 'bytes' : '';
 }
 
 // Some tokenisers normalise the text first, which can make it longer.
