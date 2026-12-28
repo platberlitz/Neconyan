@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { publicKamige } from '../src/boxes-and-kitties/store/public-kamige.js';
 import { offeredTalks } from '../src/boxes-and-kitties/rules/dialogue.js';
-import { newKamige, press } from './boxes-and-kitties-kamige-fixture.js';
+import { partyChatEvent, preparePartyChat } from '../src/boxes-and-kitties/rules/party-chat.js';
+import { choose } from '../src/boxes-and-kitties/rules/turn-machine.js';
+import { newKamige, nextCard, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
 
 function partyAtDecision() {
     const play = newKamige();
@@ -24,20 +26,57 @@ function partyAtDecision() {
     return play;
 }
 
+const view = play => publicKamige(play.state, play.game.world, { cast: play.game.cast, telling: play.game.campaignId });
+
+function reachDecision(play) {
+    press(play, offeredTalks(play.state, play.game).find(choice => choice.npc === 'ada'));
+    press(play, play.state.choices.offered.find(choice => choice.line?.topic === 'line-c1s1-must'));
+    press(play, play.state.choices.offered.at(-1));
+}
+
 test('offers the exact eligible active and reserve starters without adding scene actions', () => {
     const play = partyAtDecision();
-    const view = () => publicKamige(play.state, play.game.world, { cast: play.game.cast });
-    expect.soft(view().myParty?.roster ?? []).toEqual([]);
+    expect.soft(view(play).myParty?.roster ?? []).toEqual([]);
     press(play, offeredTalks(play.state, play.game).find(choice => choice.npc === 'ada'));
-    expect.soft(view().myParty?.roster ?? []).toEqual([]);
+    expect.soft(view(play).myParty?.roster ?? []).toEqual([]);
     press(play, play.state.choices.offered.find(choice => choice.line?.topic === 'line-c1s1-must'));
     press(play, play.state.choices.offered.at(-1));
     expect(play.state.choices.offered.some(choice => choice.kind === 'decision')).toBe(true);
-    expect(view().myParty?.roster.map(({ id, reserve }) => ({ id, reserve }))).toEqual([
+    expect(view(play).myParty?.roster.map(({ id, reserve }) => ({ id, reserve }))).toEqual([
         { id: 'ada', reserve: false },
         { id: 'same-name', reserve: false },
         { id: 'martin', reserve: true },
     ]);
-    expect(view().scene.present).toEqual(['ada']);
+    expect(view(play).scene.present).toEqual(['ada']);
     expect(offeredTalks(play.state, play.game).some(choice => choice.npc === 'martin')).toBe(false);
+});
+
+test('a party line and a repeated request leave the same choices, roll and ending as the control', () => {
+    const control = partyAtDecision();
+    const play = partyAtDecision();
+    reachDecision(control);
+    reachDecision(play);
+    const before = view(play).myParty;
+    const person = 'martin';
+    const input = { seq: play.state.seq, visit: before.visit, person, text: '  I brought my own lantern.  ', requestId: 'a-line' };
+    const { entry } = preparePartyChat(play.state, play.game, input);
+    play.state = play.step(play.state, [partyChatEvent(play.state, entry)]);
+    const after = view(play).myParty;
+    expect(after.roster.find(row => row.id === person).patience.now).toBe(before.roster.find(row => row.id === person).patience.now - 1);
+    expect(after.log).toEqual([expect.objectContaining({ player: input.text, reply: 'I hear you.', person, status: 'quick' })]);
+    expect(preparePartyChat(play.state, play.game, input).duplicate).toMatchObject({ requestId: input.requestId, number: 1 });
+    expect(() => preparePartyChat(play.state, play.game, { ...input, requestId: 'stale' })).toThrow(/table moved on/);
+    expect(play.state.choices).toEqual(control.state.choices);
+    const checked = play.state.choices.offered.find(choice => Number.isInteger(choice.target));
+    expect(checked).toBeDefined();
+    const roll = current => choose(current.state, current.game, { seq: current.state.seq, choiceId: checked.id });
+    expect(roll(play).events).toEqual(roll(control).events);
+    const pick = (_cards, state) => nextCard(state, play.game.world, answers => answers[0]);
+    playKamige(play, pick);
+    playKamige(control, pick);
+    expect(play.state.ending).toEqual(control.state.ending);
+    expect(play.state.clocks).toEqual(control.state.clocks);
+    expect(play.state.revealedFacts).toEqual(control.state.revealedFacts);
+    expect(view(play).myParty.log).toHaveLength(1);
+    expect(view(play).myParty.roster).toEqual([]);
 });

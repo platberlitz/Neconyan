@@ -538,6 +538,22 @@ export const SCHEMAS = Object.freeze({
         seq: SEQ,
         active: { required: true, check: value => Array.isArray(value) && value.length <= 6 && value.every(isString(24)), code: 'bad_party' },
     }),
+    partyChat: closed({
+        seq: SEQ,
+        visit: { required: true, check: isString(120), code: 'bad_visit' },
+        person: { required: true, check: isString(100), code: 'no_target' },
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+        prompt: { check: isString(20), code: 'bad_prompt' },
+        text: { check: isString(FREE_ACTION_MAX_CHARS), code: 'bad_party_chat_line' },
+    }),
+    partyChatDecision: closed({
+        seq: SEQ,
+        visit: { required: true, check: isString(120), code: 'bad_visit' },
+        person: { required: true, check: isString(100), code: 'no_target' },
+        requestId: { required: true, check: isString(120), code: 'bad_request_id' },
+        number: { required: true, check: value => Number.isSafeInteger(value) && value > 0, code: 'bad_exchange' },
+        action: { required: true, check: value => value === 'retry' || value === 'keep', code: 'bad_action' },
+    }),
     adventure: closed({
         seq: SEQ,
         requestId: { required: true, check: isString(120), code: 'bad_request_id' },
@@ -1918,6 +1934,8 @@ router.post('/campaigns/:id/remove', route(QUERIES.none, async (request, respons
 }));
 
 router.post('/campaigns/:id/choose', generationRoute('turn', SCHEMAS.choose, bk.choose));
+router.post('/campaigns/:id/party-chat', playRoute(SCHEMAS.partyChat, bk.sendPartyChat));
+router.post('/campaigns/:id/party-chat/answer', playRoute(SCHEMAS.partyChatDecision, bk.decidePartyChat));
 
 router.get('/campaigns/:id/battle', route(QUERIES.none, async (request, response) => {
     response.json(await bk.getBattle(accountRoot(request), request.params.id));
@@ -2378,6 +2396,8 @@ export const ROUTE_TABLE = Object.freeze([
     'DELETE /campaigns/:id',
     'POST /campaigns/:id/remove',
     'POST /campaigns/:id/choose',
+    'POST /campaigns/:id/party-chat',
+    'POST /campaigns/:id/party-chat/answer',
     'GET /campaigns/:id/battle',
     'POST /campaigns/:id/party',
     'POST /campaigns/:id/adventure',
