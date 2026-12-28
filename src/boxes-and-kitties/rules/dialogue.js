@@ -647,8 +647,8 @@ function closeOrOffer(events, after, game, { solved = false } = {}) {
     else if (talk.patience <= 0) reason = 'patience';
     else if (solved) reason = 'solved';
     else if (!availableTopics(state, game.world, talk.npc).length) reason = 'left';
-    if (ending) push([event('dialogue.ended', state.turn, { reason }), event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })]);
-    else if (reason) push(endEvents(state, game, { reason }));
+    if (ending) push([event('dialogue.ended', state.turn, { reason, ...(state.kamige ? { answered: true } : {}) }), event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })]);
+    else if (reason) push(endEvents(state, game, { reason, ...(state.kamige ? { answered: true } : {}) }));
     else push([dialogueOffer(state, game)]);
     return { after: state, ended: reason };
 }

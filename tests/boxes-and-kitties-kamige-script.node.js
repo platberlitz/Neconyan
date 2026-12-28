@@ -258,6 +258,27 @@ describe('Written-ahead kamige', () => {
             for (const { scene, text } of lines) assert.ok(all.some(words => words.includes(text)), `${scene}: ${text}`);
         });
 
+        it(`keeps the reply that ends a talk in ${story.id} on the page that follows`, () => {
+            const play = newKamige(story);
+            let kept = 0;
+            for (let presses = 0; presses < 20 && !kept; presses++) {
+                const scene = play.state.kamige.scene.id;
+                const result = tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: nextCard(play.state, story.world, reader(0)).id });
+                play.state = play.step(play.state, result.events);
+                if (play.state.phase !== 'narrating') continue;
+                const { events } = tm.turnJob(play.state, play.game);
+                const { source, narration, lines } = events.find(event => event.type === 'turn.narrated').data;
+                play.state = play.step(play.state, events);
+                if (!result.dialogue?.topic.startsWith('line-')) continue;
+                assert.ok(scriptOf(story.world)[scene].after[`line:${result.dialogue.topic.slice(5)}`]);
+                assert.equal(source, 'script');
+                assert.ok(result.dialogue.reply.text.includes(lines[0].text), 'the page opens with what they said');
+                assert.match(narration, /You leave it there with .+ for now\./);
+                kept++;
+            }
+            assert.equal(kept, 1, 'a talk ended by its last reply');
+        });
+
         it(`sends no line of ${story.id} before it is reached`, () => {
             const play = newKamige(story);
             const { scene } = play.state.kamige;
@@ -286,6 +307,23 @@ describe('Written-ahead kamige', () => {
         plain.state = plain.step(plain.state, tm.choose(plain.state, plain.game, { seq: plain.state.seq, choiceId: plain.state.choices.talks[0].id }).events);
         plain.state = plain.step(plain.state, tm.choose(plain.state, plain.game, { seq: plain.state.seq, choiceId: plain.state.choices.offered.at(-1).id }).events);
         assert.ok((await narrate(plain, plain.state, tm.turnJob(plain.state, plain.game).events)).asked.includes('narration'));
+    });
+
+    it('repeats nothing when the player leaves a talk that could go on', () => {
+        const story = STORIES.find(({ id }) => id === 'the-parcel-for-nobody');
+        const play = newKamige(story);
+        const choose = card => {
+            const result = tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: card.id });
+            play.state = play.step(play.state, result.events);
+            return result;
+        };
+        choose(play.state.choices.talks.find(card => card.npc === 'miso'));
+        const { reply } = choose(play.state.choices.offered.find(card => card.line?.topic === 'line-s1-label')).dialogue;
+        assert.equal(play.state.mode, 'dialogue');
+        choose(play.state.choices.offered.find(card => card.kind === 'leave'));
+        const { narration } = tm.turnJob(play.state, play.game).events.find(event => event.type === 'turn.narrated').data;
+        assert.match(narration, /^You leave it there with Miso for now\./);
+        assert.ok(!narration.includes(reply.text));
     });
 
     it('quotes speech only where narration stands beside it', () => {
