@@ -673,7 +673,8 @@ function cardRef(ctx, raw, where) {
     return { key: raw.key, name: line(ctx, raw.name, 100, `${where}.name`), cardHash: hash(raw.cardHash) };
 }
 
-const SETUP_KEYS = ['gm', 'gmInStory', 'persona', 'powers', 'castSelection', 'castFit', 'lore', 'tier', 'length', 'webSearch', 'prose', 'story', 'sheet', 'levels', 'chatroom', 'invited'];
+const SETUP_KEYS = ['gm', 'gmInStory', 'persona', 'powers', 'castSelection', 'castFit', 'lore', 'tier', 'length', 'webSearch', 'prose', 'story', 'sheet', 'levels', 'chatroom', 'invited', 'source'];
+const SOURCE_KEYS = ['card', 'name', 'fingerprint', 'opening', 'role', 'embedded', 'books'];
 
 /**
  * Reads setup.invited: characters an imported file named, as a name, a role
@@ -702,6 +703,34 @@ export function invitedOf(raw, ctx = context(), kind = null) {
         seen.add(key);
         return [{ ...(id ? { id } : {}), name, role, fingerprint, fit: text(ctx, item.fit, CAPS.castFit, `${where}.fit`) }];
     });
+}
+
+/**
+ * Reads setup.source: the character card a build was made from. It names the
+ * card and what the player chose to take from it, never the card's own words;
+ * the card is read again whenever something is written. In a build that came
+ * from a file it is a name and a fingerprint only. Null when there is none.
+ */
+export function sourceOf(raw, ctx = context()) {
+    if (raw === undefined || raw === null) return null;
+    const name = isObject(raw) ? line(ctx, raw.name, 100, 'setup.source.name').trim() : '';
+    if (!name) {
+        ctx.advisories.push('setup.source:dropped');
+        return null;
+    }
+    known(ctx, raw, SOURCE_KEYS, 'setup.source');
+    const card = typeof raw.card === 'string' && CARD_KEY.test(raw.card) && !raw.card.startsWith('.') ? raw.card : null;
+    return {
+        card,
+        name,
+        fingerprint: hash(raw.fingerprint),
+        ...(card ? {
+            opening: typeof raw.opening === 'string' && /^(?:first|(?:alternate|group)-\d{1,4})$/.test(raw.opening) ? raw.opening : 'none',
+            role: oneOf(raw.role, ['character', 'world'], 'character'),
+            embedded: raw.embedded !== false,
+            books: [...new Set(list(ctx, raw.books, BUILD_COUNTS.loreBooks, 'setup.source.books').filter(book => typeof book === 'string' && book && book.length <= 200))],
+        } : {}),
+    };
 }
 
 /** Reads setup.levels; a missing or broken value reads as the defaults. */
@@ -781,6 +810,7 @@ function sanitiseSetup(ctx, raw, kind) {
     }
     const lore = isObject(r.lore) ? r.lore : {};
     known(ctx, r.lore, ['books', 'pathfinder'], 'setup.lore');
+    const source = sourceOf(r.source, ctx);
     return {
         gm: typeof r.gm === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/.test(r.gm) ? r.gm : null,
         gmInStory: r.gmInStory === true,
@@ -811,6 +841,8 @@ function sanitiseSetup(ctx, raw, kind) {
         levels: levelsOf(r.levels),
         chatroom: chatroomOf(r.chatroom, ctx),
         invited: invitedOf(r.invited, ctx, kind),
+        // Absent, not null, when there is none: a build made before this keeps its bytes.
+        ...(source ? { source } : {}),
     };
 }
 

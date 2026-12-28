@@ -21,7 +21,7 @@ const OTHER_STORIES = Object.values(JSON.parse(fs.readFileSync(new URL('../src/b
 const MARK = /Zq\d+z/g;
 
 /** Routes that serve the account, the app's own files or a character card, and are never asked about one story. */
-const NOT_ABOUT_A_STORY = /^builds GET \/card-source$|^\w+ \/(rules|settings|art\/|assets\/|audio\/(?!jobs)|voices|voice\/|spotify|lorebooks|web-search|ui|gms|avatar-thumbnail|personas|persona|notes|genres|chatroom-styles|chatroom-style|cast-library|cast-selections|library\/|setup\/)/;
+const NOT_ABOUT_A_STORY = /^builds (?:GET \/card-source|POST \/from-card)$|^\w+ \/(rules|settings|art\/|assets\/|audio\/(?!jobs)|voices|voice\/|spotify|lorebooks|web-search|ui|gms|avatar-thumbnail|personas|persona|notes|genres|chatroom-styles|chatroom-style|cast-library|cast-selections|library\/|setup\/)/;
 
 /** Where every marked sentence lives in the build: 'part.path', with the things that have an id called by it. */
 function placesOf(parts) {

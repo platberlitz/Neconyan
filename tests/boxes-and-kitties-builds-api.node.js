@@ -94,6 +94,7 @@ test('the builds router exposes exactly the reviewed route table', () => {
         'POST /:id/versions',
         'POST /:id/versions/:n/restore',
         'POST /from-campaign/:campaignId',
+        'POST /from-card',
         'POST /from-draft/:draftId',
         'POST /import',
         'PUT /:id',

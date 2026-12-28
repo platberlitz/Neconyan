@@ -109,6 +109,8 @@ export function exportBuildFile(build, { cards = [], names = new Map(), owners =
         if (setup[key] !== null && setup[key] !== undefined) setup[key] = withoutConnections(setup[key]);
     }
     setup.chatroom = fileChatroom(setup.chatroom, promptChanged);
+    // The card a build was made from travels as a credit: its name and fingerprint, no file name and no words.
+    if (setup.source) setup.source = { name: setup.source.name, fingerprint: setup.source.fingerprint };
     return {
         schema: BUILD_FILE_SCHEMA,
         kind: build.kind,
@@ -267,6 +269,12 @@ export function readBuildFile(raw) {
             advisories.push(`setup.${key}:dropped`);
             delete setup[key];
         }
+    }
+    // A file only credits the card it was made from. It never points at a card in this account.
+    if (isObject(setup.source)) {
+        const { name, fingerprint, ...rest } = setup.source;
+        if (Object.keys(rest).length) advisories.push('setup.source:dropped');
+        setup.source = { name, fingerprint };
     }
     setup.invited = Array.isArray(raw.cards) ? raw.cards : [];
     const room = chatroomFromFile(setup.chatroom, advisories);

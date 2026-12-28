@@ -140,6 +140,7 @@ export function publicSetup(setup) {
     if (shown.chatroom && typeof shown.chatroom === 'object' && Array.isArray(shown.chatroom.extraCards)) {
         shown.chatroom.extraCards = [];
     }
+    delete shown.source;
     return shown;
 }
 
@@ -336,6 +337,12 @@ export function sealedSecrets(build, extra = {}) {
         addCardKey(card?.key);
         addIdentity(card?.name);
         addHash(card?.cardHash);
+    }
+
+    if (setup.source) {
+        addCardKey(setup.source.card);
+        addIdentity(setup.source.name);
+        addHash(setup.source.fingerprint);
     }
 
     // 2. Hidden character checks (relationship quotes, proposals, card keys/hashes).

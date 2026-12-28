@@ -311,7 +311,7 @@ function packLore(entries, count) {
         const tokens = entry.text.length > room * LETTERS_PER_TOKEN ? null : count(entry.text);
         const fits = LORE_BANDS.filter(band => tokens !== null && tokens <= left[band]);
         for (const band of fits) left[band] -= tokens;
-        return { ...entry, fits };
+        return { ...entry, tokens, fits };
     });
 }
 
@@ -459,7 +459,7 @@ export async function readCardSource(directories, avatar, { opening, embedded = 
         books: outside.map(item => ({ name: item.name, fingerprint: item.fingerprint, entries: item.entries.length, used: books === null || books.includes(item.name) })),
         missingBooks: linked.filter(item => !readable.includes(item) ? !named.includes(item) : gone.has(item.trim())).map(item => cleanField(item, 100, name)).filter(Boolean),
         booksOverLimit: named.length - readable.length,
-        lore: lore.map(({ book: from, name: title, constant, text, fits }) => ({ book: from, name: title, constant, text, fits })),
+        lore: lore.map(({ book: from, name: title, constant, text, tokens, fits }) => ({ book: from, name: title, constant, text, tokens, fits })),
         notUsed: notUsed(raw, extensions),
         promptLike,
     };
