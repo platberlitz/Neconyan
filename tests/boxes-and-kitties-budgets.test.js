@@ -151,7 +151,7 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 184.5 KiB (188,861 B measured) for deferring a refit during editing.
         // Raised to 186.25 KiB (190,615 B measured) to hold the ruling and remeasure when space becomes available.
         // Raised to 188.25 KiB (192,751 B measured) for keeping the place in Talk through every refit and naming the pictured cast.
-        // Raised to 189 KiB (194,133 B measured) so the waiting card gives way before a story page does.
+        // Raised to 189.75 KiB (194,133 B measured) so the waiting card gives way before a story page does.
             .toBeLessThanOrEqual(189.75 * KIB);
     });
 
