@@ -20666,19 +20666,6 @@ function changeChatChromeForReader(mutate) {
     }
 }
 
-/**
- * Shows or hides a reply's swipe list button. Writes only a changed value: jQuery's
- * toggle() reads computed styles between writes, which lays out the chat once per row.
- * @param {Element} messageElement
- * @param {boolean} shown
- */
-function setSwipePickerShown(messageElement, shown) {
-    const display = shown ? '' : 'none';
-    for (const button of messageElement.querySelectorAll('.mes_swipe_picker')) {
-        if (button.style.display !== display) button.style.display = display;
-    }
-}
-
 function refreshSwipeButtonsInPlace(updateCounters, fade) {
     const swipingAllowed = isSwipingAllowed();
     chatElement.children('.mes[mesid]').each((_, div) => {
@@ -20720,6 +20707,8 @@ function refreshSwipeButtonsInPlace(updateCounters, fade) {
             const isLastSwipe = (message?.swipes?.length ?? 1) - 1 <= (message?.swipe_id ?? 0);
             const hasSwipes = (message?.swipes?.length > 1);
             const overswipe = getOverswipeBehavior(messageId, message);
+            const swipePickerButton = $(div).find('.mes_swipe_picker');
+            const canOpenSwipePicker = canOpenSwipePickerForMessage(messageId);
 
             // Chevrons should always be shown on pristine greetings: https://github.com/SillyTavern/SillyTavern/pull/4712#issuecomment-3557893373
             const pristineGreeting = overswipe == OVERSWIPE_BEHAVIOR.PRISTINE_GREETING;
@@ -20733,14 +20722,14 @@ function refreshSwipeButtonsInPlace(updateCounters, fade) {
 
             //If there's only one swipe, the left arrow should not be shown.
             div.classList.toggle('swipes_visible', hasSwipes || pristineGreeting);
-            setSwipePickerShown(div, canOpenSwipePickerForMessage(messageId));
+            swipePickerButton.toggle(canOpenSwipePicker);
 
             //updateSwipeCounter does not need to be awaited, It can run a bit later.
             if (updateCounters) updateSwipeCounter(messageId, { message, messageElement: $(div) });
         } else {
             //Hide all messages that are not swipeable.
             div.classList.remove('swipes_visible', 'last_swipe');
-            setSwipePickerShown(div, canOpenSwipePickerForMessage(messageId));
+            $(div).find('.mes_swipe_picker').toggle(canOpenSwipePickerForMessage(messageId));
         }
     });
 }
