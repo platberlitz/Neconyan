@@ -5,11 +5,22 @@ import { loadCampaign, listLiveCampaignIds } from '../src/boxes-and-kitties/stor
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, chooseBest, goToSetupStep, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
-import { follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
 const campaignRoot = app => featureRoot(path.join(app.dataRoot, 'default-user'));
+const personaAvatar = 'workroom-wren.png';
+
+async function tableMenu(page, phone, item) {
+    await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+    await press(page, page.locator(`${ROOT} ${item}`), phone);
+}
+
+function answerDialog(page, phone, name) {
+    const dialog = page.locator('dialog.popup[open]').last();
+    return press(page, dialog.getByRole('button', { name, exact: true }), phone);
+}
 
 for (const phone of [true, false]) {
     const device = phone ? 'phone' : 'desktop';
@@ -48,6 +59,13 @@ for (const phone of [true, false]) {
         const on = () => read().state.kamige.scene.id;
         expect(on()).toBe('a-parcel-for-nobody');
         await screenshot(page, info, `parcel-opening-${device}`);
+        if (phone) {
+            await closeStageCard(page, phone);
+            await tableMenu(page, phone, '.bk-menu-save-once');
+            await press(page, page.locator('#bk-saves [data-bk-slot="1"]'), phone);
+            await expect(page.locator('#bk-saves .bk-saves-status')).toHaveText('Saved. You can load it any time, even after the story ends.');
+            await answerDialog(page, phone, 'Close');
+        }
         for (let step = 0; step < 14 && on() === 'a-parcel-for-nobody'; step++) {
             await follow(page, () => playOne(page, phone, step));
             await settled(page);
@@ -60,12 +78,32 @@ for (const phone of [true, false]) {
         const storage = JSON.parse(fs.readFileSync(path.join(user, 'settings.json'), 'utf8')).accountStorage;
         for (const [key, value] of Object.entries(keys)) expect(storage[key]).toBe(value);
         expect(read().campaign.frozen.storyGenders).toEqual(chosen);
+
+        if (phone) {
+            await tableMenu(page, phone, '.bk-menu-load-save');
+            await press(page, page.locator('#bk-saves [data-bk-slot="1"]'), phone);
+            await answerDialog(page, phone, 'Load save');
+            const active = () => listLiveCampaignIds(root).map(campaignId => loadCampaign(root, campaignId, { repair: false }))
+                .find(loaded => loaded?.state.status === 'active' && !loaded.state.parked);
+            await expect.poll(() => active()?.state.kamige.scene.id).toBe('a-parcel-for-nobody');
+            await settled(page);
+            expect(active().campaign.frozen.storyGenders).toEqual(chosen);
+            await tableMenu(page, phone, '.bk-forfeit');
+            await answerDialog(page, phone, 'Give up');
+            await expect(page.locator(`${ROOT} .bk-finished`)).toBeVisible({ timeout: 30000 });
+            await press(page, page.locator(`${ROOT} .bk-restart-btn`), phone);
+            await answerDialog(page, phone, 'Start a new telling');
+            await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+            await settled(page);
+            expect(active().campaign.frozen.storyGenders).toEqual(chosen);
+            expect(active().state.kamige.scene.id).toBe('a-parcel-for-nobody');
+        }
     });
 
     test(`Doors plays an opening and a checked turn with a live storyteller on ${device}`, async ({ app }, info) => {
         test.setTimeout(120000);
-        const opening = 'Miso leans across the workroom table. A strip of masking tape hangs from an ear, and there are five more stuck to the window.';
-        const next = 'The folding chairs scrape on the floorboards. Nori puts a much-too-small piece of paper on the back of the largest one and smooths both corners.';
+        const opening = 'Miso leans across the workroom table. A strip of masking tape hangs from an ear, and there are five more stuck to the window. Nell Rowan puts the odds and ends from her repair bag on a piece of newspaper: three hinges, a nail as crooked as a finger and several screws that have long since lost their threads.\n\nThe tram bell cuts through the talk. ‘The bottom hinge first,’ Nell says, still sorting the screws. There is a brush mark on her sleeve in a colour that the wall no longer is.';
+        const next = 'The folding chairs scrape on the floorboards. Nori puts a much-too-small piece of paper on the back of the largest one and smooths both corners. Nell Rowan holds up the crooked nail, considers it, then puts it back in her pocket.\n\nThere is a draught under the door. Somewhere on the stairs a cup meets a saucer with a clink, and someone laughs before the sound has finished.';
         const prompts = [];
         app.provider.mode.reply = body => {
             const prompt = body.messages.map(message => String(message.content || '')).join('\n');
@@ -77,21 +115,46 @@ for (const phone of [true, false]) {
             };
         };
         try {
-            const { page } = await openAccount(app, {
+            const avatarDir = path.join(app.dataRoot, 'default-user', 'User Avatars');
+            fs.mkdirSync(avatarDir, { recursive: true });
+            fs.copyFileSync(new URL('../default/content/assistants/nori-neutral/portrait.png', import.meta.url), path.join(avatarDir, personaAvatar));
+            const { account, page } = await openAccount(app, {
                 phone,
                 activeConnection: true,
                 configureSettings: saved => {
+                    saved.power_user.personas = { ...saved.power_user.personas, [personaAvatar]: 'Wren Ashdown' };
+                    saved.power_user.persona_descriptions = {
+                        ...saved.power_user.persona_descriptions,
+                        [personaAvatar]: { description: 'Wren mends old bound books and keeps every piece of spare thread.', position: 0, appendices: [], activeAppendices: [] },
+                    };
                     saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
                     saved.oai_settings.openai_max_tokens = 300;
                     saved.oai_settings.openai_max_context = 256000;
                 },
             });
+            const invited = await account.context.request.post('/api/characters/create', {
+                headers: account.headers,
+                multipart: {
+                    ch_name: 'Nell Rowan',
+                    description: 'Nell repairs the cabinets at the workroom and always keeps a crooked nail.',
+                    avatar: {
+                        name: 'nell.png',
+                        mimeType: 'image/png',
+                        buffer: fs.readFileSync(new URL('../default/content/assistants/taro-female/portrait.png', import.meta.url)),
+                    },
+                },
+            });
+            expect(invited.ok(), await invited.text()).toBe(true);
             await openMode(page);
             await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
             await press(page, page.locator(`${ROOT} .bk-scn-gallery button`).filter({ hasText: 'Doors at Six' }).first(), phone);
             await expect(page.getByRole('combobox', { name: 'Taro', exact: true })).toBeVisible();
             await goToSetupStep(page, 'character', phone);
-            await page.locator('#bk-setup-name').fill('Wren Ashdown');
+            await press(page, page.locator(`${ROOT} .bk-persona-option[data-bk-persona='${personaAvatar}']`), phone);
+            await press(page, page.locator(`${ROOT} .bk-setup-cast-drawer summary`), phone);
+            const row = page.locator(`${ROOT} .bk-cast-picker-row`, { hasText: 'Nell Rowan' });
+            await row.locator('.bk-cast-picker-check').check();
+            await press(page, row.locator('.bk-cast-role-toggle'), phone);
             await goToSetupStep(page, 'terms', phone);
             await press(page, page.locator('#bk-setup-accept'), phone);
             await press(page, page.locator(`${ROOT} .bk-begin`), phone);
@@ -101,6 +164,9 @@ for (const phone of [true, false]) {
             const [id] = listLiveCampaignIds(root);
             const read = () => loadCampaign(root, id, { repair: false });
             await expect.poll(() => prompts.some(prompt => /Open the story\./.test(prompt))).toBe(true);
+            const askedToOpen = prompts.find(prompt => /Open the story\./.test(prompt));
+            expect(askedToOpen).toContain('Wren Ashdown');
+            expect(askedToOpen).toContain('Nell Rowan');
             expect(read().state.noFights).toBe(true);
             await screenshot(page, info, `doors-opening-${device}`);
             const turn = read().state.turn;

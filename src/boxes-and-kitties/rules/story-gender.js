@@ -17,7 +17,7 @@ export function workroomStoryGenders(defaults, chosen) {
 export function storyWords(text, genders) {
     if (!genders || typeof text !== 'string') return text;
     return text.replace(/\{(miso|taro|nori)\.(they|them|their|theirs|themself|is|has|s)\}/gi, (token, id, word) => {
-        const gender = genders[id];
+        const gender = genders[id.toLowerCase()];
         if (!STORY_GENDERS.includes(gender)) return token;
         const key = word.toLowerCase();
         const value = words[gender][key];
