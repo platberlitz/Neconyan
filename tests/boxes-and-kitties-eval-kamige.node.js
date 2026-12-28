@@ -91,7 +91,7 @@ const CHECKER_CODES = {
             'statement.a:id', 'statement.a:text', 'statement.a:press', 'statement.a:fact-unknown:x', 'statement.a:statement-unknown:x', 'statement.a:never-said', 'never-starts',
             'contradictions', 'contradiction.1:statement-unknown:x', 'contradiction.1:next', 'contradiction.1:reveal', 'contradiction.1:hints', 'contradiction.1:evidence',
             'contradiction-repeated:x', 'rewards:item', 'no-skill-way', 'skill-way:check-skills', 'skill-way:stakes', 'no-costly-way', 'costly-way:no-price',
-            'costly-way:cost-not-always-payable:doom', 'costly-way:says',
+            'costly-way:cost-not-always-payable:doom', 'costly-way:says', 'costly-way:proof-rewards',
         ].map(fault => `scene.s:testimony.h:${fault}`),
     ],
     story: [
@@ -2095,6 +2095,7 @@ describe('Each provider through its own door', () => {
             'no-skill-way': hearing => { delete hearing.routes.skill; },
             'results': hearing => { delete hearing.routes.skill.results; },
             'no-costly-way': hearing => { delete hearing.routes.costly; },
+            'costly-way:proof-rewards': hearing => { hearing.routes.costly.proofRewards = 'no'; },
             'fact-unknown': hearing => { hearing.contradictions[0].evidence = { fact: 'no-such-fact' }; },
             'evidence': hearing => { delete hearing.contradictions[0].evidence; },
             'reveal': hearing => { hearing.contradictions[0].reveal = ''; },
