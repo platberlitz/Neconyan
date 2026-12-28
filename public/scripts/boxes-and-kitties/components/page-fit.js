@@ -4,9 +4,10 @@ import { renderBubble, speechText } from './bubble.js';
 const BREAKS = [/(?<!\b(?:Mrs?|Ms|Dr|St))[.!?…]['’”")]*\s+(?![a-z])|\n+/g, /[,;:]['’”"]?\s+|\s*[\u2013\u2014]\s*|\s-\s/g, /(?<!\b(?:Mrs?|Ms|Dr|St)\.)\s+/g, /./gsu];
 
 /** The fewest parts `fits(part, index)` takes: cut at a sentence end, else a pause or a space, whichever fills the page. */
-export function splitToFit(text, fits, live = false) {
+export function splitToFit(text, fits, live = false, wholeWords = false) {
     const parts = [];
-    const endsOf = (words, mark) => [...words.matchAll(mark)].map(m => m.index + m[0].length).filter(at => at < words.length && words.slice(0, at).trim());
+    const endsOf = (words, mark) => [...words.matchAll(mark)].map(m => m.index + m[0].length)
+        .filter(at => at < words.length && (!wholeWords || /\s/.test(words[at - 1] + words[at])) && words.slice(0, at).trim());
     for (let from = 0; from < text.length;) {
         const rest = text.slice(from);
         const furthest = (mark) => {
@@ -23,7 +24,9 @@ export function splitToFit(text, fits, live = false) {
         let end = rest.length;
         if (!fits(rest.trim(), parts.length)) {
             const firstCharacter = rest.match(/^\s*./su)?.[0].length || rest.length;
-            const full = furthest(BREAKS[2]) || furthest(BREAKS[3]) || firstCharacter;
+            const words = furthest(BREAKS[2]);
+            if (wholeWords && !words) return [];
+            const full = words || furthest(BREAKS[3]) || firstCharacter;
             end = [furthest(BREAKS[0]), furthest(BREAKS[1])].find(at => at > full / 2) || full;
         }
         parts.push({ from, text: rest.slice(0, end).trim() });
@@ -58,6 +61,15 @@ export function heightOf(slide) {
     return height;
 }
 
+function sizeProbe(slide) {
+    // Fill the lane before measuring it: the previous page only describes its own contents.
+    slide.append(h('div', { style: 'height:200vh' }));
+    const height = heightOf(slide);
+    // Test content against a fixed box without changing the layout of the whole table.
+    slide.style.cssText = `visibility:hidden;position:absolute;inset:0 auto auto 0;box-sizing:border-box;width:${slide.offsetWidth}px;height:${Math.max(1, height)}px;min-height:0;max-height:none;contain:strict`;
+    return height;
+}
+
 /** Lays out pages that never scroll: a longer one goes on over further pages. */
 export function fitPages(pages, pager) {
     const slide = h('div', { class: 'bk-page', style: 'visibility:hidden', dataset: { bkActive: 'true', bkPageKind: 'beat' } });
@@ -69,11 +81,7 @@ export function fitPages(pages, pager) {
     if (table) table.dataset.bkPageKind = 'beat';
     if (open) open.dataset.bkActive = 'false';
     pager.track.append(slide);
-    // Fill the lane before measuring it. The previous page's height only describes its contents.
-    slide.append(h('div', { style: 'height:200vh' }));
-    const height = Math.max(1, heightOf(slide));
-    // Cut off from the page around it, a try costs a fraction of a millisecond instead of a new layout of the whole table.
-    slide.style.cssText = `visibility:hidden;position:absolute;inset:0 auto auto 0;box-sizing:border-box;width:${slide.offsetWidth}px;height:${height}px;min-height:0;max-height:none;contain:strict`;
+    const height = Math.max(1, sizeProbe(slide));
     let placed = null;
     function fit(page) {
         slide.classList.remove('bk-page--tight');
@@ -183,13 +191,14 @@ export function fitControls(pages, pager) {
     table.dataset.bkPageKind = 'choices';
     if (open) open.dataset.bkActive = 'false';
     pager.track.append(probe);
-    probe.append(h('div', { style: 'height:200vh' }));
-    const height = heightOf(probe);
-    probe.style.cssText = `visibility:hidden;position:absolute;inset-inline:0;height:${height}px;min-height:0;max-height:none;box-sizing:border-box`;
+    const height = sizeProbe(probe);
     const undo = [];
     const branches = '.bk-page-choices, .bk-choices, .bk-talk, .bk-talk-lines, .bk-talk-actions, .bk-plaques, .bk-talk-row, .bk-lead-routes, .bk-scene-choices';
     const fits = node => {
-        probe.replaceChildren(node);
+        if (probe.firstChild !== node) {
+            for (const choice of node.querySelectorAll('.bk-choices[data-bk-fresh]')) choice.removeAttribute('data-bk-fresh');
+            probe.replaceChildren(node);
+        }
         return !height || !hasOverflow(probe);
     };
     function paginate(page) {
@@ -225,25 +234,33 @@ export function fitControls(pages, pager) {
         }
         if (!pieces[0]?.path.length) return [{ ...page, className: `${page.className} bk-page--full-content` }];
         const groups = [];
+        const tight = new Set();
         let group = [];
         for (const piece of pieces) {
+            probe.classList.toggle('bk-page--tight', tight.has(group));
             if (fits(build([...group, piece], false))) {
                 group.push(piece);
                 continue;
             }
             if (group.length) groups.push(group);
             group = [piece];
+            probe.classList.remove('bk-page--tight');
+            if (fits(build(group, false))) continue;
+            probe.classList.add('bk-page--tight');
+            tight.add(group);
             if (fits(build(group, false))) continue;
             const selector = piece.node.querySelector('.bk-plaque-text > span') ? '.bk-plaque-text > span' : '.bk-plaque-text';
             const label = piece.node.querySelector(selector);
             if (!label || label.childNodes.length !== 1 || label.firstChild.nodeType !== 3) continue;
             // A single unusually long choice is read over several pages. The original button is on its last page.
             const text = label.textContent;
+            const copy = build(group, false);
+            const copyLabel = copy.querySelector(selector);
             const parts = splitToFit(text, part => {
-                const copy = build(group, false);
-                copy.querySelector(selector).textContent = part;
+                copyLabel.firstChild.nodeValue = part;
                 return fits(copy);
-            });
+            }, false, true);
+            // Without room for a word, keep the whole control on its own page.
             if (parts.length < 2) continue;
             const name = piece.node.getAttribute('aria-label');
             if (!name) piece.node.setAttribute('aria-label', text);
@@ -256,14 +273,18 @@ export function fitControls(pages, pager) {
                 const caption = h('p', { class: 'bk-plaque bk-choice-continuation' }, [
                     h('span', { class: 'bk-plaque-text', text: part.text }),
                 ]);
-                groups.push([{ node: caption, path: piece.path }]);
+                const continuation = [{ node: caption, path: piece.path }];
+                tight.add(continuation);
+                groups.push(continuation);
             }
             label.textContent = parts.at(-1).text;
         }
         if (group.length) groups.push(group);
         const used = new Set();
         return groups.map(items => {
-            const className = fits(build(items, false)) ? page.className : `${page.className} bk-page--full-content`;
+            probe.classList.toggle('bk-page--tight', tight.has(items));
+            let className = tight.has(items) ? `${page.className} bk-page--tight` : page.className;
+            if (!fits(build(items, false))) className += ' bk-page--full-content';
             return { ...page, className, node: build(items, true, used) };
         });
     }

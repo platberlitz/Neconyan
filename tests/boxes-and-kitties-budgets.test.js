@@ -90,7 +90,8 @@ function rules(nodes, visit, media = '') {
 describe('Boxes & Kitties budgets', () => {
     test('keeps the lazy stylesheets within their individual budgets', () => {
         // Raised to 130.625 KiB (133,642 B measured) for the short desktop reader and phone pager.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130.625 * KIB);
+        // Raised to 130.75 KiB (133,809 B measured) with the row for the character card button on phones.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130.75 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -165,7 +166,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together within 1,863.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together within 1,864.125 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -331,7 +332,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1836.125 KiB (1,880,166 B measured) with the written cast, Workroom stories and trade redraw.
         // Raised to 1862.625 KiB (1,907,305 B measured) for making a story from a character card.
         // Raised to 1863.5 KiB (1,908,103 B measured) with the short landscape reading area and Talk controls.
-        expect(total).toBeLessThanOrEqual(1863.5 * KIB);
+        // Raised to 1836.875 KiB (1,880,923 B measured) to bound phone choice fitting after a turn.
+        // Raised to 1864.125 KiB (1,908,860 B measured) with both together.
+        expect(total).toBeLessThanOrEqual(1864.125 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {

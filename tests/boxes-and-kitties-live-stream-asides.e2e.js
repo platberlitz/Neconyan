@@ -1,4 +1,4 @@
-/* global document, getComputedStyle */
+/* global document, getComputedStyle, MutationObserver, requestAnimationFrame */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,8 +54,9 @@ async function startCrownCampaign(page, { phone, name = 'Pippa Briar' }) {
     await settleCssTransitions(page);
 }
 
-for (const { device, stayOnRuling, caseName } of [
-    { device: 'phone', stayOnRuling: true, caseName: 'keeps the ruling in place through every chunk and fits the completed turn' },
+for (const { device, stayOnRuling, typedMove, caseName } of [
+    { device: 'phone', stayOnRuling: true, caseName: 'keeps the ruling in place through every chunk and fits the completed turn after a listed choice' },
+    { device: 'phone', stayOnRuling: true, typedMove: true, caseName: 'keeps the ruling in place through every chunk and fits the completed turn after a typed move' },
     { device: 'phone', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
     { device: 'desktop', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
 ]) {
@@ -64,28 +65,37 @@ for (const { device, stayOnRuling, caseName } of [
         const phone = device === 'phone';
         let activeNpc = { id: 'wil-harrow', name: 'Wil Harrow' };
         let streamHeld = false;
+        let adjudicatedDeclaredMove = false;
         let sawProofreader = false;
         let finishNarrationStream = null;
-        const firstSentence = 'The moonlit hedge-gate groans as the brass latch catches in the rain.';
-        const chunks = phone ? [
+        const declaredMove = 'I slip the lamp behind the stone gatepost and try to lift the brass latch without letting it ring against the iron. I lean on the gate just enough to take the weight off the hinge, keep an eye on the rain-filled rut where someone has already passed, and listen for the person on the far side before I push it open.';
+        const firstSentence = stayOnRuling
+            ? 'The brass latch is wet, but there is fresh candle wax on the far side.'
+            : 'The moonlit hedge-gate groans as the brass latch catches in the rain.';
+        const chunks = stayOnRuling ? [
+            firstSentence,
+            'Hold the lamp low. Wait, there it goes again.',
+            'Someone has a hand on the gate from the yard.',
+        ] : phone ? [
             firstSentence,
             'The thin wire strains until the wet stones ring against one another. A lantern on the far side flickers twice before dropping into the grass.',
             'Beyond it the steward knocks three times and the whole court falls silent. A closed window rattles above the passage and water runs down its sill. No one reaches for the latch again while the steps echo on the other side.',
         ] : [firstSentence];
         const liveLine = chunks.join(' ');
-        const narration = [
+        const narration = stayOnRuling ? 'The latch moves a second time, and the thin blue flame goes out. (・_・;)' : [
             'Cold rain sweeps across the lantern stones while the iron gate shifts on its hinges.',
             'Beyond the gate the lane bends down to a ditch, where a length of blue cloth hangs from the thorn bushes.',
             'The watchman leaves the cloth undisturbed and points instead to the tracks below the hedge.',
         ].join(' ');
-
         app.provider.mode.streamReply = body => {
             const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
             if (/Narrate this turn:/i.test(prompt)) {
                 streamHeld = true;
                 return {
                     first: `@say ${activeNpc.id} (grim):${phone ? '' : ` ${liveLine}`}`,
-                    rest: `\n@narrate: ${narration}\n@aside ${activeNpc.id} (smug): Still thinks the rusted bolt will hold.\n@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・\`)`,
+                    rest: stayOnRuling
+                        ? `\n@narrate: ${narration}\n@aside ${activeNpc.id} (thinking): They know we can hear them now.`
+                        : `\n@narrate: ${narration}\n@aside ${activeNpc.id} (smug): Still thinks the rusted bolt will hold.\n@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・\`)`,
                 };
             }
             // The opening brings in the scenario's main character, or it earns a rewrite request.
@@ -101,7 +111,11 @@ for (const { device, stayOnRuling, caseName } of [
         app.provider.mode.reply = body => {
             const prompt = (body.messages || []).map(message => String(message?.content || '')).join('\n');
             let content = '{}';
-            if (/prose editor for a tabletop visual novel|proofread|copy-edit|copy editor/i.test(prompt)) {
+            if (typedMove && /Adjudicate the player.s declared free action inside/i.test(prompt)) {
+                adjudicatedDeclaredMove = prompt.includes(declaredMove);
+                const band = prompt.match(/Allowed bands:\s*([a-z-]+)/i)?.[1];
+                content = JSON.stringify({ classification: 'check', skill: 'melee', band, reason: 'The latch may jam or give the courier away.' });
+            } else if (/prose editor for a tabletop visual novel|proofread|copy-edit|copy editor/i.test(prompt)) {
                 sawProofreader = true;
                 content = [
                     `@say ${activeNpc.id} (grim): The moonlit hedge-gate creaks as the wet brass latch bites in the rain.`,
@@ -140,16 +154,16 @@ for (const { device, stayOnRuling, caseName } of [
         });
         await openMode(page);
 
-        // Enable live streaming and Proofreader in B&K settings to verify Proofreader no longer blocks live streaming.
-        await page.evaluate(async () => {
+        // Exercise the original live reply in the regression, and the reconciliation path in the other cases.
+        await page.evaluate(async polishMode => {
             const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
             const api = createApi();
             const current = await api.settings();
             await api.putSettings(current.revision, {
                 streamStory: true,
-                prose: { polishMode: 'proofreader' },
+                prose: { polishMode },
             });
-        });
+        }, stayOnRuling ? 'off' : 'proofreader');
 
         // Release opening stream automatically when it arrives.
         const openingPoll = (async () => {
@@ -198,11 +212,18 @@ for (const { device, stayOnRuling, caseName } of [
         // Start a turn: on the phone the provider pauses after the speaker header, before the first word.
         app.provider.mode.finishStream = null;
         streamHeld = false;
-        if (stayOnRuling) {
-            const crossing = page.locator(`${ROOT} .bk-plaque`).filter({ hasText: /Cross the bog by the old peat-cutters['’] marker stones/ });
+        const crossing = page.locator(`${ROOT} .bk-plaque:not(.bk-offer)`).filter({ hasText: /Cross the bog by the old peat-cutters['’] marker stones/ });
+        if (typedMove) {
+            const compose = page.locator(`${ROOT} .bk-act-speak-pill`);
+            await goToChoice(page, compose, phone);
+            await press(page, compose, phone);
+            await page.locator('#bk-free-action-input').fill(declaredMove);
+            await press(page, page.locator(`${ROOT} .bk-free-action-submit`), phone);
+        } else if (stayOnRuling && await crossing.count()) {
             await goToChoice(page, crossing, phone);
             await press(page, crossing, phone);
         } else {
+            // The opening draws a subset of the authored moves, so the bog crossing may not be offered.
             await chooseBest(page, phone);
         }
 
@@ -249,6 +270,11 @@ for (const { device, stayOnRuling, caseName } of [
             // The speaker header must not turn the page on someone who has just made a choice.
             await expect(activeRuling).toBeVisible();
             originalRoll = await activeRuling.locator('.bk-die').innerText();
+            if (typedMove) {
+                expect(adjudicatedDeclaredMove).toBe(true);
+                await expect(activeRuling.locator('.bk-roll-skill')).toHaveText('Melee');
+                await expect(activeRuling.locator('.bk-free-action-text')).toHaveText(declaredMove);
+            }
             if (!stayOnRuling) {
                 await turnTo(allLive.locator('.bk-live-caret'));
                 await expect(liveBubble.locator('.bk-live-caret')).toBeVisible();
@@ -272,7 +298,7 @@ for (const { device, stayOnRuling, caseName } of [
         if (!stayOnRuling) await expect(checkedBubble).toBeVisible({ timeout: 15000 });
         await expect(checkedBubble.locator('.bk-bubble-name')).toHaveText(activeNpc.name);
         await expect(checkedBubble.locator('.bk-bubble-expr')).toHaveText('Grim');
-        await expect(checkedBubble.locator('.bk-bubble-text')).toContainText('The moonlit hedge-gate');
+        await expect(checkedBubble.locator('.bk-bubble-text')).toContainText(stayOnRuling ? 'The brass latch' : 'The moonlit hedge-gate');
         await expect(checkedBubble).toHaveAttribute('data-bk-speaker-key', /^npc:/);
 
         // Compact status dock is visible without yanking into a prose-free full working page.
@@ -312,16 +338,59 @@ for (const { device, stayOnRuling, caseName } of [
         await screenshot(page, info, `live-stream-midstream-${device}`);
 
         // Release the SSE response -> Proofreader runs -> surgical beat-replace -> turn seals.
+        const redraws = stayOnRuling ? await page.locator(`${ROOT} .bk-story-pager .bk-pages`).evaluateHandle(track => {
+            let probes = 0;
+            const observer = new MutationObserver(records => {
+                for (const record of records) {
+                    for (const node of record.addedNodes) {
+                        if (node.matches?.('.bk-page:not([data-bk-page-index])')) probes += 1;
+                    }
+                }
+            });
+            observer.observe(track, { childList: true });
+            return { count: () => probes, disconnect: () => observer.disconnect() };
+        }) : null;
         app.provider.mode.streamReply = null;
         finishNarrationStream();
+        if (redraws) {
+            // The browser must answer after the actual saved turn arrives, even if a redraw loop
+            // prevents Playwright's in-page deadline from firing.
+            const responsive = await Promise.race([
+                page.waitForFunction(root => {
+                    const table = document.querySelector(`${root} .bk-table-view`);
+                    return table?.dataset.bkPhase === 'awaiting-choice'
+                        && Boolean(table.querySelector('.bk-page[data-bk-page-index] .bk-plaque:enabled'));
+                }, ROOT).then(() => true),
+                delay(20000, false, { ref: false }),
+            ]);
+            expect(responsive, 'the completed turn and its choices answer in the browser').toBe(true);
+            const samples = await Promise.race([
+                redraws.evaluate(async audit => {
+                    const counts = [];
+                    for (let frame = 0; frame < 12; frame += 1) {
+                        await new Promise(resolve => requestAnimationFrame(resolve));
+                        counts.push(audit.count());
+                    }
+                    audit.disconnect();
+                    return counts;
+                }),
+                delay(10000, null, { ref: false }),
+            ]);
+            expect(samples, 'the browser keeps drawing after the completed turn').not.toBeNull();
+            await redraws.dispose();
+            await info.attach('fitting-probes-after-seal', { body: JSON.stringify(samples), contentType: 'application/json' });
+            expect(samples.at(-1), `fitting probes across frames: ${samples.join(', ')}`).toBeLessThanOrEqual(12);
+            expect(samples.slice(-6)).toEqual(Array(6).fill(samples.at(-1)));
+        }
         await waitForChoices(page);
         await settleCssTransitions(page);
-        expect(sawProofreader).toBe(true);
+        expect(sawProofreader).toBe(!stayOnRuling);
         if (phone) {
             expect(await slides.count()).toBeLessThan(20);
             if (stayOnRuling) {
                 await expect(activeRuling).toBeVisible();
                 await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);
+                if (typedMove) await expect(activeRuling.locator('.bk-free-action-text')).toHaveText(declaredMove);
                 await expectPageFits();
                 await screenshot(page, info, 'ruling-after-completed-turn-phone');
             }
@@ -333,6 +402,49 @@ for (const { device, stayOnRuling, caseName } of [
                 words.push(await slide.locator('.bk-bubble[data-bk-tag="narrate"] .bk-bubble-text').innerText());
             }
             expect(words.join(' ').replace(/\s+/g, ' ')).toBe(narration);
+        }
+
+        if (stayOnRuling) {
+            const sealedSpeech = slides.locator(`.bk-bubble[data-bk-tag='say'][data-bk-speaker='${activeNpc.id}']:not(.bk-bubble--context)`);
+            const words = [];
+            for (const part of await sealedSpeech.all()) {
+                await turnTo(part);
+                await expectPageFits();
+                await expect(part.locator('.bk-live-caret')).toHaveCount(0);
+                words.push((await part.locator('.bk-bubble-text').innerText()).replace(/^‘|’$/g, ''));
+            }
+            expect(words.join(' ').replace(/\s+/g, ' ')).toBe(liveLine);
+            const choiceLayout = [
+                { zoom: '100%', width: 393, height: 852 },
+                { zoom: '125%', width: 393, height: 852 },
+                { zoom: '125%', width: 360, height: 640 },
+            ];
+            const expectedChoices = await slides.locator('button.bk-plaque:enabled').count();
+            expect(expectedChoices).toBeGreaterThan(0);
+            for (const { zoom, width, height } of choiceLayout) {
+                if (width !== page.viewportSize()?.width) await page.setViewportSize({ width, height });
+                await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+                await settleCssTransitions(page);
+                await turnTo(ruling);
+                const choices = slides.locator('button.bk-plaque:enabled');
+                await expect(choices).toHaveCount(expectedChoices);
+                for (const choice of await choices.all()) {
+                    await turnTo(choice);
+                    await expectPageFits();
+                    await expect(choice).toBeInViewport({ ratio: 1 });
+                    await expect.poll(() => choice.evaluate(button => {
+                        const bounds = button.getBoundingClientRect();
+                        const label = button.querySelector('.bk-plaque-text') || button;
+                        const text = document.createRange();
+                        text.selectNodeContents(label);
+                        return [...text.getClientRects()].every(rect => rect.left >= bounds.left - 1
+                            && rect.right <= bounds.right + 1 && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1);
+                    })).toBe(true);
+                    await choice.tap({ trial: true });
+                }
+                await expect(choices).toHaveCount(expectedChoices);
+            }
+            return;
         }
 
         // Live -> sealed reconciliation: page 0 shows the Proofreader-polished beat 0 cleanly (no caret left behind).

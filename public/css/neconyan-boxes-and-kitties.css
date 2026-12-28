@@ -1028,6 +1028,7 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble { padding-block: .375rem; row-gap: .25rem; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-media { display: none; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-body { grid-column: 1 / -1; }
+#bk-root [data-bk-small-pages] .bk-page--tight .bk-plaque { padding-block: .375rem; row-gap: 0; }
 #bk-root .bk-aside-box { justify-self: end; box-sizing: border-box; width: min(100%, 21rem); min-width: 0; overflow: hidden auto; border: 1px dashed color-mix(in oklch, var(--neco-ginger) 70%, transparent); border-inline-start: 4px solid var(--neco-ginger); border-radius: 12px; background: color-mix(in oklch, var(--neco-ginger) 10%, var(--bk-page)); color: var(--bk-ink); box-shadow: 0 8px 20px color-mix(in oklch, var(--bk-dark) 26%, transparent); }
 #bk-root [data-bk-aside-side='start'] > .bk-aside-box { justify-self: start; }
 #bk-root .bk-aside-box > .bk-bubble.bk-bubble { grid-template-columns: auto minmax(0, 1fr); gap: .5rem; margin: 0; padding: .5rem .75rem; border: 0; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }
