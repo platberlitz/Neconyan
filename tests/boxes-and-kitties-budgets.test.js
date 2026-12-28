@@ -110,7 +110,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 55.5 KiB (56,752 B measured) for NVL Overlay on phones, the opened notice and the writing field held sideways.
         // Raised to 56.5 KiB (57,785 B measured) so NVL Overlay keeps its story on screen with large text.
         // Raised to 58.75 KiB (60,063 B measured) so notices, names and buttons leave the story its room on small screens.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(58.75 * KIB);
+        // Raised to 58.875 KiB (60,189 B measured) for the soft lower edge of a figure raised above the question.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(58.875 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -181,7 +182,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,854.75 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,857.125 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -350,7 +351,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1839 KiB (1,882,981 B measured) for paging an opened ruling, long cards and names clear of the figures.
         // Raised to 1841.5 KiB (1,885,611 B measured) to keep names off faces beside the party pictures.
         // Raised to 1854.75 KiB (1,899,037 B measured) for remembered measurements and clear names.
-        expect(total).toBeLessThanOrEqual(1854.75 * KIB);
+        // Raised to 1857.125 KiB (1,901,603 B measured) so the question never covers a face.
+        expect(total).toBeLessThanOrEqual(1857.125 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
