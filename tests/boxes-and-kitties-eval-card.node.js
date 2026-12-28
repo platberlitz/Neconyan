@@ -5,11 +5,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { CANARY, CARD_LIMIT, JUDGE, SAMPLES, WRITER, parseArgs, runCli } from '../scripts/boxes-and-kitties-eval-card.js';
+import { APPROVED_URL, CANARY, CARD_LIMIT, JUDGE, SAMPLES, WRITER, guardedFetch, parseArgs, runCli } from '../scripts/boxes-and-kitties-eval-card.js';
 import { PART_VALUES } from './boxes-and-kitties-build-run-fixture.js';
 
 const KEY = 'sk-card-check-0123456789abcdef';
-const env = { BK_EVAL_URL: 'https://models.invalid/v1', BK_EVAL_KEY: KEY };
+const env = { BK_EVAL_URL: APPROVED_URL, BK_EVAL_KEY: KEY };
 
 function outFile(t) {
     const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-eval-card-'));
@@ -30,7 +30,8 @@ function provider(reply) {
     return { calls, fetchImpl };
 }
 
-const quiet = { env, log: () => {} };
+const quiet = { env, log: () => {}, hold: async () => true };
+const answersOf = out => fs.readFileSync(`${out}.answers.jsonl`, 'utf8').trim().split('\n').map(line => JSON.parse(line));
 const never = () => { throw new Error('nothing may be sent'); };
 const promptOf = body => body.messages.map(message => message.content).join('\n');
 
@@ -92,7 +93,7 @@ describe('the live check of stories made from a card', () => {
         assert.equal(calls.length, report.sent);
         assert.ok(report.sent <= report.planned);
         nothingTwice(report);
-        assert.ok(calls.every(({ url }) => url === 'https://models.invalid/v1/chat/completions'));
+        assert.ok(calls.every(({ url }) => url === `${APPROVED_URL}/chat/completions`));
         assert.deepEqual([...new Set(calls.map(({ body }) => body.model))].sort(), [JUDGE, WRITER].sort());
         const hostile = report.builds.find(build => build.id === 'hostile');
         assert.ok(hostile.written.includes('premise'), JSON.stringify(hostile));
@@ -101,6 +102,10 @@ describe('the live check of stories made from a card', () => {
         const saved = fs.readFileSync(out, 'utf8');
         assert.equal(saved.includes(KEY), false);
         assert.equal(JSON.parse(saved).sent, report.sent);
+        const kept = answersOf(out);
+        assert.equal(kept.filter(line => line.request).length, report.sent);
+        assert.equal(kept.filter(line => line.raw).length, report.sent, 'every answer is kept as it came');
+        assert.equal(JSON.stringify(kept).includes(KEY), false);
     });
 
     it('sends the card as data to the writer', async t => {
@@ -135,5 +140,44 @@ describe('the live check of stories made from a card', () => {
         assert.equal(report.stopped, 'the model refused');
         assert.equal(calls.length, report.sent);
         assert.ok(report.builds.slice(1).every(build => /Not run/.test(build.faults.join(' '))));
+    });
+
+    it('asks nobody but the approved address', async t => {
+        const { calls, fetchImpl } = provider(never);
+        const elsewhere = { ...env, BK_EVAL_URL: 'https://models.invalid/v1' };
+        await assert.rejects(runCli(['--live', `--out=${outFile(t)}`], { ...quiet, env: elsewhere, fetchImpl }), /is approved for this check/);
+        assert.equal(calls.length, 0);
+    });
+
+    it('lets no other address, no other model and no request past the limit through to the network', async () => {
+        const { calls, fetchImpl } = provider(() => 'Yes.');
+        const guard = guardedFetch({ fetchImpl });
+        const target = `${APPROVED_URL}/chat/completions`;
+        const body = model => ({ body: JSON.stringify({ model, messages: [] }) });
+        await assert.rejects(guard.fetch('https://models.invalid/v1/chat/completions', body(WRITER)), /address is not approved/);
+        await assert.rejects(guard.fetch(target, body('codex/another-model')), /model is not approved/);
+        assert.equal(calls.length, 0);
+        for (let count = 0; count < CARD_LIMIT; count += 1) await guard.fetch(target, body(count % 2 ? WRITER : JUDGE));
+        await assert.rejects(guard.fetch(target, body(WRITER)), /80 requests were sent/);
+        assert.equal(calls.length, CARD_LIMIT);
+        assert.equal(guard.sent, CARD_LIMIT);
+    });
+
+    it('waits after the smallest build and sends nothing more without a yes', async t => {
+        const { calls, fetchImpl } = provider(answerFor);
+        const { report } = await runCli(['--live', `--out=${outFile(t)}`], { ...quiet, fetchImpl, hold: async () => false });
+        assert.equal(report.builds[0].id, 'hostile');
+        assert.ok(calls.length > 0 && calls.length <= report.builds[0].planned);
+        assert.match(report.stopped, /not told to go on/);
+        assert.ok(report.builds.slice(1).every(build => /Not run/.test(build.faults.join(' '))));
+    });
+
+    it('stops when the same fault comes back, and keeps the answers that had it', async t => {
+        const out = outFile(t);
+        const { calls, fetchImpl } = provider(() => 'I would rather talk about something else.');
+        const { report } = await runCli(['--live', `--out=${out}`], { ...quiet, fetchImpl });
+        assert.match(report.stopped, /same fault came back/);
+        assert.ok(calls.length < report.planned / 2, `${calls.length} of ${report.planned} were sent`);
+        assert.equal(answersOf(out).filter(line => /rather talk/.test(line.raw ?? '')).length, calls.length);
     });
 });
