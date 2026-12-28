@@ -796,7 +796,6 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-setup-pager, #bk-root .bk-chronicle-pager { min-width: 0; }
 /* Visual Novel speaker dialogue bubbles */
 #bk-root .bk-bubble { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: .875rem; padding: 1rem 1.125rem; border: 1px solid var(--bk-rule); border-inline-start: 4px solid var(--bk-accent-line); border-radius: var(--bk-radius-page); background: var(--bk-page) var(--bk-grain); box-shadow: var(--bk-shadow); min-width: 0; }
-#bk-root .bk-bubble[data-bk-role='gm'] { border-inline-start-color: var(--bk-accent-line); }
 #bk-root .bk-bubble[data-bk-role='npc'] { border-inline-start-color: color-mix(in oklch, var(--bk-ink) 55%, var(--bk-accent-line)); background: color-mix(in oklch, var(--bk-page) 92%, var(--bk-tray)); }
 #bk-root .bk-bubble[data-bk-role='party'] { border-inline-start-color: color-mix(in oklch, var(--neco-ginger) 65%, var(--bk-ink)); }
 #bk-root .bk-bubble[data-bk-role='player'] { border-inline-start-color: var(--neco-ginger); background: color-mix(in oklch, var(--bk-page) 90%, var(--neco-ginger)); }

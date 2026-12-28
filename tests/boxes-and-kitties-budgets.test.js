@@ -88,11 +88,12 @@ function rules(nodes, visit, media = '') {
 }
 
 describe('Boxes & Kitties budgets', () => {
-    test('keeps the lazy stylesheets within budget (main <= 130 KiB, panels <= 33 KiB, layouts <= 45 KiB, studio <= 32 KiB, effects <= 40 KiB, battle <= 28 KiB, audio <= 14.5 KiB, play <= 38.5 KiB, chatroom <= 22 KiB)', () => {
+    test('keeps the lazy stylesheets within their individual budgets', () => {
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(130 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
-        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35 * KIB);
+        // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
+        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35.25 * KIB);
         // Raised 42.5 -> 45 KiB (45,937 B measured) for the short landscape story view.
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(45 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
@@ -121,7 +122,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 175 KiB', () => {
+    test('keeps the table view and its components under 180.25 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -135,8 +136,9 @@ describe('Boxes & Kitties budgets', () => {
         // (shared/actor-art.js, shared/beats.js, views/table.js).
         // Raised 173.5 -> 175 KiB (178,795 B measured) for Kamige Maker's hooks in views/table.js: scenes that offer only people,
         // the reader row's mount and 'Chapter' for 'Act'. The scene page and the reader themselves load only for a kamige.
-        // Both together measure 178,943 B, under the same 175 KiB.
-            .toBeLessThanOrEqual(175 * KIB);
+        // Raised 175 -> 180.25 KiB (184,487 B measured) for paged talks, chapter starts,
+        // same-page resume and staging people without dialogue.
+            .toBeLessThanOrEqual(180.25 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -301,7 +303,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 1775 -> 1780 KiB (1,822,384 B measured) for playing, surprising and converting kamige builds (V12).
         // Raised 1780 -> 1788 KiB (1,829,131 B measured) for fitting phone story pages and recovering missing stage sprites.
         // The page fitter loads separately; the entry and table budgets are unchanged.
-        expect(total).toBeLessThanOrEqual(1788 * KIB);
+        // Raised 1788 -> 1797 KiB (1,839,909 B measured) for the playtest fixes above,
+        // including the dynamically loaded page fitter and setup reload route.
+        expect(total).toBeLessThanOrEqual(1797 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
