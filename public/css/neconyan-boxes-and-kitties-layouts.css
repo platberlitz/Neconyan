@@ -313,7 +313,7 @@
 
 /* A short landscape touch screen fits the scene beside the page, with room for both control rows. */
 @media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
- @media (min-width: 769px) {
+ @media (width > 768px) {
   body.bk-open.neconyan.neconyan-rail-ready.bk-at-table { --neco-sidebar-offset: 0px; }
   body.bk-open.neconyan.bk-at-table #neconyan-workspace-rail { display: none; }
  }
