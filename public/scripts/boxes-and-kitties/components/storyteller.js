@@ -471,6 +471,7 @@ export function storytellerNotice(notice, { onSettings, onRetry, onDismiss, retr
             onRetry ? button(retryLabel, {
                 iconName: 'fa-rotate-right',
                 className: 'bk-storyteller-retry',
+                title: retryLabel,
                 disabled: retryBusy,
                 attrs: retryBusy ? { 'aria-busy': 'true' } : {},
                 onclick: () => { if (!retryBusy) onRetry(); },

@@ -65,6 +65,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let correctedTrack = null;
     const correctedAssets = new Set();
     let recovering = false;
+    let fittedNotice = '';
     let restoreControls;
     let heldFit = false;
     let deferredTalk = null;
@@ -126,8 +127,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             }
             if (!grown) {
                 // A fit can itself resize the track. Correct it once for this view, viewport and height of the
-                // waiting card, without feeding each new content height back into another fit.
-                const dock = pager.dock.offsetHeight || 0;
+                // waiting card and notice, without feeding each new content height back into another fit.
+                const dock = `${pager.dock.offsetHeight || 0}:${lastRenderArgs.notice?.offsetHeight || 0}`;
                 if (correctedTrack === dock || (!recovering && !pageFit.tooTall(slide))) return;
                 correctedTrack = dock;
             }
@@ -194,8 +195,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         return pager.current()?.kind === 'choices';
     }
 
-    function render(args, limit, squeezed = false) {
-        const focus = pager.track.contains(document.activeElement) ? document.activeElement : null;
+    function render(args, limit, squeezed = null) {
+        const focus = squeezed ? squeezed.focus : pager.track.contains(document.activeElement) ? document.activeElement : null;
         const currentRuling = pager.current()?.node?.querySelector('.bk-ruling');
         restoreChoices();
         if (args !== lastRenderArgs) {
@@ -203,7 +204,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             correctedAssets.clear();
         }
         lastRenderArgs = args;
-        const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null, phoneTalk = null } = args;
+        const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null, phoneTalk = null, notice = null } = args;
         const state = view.state;
         const turns = Array.isArray(state.turns) ? state.turns : [];
         const battle = state?.mode === 'battle' && state.battle ? state.battle : null;
@@ -335,6 +336,9 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         pages.forEach((page, i) => { page.at = [i, 0]; });
         const fitBox = boxOf();
         if (dockWorking && !squeezed && (fitBox !== drawnFor || baseKey !== lastBaseKey)) delete workingNode.dataset.bkTight;
+        const noticeText = notice?.textContent || '';
+        if (notice && !squeezed && (fitBox !== drawnFor || baseKey !== lastBaseKey || noticeText !== fittedNotice)) delete notice.dataset.bkTight;
+        fittedNotice = noticeText;
         drawnFor = fitBox;
         const stored = lastBaseKey ? null : lastRead();
         const talkReading = phoneTalk?.transcript.length && (deferredTalk?.[0] === baseKey ? deferredTalk[1]
@@ -348,11 +352,16 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 if (boxOf()) render(lastRenderArgs);
             }).catch(() => {});
         }
-        recovering = Boolean(drawnFor && pages.some(page => page.className?.includes('bk-page--full-content')));
-        // Without room for a line of the story, the waiting card gives way before the pages do.
-        if (recovering && dockWorking && !('bkTight' in workingNode.dataset)) {
-            workingNode.dataset.bkTight = '';
-            return render(args, limit && pager.track.clientHeight, true);
+        const cramped = () => Boolean(drawnFor && pages.some(page => page.className?.includes('bk-page--full-content')));
+        // Without room for a line or a choice, the waiting card and then a notice give way before the pages do.
+        const giveWay = box => {
+            if (!box || 'bkTight' in box.dataset) return false;
+            box.dataset.bkTight = '';
+            return true;
+        };
+        recovering = cramped();
+        if (recovering && (giveWay(dockWorking && workingNode) || giveWay(noticeText && notice))) {
+            return render(args, limit && pager.track.clientHeight, { focus });
         }
         // A combined ruling and first line may become two pages as the reply grows or seals.
         const rulingIndex = fitBox ? pages.findIndex(page => page.node.querySelector('.bk-ruling')) : -1;
@@ -366,6 +375,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 const fitted = pageFit.fitControls(choices, pager);
                 restoreControls = fitted.restore;
                 pages.push(...fitted.pages);
+                recovering = cramped();
+                if (recovering && giveWay(noticeText && notice)) {
+                    choicesPageIndex = drawnChoiceIndex;
+                    return render(args, limit && pager.track.clientHeight, { focus });
+                }
             } else pages.push(...choices);
         }
 

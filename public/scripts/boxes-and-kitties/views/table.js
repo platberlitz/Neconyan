@@ -867,6 +867,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             battleView,
             isOpeningWaiting: isOpeningWaiting(),
             workingNode: syncWorkingCard(),
+            notice: noticeHost,
             liveStory: !held && isStoryWaiting() && liveStory?.hasBeats() ? liveStory : null,
         };
         if ((shortLandscape.matches || bkRoot?.dataset.bkDevice === 'phone') && (currentFlow === 'pages' || phoneTalk)) element.dataset.bkSmallPages = '';
@@ -1498,7 +1499,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     });
 
     update(firstView);
-    Promise.all([actions?.ensurePlayStyles?.(), import('../components/roll-card.js')]).then(() => !destroyed && story.querySelector('.bk-tray') && renderStory(), () => {});
+    Promise.all([actions?.ensurePlayStyles?.(), import('../components/roll-card.js')]).then(() => !destroyed && renderStory(), () => {});
     follower = sealed ? null : followCampaign(api, view.id, {
         onView: next => update(next),
         onProgress: progress => setProgress(progress),

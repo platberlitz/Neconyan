@@ -282,6 +282,52 @@ describe('P1-32 the page being read owns the stage speaker', () => {
         }
     });
 
+    test('a notice keeps its place while the words fit, and gives way when they do not', async () => {
+        const { innerWidth, innerHeight, getComputedStyle } = globalThis;
+        Object.assign(globalThis, { innerWidth: 393, innerHeight: 852, getComputedStyle: () => ({ fontSize: '16px', getPropertyValue: () => '' }) });
+        document.getElementById('bk-root').dataset.bkDevice = 'phone';
+        await import('../public/scripts/boxes-and-kitties/components/page-fit.js');
+        const notice = ui.h('div', { class: 'bk-table-notice' });
+        let ordinary = 40;
+        const create = document.createElement;
+        document.createElement = tag => {
+            const node = create(tag);
+            Object.defineProperty(node, 'clientHeight', { get: () => ('bkTight' in notice.dataset ? 40 : ordinary) });
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => node.querySelectorAll('.bk-bubble-text').reduce((length, line) => length + line.textContent.length, 0),
+            });
+            return node;
+        };
+        const view = makeView();
+        const ctrl = liveController(view);
+        const story = pagesMod.createStoryPages({ choicesBox: ui.h('div'), kittyless: false });
+        const render = () => story.render({
+            view, names: {}, pendingRuling: null, rolledShown: 0, setRolledShown() {}, clearPending() {},
+            isOpeningWaiting: false, hasChoices: false, liveStory: ctrl, notice,
+        });
+        const full = () => [...story.pager.track.children].some(slide => slide.className.includes('full-content'));
+        try {
+            ctrl.apply({ type: 'story-start' });
+            streamLine(ctrl, 0, { tag: 'narrate' }, 'Lanterns swing over the wet stones while the rain taps at the awning.');
+            notice.append(ui.h('p', { text: 'No connection.' }));
+            render();
+            await flush();
+            expect('bkTight' in notice.dataset).toBe(false);
+            ordinary = 5;
+            render();
+            expect('bkTight' in notice.dataset).toBe(true);
+            expect(full()).toBe(false);
+            // Another notice, or none, is tried in the ordinary place first.
+            ordinary = 40;
+            notice.replaceChildren();
+            render();
+            expect('bkTight' in notice.dataset).toBe(false);
+        } finally {
+            story.destroy();
+            Object.assign(globalThis, { innerWidth, innerHeight, getComputedStyle });
+        }
+    });
+
     test('swiping back to the first speaker holds while the second keeps talking, in both directions', () => {
         const { ctrl, story, seen, render } = setup();
         ctrl.apply({ type: 'story-start' });

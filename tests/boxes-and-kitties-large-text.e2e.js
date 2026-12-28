@@ -347,6 +347,28 @@ for (const zoom of ['100%', '125%']) {
     });
 }
 
+test('a Storyteller notice keeps its ordinary place until the choices need the room', async ({ app }, info) => {
+    test.setTimeout(180000);
+    const page = await openTable(app, 'campaign', true);
+    const notice = page.locator(`${ROOT} .bk-manuscript > .bk-table-notice`);
+    for (const [width, height, font, tight] of [[393, 852, '16px', false], [360, 640, '24px', true], [852, 393, '16px', null], [393, 852, '16px', false]]) {
+        await page.setViewportSize({ width, height });
+        await page.evaluate(size => { document.documentElement.style.fontSize = size; }, font);
+        await settleCssTransitions(page);
+        await goToChoicesPage(page, true);
+        await expect(notice.locator('.bk-storyteller-notice')).toBeVisible();
+        if (tight !== null) await expect.poll(() => notice.evaluate(node => 'bkTight' in node.dataset), { message: `${width}x${height}` }).toBe(tight);
+        if (tight === false) expect(await notice.evaluate(node => getComputedStyle(node).position)).toBe('static');
+        await expect(page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`)).not.toHaveClass(/bk-page--full-content/);
+        for (const name of ['Storyteller model', 'Connections']) {
+            const control = notice.getByRole('button', { name, exact: true });
+            await expect(control).toBeInViewport({ ratio: 0.99 });
+            await control.tap({ trial: true });
+        }
+        await screenshot(page, info, `storyteller-notice-${width}-${parseInt(font)}`);
+    }
+});
+
 for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6)]) {
     test(`long choices keep every word and stay tappable after changing text or space: ${layouts.join(', ')}`, async ({ app }) => {
         test.setTimeout(270000);
