@@ -90,7 +90,7 @@ export function evidenceResolverFor(loaded, world, { directories, webSearchMode:
             const fullConfig = storyBook && !loreConfig.books.includes(storyBook.name)
                 ? { ...loreConfig, books: [...loreConfig.books, storyBook.name] }
                 : loreConfig;
-            const withBible = bible ? await bibleLore(bible, loreConfig, load) : null;
+            const withBible = bible ? await bibleLore(bible, fullConfig, () => load(loreConfig.books)) : null;
             const loreResult = await retrieveLoreForScene({
                 directories,
                 loreConfig: withBible?.loreConfig ?? fullConfig,

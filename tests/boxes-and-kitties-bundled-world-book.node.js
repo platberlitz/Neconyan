@@ -28,7 +28,7 @@ test('both stories can retrieve their setting lore on a fresh account without in
     const original = fs.readFileSync(book.file);
     try {
         for (const [id, gm] of [[campaignId, 'beau'], [kamigeId, 'bella']]) {
-            const campaign = { frozen: { scenario: { id }, gm: { id: gm } } };
+            const campaign = { frozen: { genre: 'cyberpunk', scenario: { id }, gm: { id: gm } } };
             const resolve = evidenceResolverFor({ campaign }, {}, { directories: account });
             const evidence = await resolve({ scanText: 'South Overpass Market' });
             assert.ok(evidence.loreHits.some(hit => hit.book === book.name));
@@ -37,6 +37,19 @@ test('both stories can retrieve their setting lore on a fresh account without in
     } finally {
         assert.deepEqual(fs.readFileSync(book.file), original);
     }
+});
+
+test('a build based on a bundled story retrieves its Bible and the borrowed book together', async (t) => {
+    const account = directories(t);
+    const campaign = {
+        frozen: { genre: 'cyberpunk', scenario: { id: 'my-build', basedOn: campaignId } },
+        bible: [{ title: 'A quiet counter', keys: ['South Overpass Market'], text: 'The counter closes at dusk.' }],
+    };
+    const resolve = evidenceResolverFor({ campaign }, {}, { directories: account });
+    const { loreHits } = await resolve({ scanText: 'South Overpass Market' });
+    assert.ok(loreHits.some(hit => hit.book === bundledStoryBook(campaignId).name));
+    assert.ok(loreHits.some(hit => hit.book === 'Campaign Bible'));
+    assert.deepEqual(fs.readdirSync(account.worlds), []);
 });
 
 test('checked names wake their entries; only Noon omits Pell from the bundled copy', async () => {
