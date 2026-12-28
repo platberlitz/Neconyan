@@ -16429,7 +16429,8 @@ async function requestSettingsData() {
     const response = await fetch('/api/settings/get', {
         method: 'POST',
         headers: getRequestHeaders(),
-        body: JSON.stringify({}),
+        // The Quick Reply extension loads its own sets.
+        body: JSON.stringify({ skipQuickReplies: true }),
         cache: 'no-cache',
     });
 
