@@ -144,7 +144,8 @@ async function openTurn(app, kind, noticed) {
         const json = await response.json();
         const turn = json.state?.turns?.at(-1);
         if (turn) {
-            const speaker = kind === 'kamige' ? 'kit-arkwright' : json.state.npcs[0].id;
+            const speaker = kind === 'kamige' ? 'kit-arkwright' : 'vicar-ambrose';
+            if (kind !== 'kamige') (json.state.npcs ??= []).push({ id: speaker, name: 'Ambrose Bellamy', role: 'Vicar of Fenwick' });
             turn.lines = [
                 { tag: 'narrate', text: TOLD },
                 { tag: 'say', speaker, expression: 'wince', text: SAID },
