@@ -92,7 +92,7 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 130.625 KiB (133,642 B measured) for the short desktop reader and phone pager.
         // Raised to 131.125 KiB (134,199 B measured) so narration still splits on a short sideways phone.
         // Raised to 131.25 KiB (134,362 B measured) so large text keeps the words of a reward whole.
-        // Raised to 131.75 KiB (134,874 B measured) so the waiting card gives way to the story, and names stay clear of it in NVL Overlay.
+        // Raised to 131.75 KiB (134,895 B measured) so the waiting card gives way to the story, and names stay clear of it in NVL Overlay.
         expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(131.75 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.

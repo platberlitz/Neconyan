@@ -852,7 +852,7 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-working-dot:nth-child(2) { --bk-dot-delay: .18s; }
 #bk-root .bk-working-dot:nth-child(3) { --bk-dot-delay: .36s; }
 #bk-root .bk-working-label { font-weight: 700; font-size: .9375rem; color: var(--bk-ink); overflow-wrap: anywhere; }
-#bk-root .bk-working-timer { margin-inline-start: auto; color: var(--bk-ink-quiet); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+#bk-root .bk-working-timer { margin-inline-start: auto; color: var(--bk-ink-quiet); font-size: .8125rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 #bk-root .bk-working-detail, #bk-root .bk-working-cue { margin: 0; color: var(--bk-ink-quiet); font-size: .875rem; line-height: 1.4; }
 #bk-root .bk-working-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 #bk-root .bk-working-template, #bk-root .bk-working-cancel, #bk-root .bk-working-retry { min-height: 44px; }
