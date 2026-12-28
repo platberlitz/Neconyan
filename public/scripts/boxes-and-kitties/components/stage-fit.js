@@ -56,7 +56,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
         // A crest beside the Persona takes a figure's place.
-        const duo = present.length > 1 || slots[0]?.parentElement?.dataset.bkCrest === 'true';
+        const duo = present.length + slots.filter(slot => slot.dataset.bkInitials && shown(slot)).length > 1 || slots[0]?.parentElement?.dataset.bkCrest === 'true';
         // A pair shares one head size: a placed figure waits while its partner's picture loads.
         const waiting = duo && present.some(slot => !ready(slot.querySelector('img')));
         const jobs = [];

@@ -124,7 +124,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 181 KiB', () => {
+    test('keeps the table view and its components under 184 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -141,7 +141,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 175 -> 180.25 KiB (184,487 B measured) for paged talks, chapter starts,
         // same-page resume and staging people without dialogue, then to 181 KiB
         // (185,272 B measured) for conserving the active speaker and phone Talk pages.
-            .toBeLessThanOrEqual(181 * KIB);
+        // Raised to 184 KiB (188,126 B measured) for refitting controls in landscape and staging Persona initials.
+            .toBeLessThanOrEqual(184 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -159,7 +160,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,808 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,815.5 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -310,7 +311,8 @@ describe('Boxes & Kitties budgets', () => {
         // including the dynamically loaded page fitter and setup reload route.
         // Raised to 1807 KiB (1,850,058 B measured) for Talk, cast saves, writing jobs and restoring Setup.
         // Raised to 1808 KiB (1,851,145 B measured) for retrying Setup and Maker reads and stopping queued writing.
-        expect(total).toBeLessThanOrEqual(1808 * KIB);
+        // Raised to 1815.5 KiB (1,858,662 B measured) to refit choices and Talk and keep the Persona on stage.
+        expect(total).toBeLessThanOrEqual(1815.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
@@ -398,7 +400,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(fs.readFileSync(path.join(modeRoot, 'api.js'), 'utf8')).toMatch(/import\('\.\/generation-follow\.js'\)/);
     });
 
-    test('keeps the lazy Campaign Builder within its caps (builder/ <= 203 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
+    test('keeps the lazy Campaign Builder within its caps (builder/ <= 203.5 KiB, builder/index.js and its static imports <= 30 KiB, sheet <= 16 KiB with no hex colour) and out of every eager graph', () => {
         const builderRoot = path.join(modeRoot, 'builder');
         const files = walk(builderRoot);
         expect(files.length).toBeGreaterThan(0);
@@ -439,7 +441,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 199.5 -> 200.5 KiB (204,876 B measured) so the maker names an invited character who can no longer be found.
         // Raised 200.5 -> 201 KiB (205,609 B measured) so the maker's own sentences and missing-card notes can be translated.
         // Raised 201 -> 203 KiB (207,703 B measured) so lost or crowded cast can be put right under Bring along.
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(203 * KIB);
+        // Raised to 203.5 KiB (208,225 B measured) for stopping queued work and retrying a failed lookup.
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(203.5 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);

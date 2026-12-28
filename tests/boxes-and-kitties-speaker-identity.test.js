@@ -81,6 +81,15 @@ describe('Boxes & Kitties speaker and sprite identity', () => {
         expect(stageActorsForBeat(beat, { ...options, persona, personaMode: 'off' }).actors).toEqual(stage.actors);
     });
 
+    test.each([[null], [[]]])('narration keeps the player visible with initials, without making them the speaker (%j)', narrationCast => {
+        const { beat } = stageFor({ tag: 'narrate', text: 'Leaves fall.' });
+        const options = { gm: { name: 'Beau', portraitUrl: BEAU }, persona: { name: 'Wren Ashdown' }, narrationCast };
+        const stage = stageActorsForBeat(beat, options);
+        expect(stage.actors.find(actor => actor.id === 'pc')).toMatchObject({ monogram: 'WA', portraitUrl: '', showInitials: true });
+        expect(stageFocusFor(beat, 'beat', stage.actors)).not.toContain('speaking');
+        expect(stageActorsForBeat(beat, { ...options, personaMode: 'off' }).actors.some(actor => actor.id === 'pc')).toBe(false);
+    });
+
     test('a GM line with the GM sprite missing never promotes the previous speaker', () => {
         const view = sumeruView({ gmSprites: {} });
         stageFor({ tag: 'say', speaker: NAHIDA_ID, text: 'Hello.' }, view);

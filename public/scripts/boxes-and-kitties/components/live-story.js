@@ -203,10 +203,11 @@ export function createLiveStoryController({ getView, kittyless = false, onChange
                 entry.copies = [];
                 const props = { class: `bk-page-inner ${cls} is-live${aside ? ' bk-page-inner--aside' : ''}`, 'data-i18n-ignore': 'true' };
                 if (dataset || aside) props.dataset = aside ? { ...dataset, bkAsideSide: beat.role === 'player' ? 'end' : 'start' } : dataset;
-                const body = aside ? renderAside(beat, main?.beat, { kittyless }, entry.node) : [entry.node];
-                if (aside && body[0]) main.copies.push(body[0]);
+                const contextBeat = aside ? main?.beat : null;
+                const body = aside ? renderAside(beat, contextBeat, { kittyless }, entry.node) : [entry.node];
+                if (contextBeat) main.copies.push(body[0]);
                 if (!aside) main = entry;
-                pages.push({ kind: 'beat', live: true, label: beat.tag === 'narrate' ? 'Narration' : beat.speakerName, beat, node: h('div', props, [i === 0 ? firstPrefix : null, ...body].filter(Boolean)) });
+                pages.push({ kind: 'beat', live: true, label: beat.tag === 'narrate' ? 'Narration' : beat.speakerName, beat, contextBeat, kittyless, node: h('div', props, [i === 0 ? firstPrefix : null, ...body].filter(Boolean)) });
             });
         };
         if (battle && state.phase === 'narrating') {

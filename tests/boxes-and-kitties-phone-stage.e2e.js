@@ -9,7 +9,7 @@ import { write as writeCard } from '../src/character-card-parser.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, STAGE_BASELINE, goToChoicesPage, goToSetupStep, openAccount, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STAGE_BASELINE, beginCampaign, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -33,6 +33,7 @@ const ANSWER = `*Beau swivels an ear.* "I checked it just before nine, when the 
 
 Could somebody have come in that way? Yes; somebody could have left the same way, too. If you look beneath the third stair, not the fourth, you'll find a strip of blue cloth where a nail sticks out. That's why I didn't go after the footsteps. I wanted to see who'd come back to look for it."`;
 const ACTIVE = `${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`;
+const LAYOUTS = ['classic-adv', 'storybook-folio', 'cinema-dock', 'casebook-column', 'phantom-stage', 'standing-stage', 'pantheon-plaque', 'nvl-overlay', 'tactical-minimal'];
 
 function storyParts([lead, other]) {
     const parts = structuredClone(Object.fromEntries(Object.entries(STORY.parts).map(([part, { value }]) => [part, value])));
@@ -155,6 +156,7 @@ const open = page => page.evaluate(() => {
         cut: Math.max(0, node.getBoundingClientRect().bottom - node.parentElement.getBoundingClientRect().bottom,
             bubble ? bubble.getBoundingClientRect().bottom - node.getBoundingClientRect().bottom : 0),
         oneRow: Math.max(...buttonCentres) - Math.min(...buttonCentres) < 4,
+        fullContent: node.classList.contains('bk-page--full-content'),
     };
 });
 
@@ -255,10 +257,44 @@ async function openTalk(page, phone) {
     await goToChoicesPage(page, phone);
 }
 
+async function sidewaysTalk(page, phone, info) {
+    await page.setViewportSize({ width: 852, height: 393 });
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-paged-talk', 'true');
+    const read = [];
+    await turnTo(page, phone, 'Beau swivels an ear.');
+    while ((await open(page)).kind === 'talk') {
+        const slide = await open(page);
+        expect(slide.fullContent).toBe(false);
+        expect(Math.max(slide.over, slide.cut), slide.text).toBeLessThanOrEqual(1);
+        read.push(slide.text);
+        await press(page, pager(page, 'next'), phone);
+    }
+    expect(read.length).toBeGreaterThan(1);
+    expect(prose(read.join(' '))).toBe(prose(ANSWER.replaceAll('*', '')));
+    await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+    await settle(page);
+    let controls = 0;
+    while ((await open(page)).kind === 'choices') {
+        const slide = await open(page);
+        expect(slide.fullContent).toBe(false);
+        expect(Math.max(slide.over, slide.cut)).toBeLessThanOrEqual(1);
+        for (const choice of await page.locator(`${ACTIVE} .bk-choices button:enabled`).all()) {
+            await choice.tap({ trial: true });
+            controls++;
+        }
+        if (!await pager(page, 'next').isEnabled()) break;
+        await press(page, pager(page, 'next'), phone);
+    }
+    expect(controls).toBeGreaterThan(0);
+    await screenshot(page, info, 'talk-sideways-controls');
+    await page.setViewportSize({ width: 393, height: 852 });
+}
+
 async function readTalk(page, phone, sprites, info) {
     const fits = async kind => {
         const slide = await open(page);
         expect(slide.kind).toBe(kind);
+        expect(slide.fullContent).toBe(false);
         expect(Math.max(slide.over, slide.cut), slide.text).toBeLessThanOrEqual(1);
     };
     const firstControl = page.locator(`${ACTIVE} ${phone ? '.bk-act-speak-pill' : '.bk-say-pill'}`).first();
@@ -301,6 +337,7 @@ async function readTalk(page, phone, sprites, info) {
     const words = [];
     while ((await open(page)).kind === 'talk') {
         const current = await open(page);
+        expect(current.fullContent).toBe(false);
         expect(Math.max(current.over, current.cut), current.text).toBeLessThanOrEqual(1);
         expect(current.oneRow).toBe(true);
         await expect(focused).toHaveAttribute('src', new RegExp(sprites.Beau[0]));
@@ -370,9 +407,34 @@ async function readAll(page, id, phone, check = async () => {}) {
 async function turnTo(page, phone, words) {
     await toFirst(page, phone);
     while (!(await open(page)).text.includes(words)) {
+        await expect(pager(page, 'next'), `Next page while looking for '${words}'`).toBeEnabled();
         await press(page, pager(page, 'next'), phone);
         await settle(page);
     }
+}
+
+async function personaAcrossLayouts(page, initials) {
+    const actor = page.locator(`${ROOT} .bk-actor-slot[data-bk-actor-id="pc"]`);
+    for (const layout of LAYOUTS) {
+        await page.evaluate(value => { document.querySelector('#bk-root').dataset.bkLayout = value; }, layout);
+        await settle(page);
+        await expect(actor, layout).toBeVisible();
+        await expect(actor).toHaveAttribute('data-bk-speaking', 'false');
+        await expect(page.locator(`${ACTIVE} .bk-bubble-head`)).toHaveCount(0);
+        if (initials) {
+            await expect(actor).toHaveAttribute('data-bk-initials', initials);
+            const badge = await actor.evaluate(slot => {
+                const style = getComputedStyle(slot, '::after');
+                return { text: style.content, size: parseFloat(style.width) };
+            });
+            expect(badge.text).toBe(`"${initials}"`);
+            expect(badge.size).toBeGreaterThan(0);
+        } else {
+            await expect(actor.locator('img')).toBeVisible();
+            await expect.poll(() => actor.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+        }
+    }
+    await page.evaluate(() => { document.querySelector('#bk-root').dataset.bkLayout = 'classic-adv'; });
 }
 
 async function compareOrdinaryStage(app, info, phone) {
@@ -470,6 +532,20 @@ for (const [size, phone] of [['desktop', false], ['phone', true]]) {
 }
 
 for (const [size, phone] of [['phone', true], ['desktop', false]]) {
+    test(`ordinary Boxes & Kitties shows the Persona's initials during narration in every layout on ${size}`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        const { page } = await openAccount(app, { phone });
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await openMode(page);
+        await beginCampaign(page, { phone, name: 'Wren Ashdown' });
+        await toFirst(page, phone);
+        for (let i = 0; (await open(page)).tag !== 'narrate' && i < 20; i++) await press(page, pager(page, 'next'), phone);
+        expect((await open(page)).tag).toBe('narrate');
+        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-persona', 'auto');
+        await personaAcrossLayouts(page, 'WA');
+        await screenshot(page, info, `campaign-narration-initials-${size}`);
+    });
+
     test(`long Talk uses the right portrait and keeps the reader's place on ${size}`, async ({ app }, info) => {
         test.setTimeout(420000);
         app.provider.mode.reply = body => {
@@ -487,6 +563,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await largeText(page, phone);
         await openTalk(page, phone);
         await readTalk(page, phone, sprites, info);
+        if (phone) await sidewaysTalk(page, phone, info);
         await turnTo(page, phone, 'Both can be true.');
         await expect(page.locator(`${ACTIVE} .bk-bubble-name`)).toHaveText('Alhaitham');
         await expect(page.locator(`${ROOT} .bk-actor-slot[data-bk-speaking="true"] img`)).toHaveAttribute('src', new RegExp(sprites.Alhaitham.join('|')));
@@ -498,6 +575,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await readAll(page, id, phone, now => rightPeople(page, now, sprites, phone));
         await turnTo(page, phone, 'The rain came down');
+        await personaAcrossLayouts(page);
         await screenshot(page, info, `phone-stage-narration-cast-${size}`);
         await turnTo(page, phone, 'You ask where I was');
         await screenshot(page, info, `phone-stage-speaker-${size}`);

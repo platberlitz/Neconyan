@@ -25,6 +25,10 @@ import { beatsForLines, beatsForOpening, beatsForTurn, collectPortraitUrls, hasP
 // Only a phone needs it; until it is here, or without it, a long page scrolls.
 let pageFit = null;
 
+export function shortLandscapeMedia() {
+    return matchMedia('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
+}
+
 export function pendingPage(view, pending, ruling, kittyless, allBeats) {
     const beat = pending.spoken ? {
         kind: 'spoken', tag: 'player', role: 'player', speakerId: 'pc',
@@ -60,6 +64,13 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let room = Infinity;
     let measured = 0;
     let tried = '';
+    let triedChoices = '';
+    let restoreControls;
+
+    function restoreChoices() {
+        restoreControls?.();
+        restoreControls = null;
+    }
 
     /** The page last read in each story: [turn, place, choice group], kept in this browser. */
     function lastRead(place) {
@@ -73,22 +84,31 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     }
 
     // Phones, upright or sideways: a page never scrolls, a longer one goes on over further pages.
-    const shortLandscape = matchMedia('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
-    const boxOf = () => (pager.track.clientWidth && (document.getElementById('bk-root')?.dataset.bkDevice === 'phone' || shortLandscape.matches)
-        ? `${pager.track.clientWidth}:${innerHeight}` : '');
+    const shortLandscape = shortLandscapeMedia();
+    const root = document.getElementById('bk-root');
+    const boxOf = () => (pager.track.clientWidth && (root?.dataset.bkDevice === 'phone' || shortLandscape.matches)
+        ? `${pager.track.clientWidth}:${innerHeight}:${root?.dataset.bkLayout}:${getComputedStyle(document.documentElement).fontSize}:${getComputedStyle(pager.element).getPropertyValue('--bk-narration-size')}` : '');
 
     function refit(grown) {
         const slide = pager.track.children[pager.index()];
-        // The keyboard changes the height too: the Choices page is left alone until the page is turned.
-        if (!lastRenderArgs || !slide || isOnChoicesPage()) return;
+        if (!lastRenderArgs || !slide) return;
         if (boxOf() === drawnFor) {
-            if (!drawnFor || !pager.current().at || !pageFit.tooTall(slide)) return;
+            if (!drawnFor || (!grown && !pageFit.tooTall(slide))) return;
             // Again only with less height than measured, or more to show.
-            const height = Math.max(pageFit.heightOf(slide), 96);
-            if (grown ? slide.innerHTML === tried : height >= measured) return;
-            tried = slide.innerHTML;
-            room = Math.min(room, height);
-        } else room = Infinity;
+            if (isOnChoicesPage()) {
+                const signature = `${slide.scrollHeight}:${slide.clientHeight}:${pager.track.clientHeight}:${slide.textContent}`;
+                if (signature === triedChoices) return;
+                triedChoices = signature;
+            } else {
+                const height = Math.max(pageFit.heightOf(slide), 96);
+                if (grown ? slide.innerHTML === tried : height >= measured) return;
+                tried = slide.innerHTML;
+                room = Math.min(room, height);
+            }
+        } else {
+            room = Infinity;
+            triedChoices = '';
+        }
         render(lastRenderArgs);
     }
 
@@ -139,6 +159,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     }
 
     function render(args) {
+        const focus = pager.track.contains(document.activeElement) ? document.activeElement : null;
+        restoreChoices();
         lastRenderArgs = args;
         const { view, names, pendingRuling, rolledShown, setRolledShown, clearPending, isOpeningWaiting, hasChoices, battleView = null, workingNode = null, liveStory = null, phoneTalk = null } = args;
         const state = view.state;
@@ -169,10 +191,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 const aside = beat.tag === 'aside';
                 const props = { class: `bk-page-inner ${cls}${aside ? ' bk-page-inner--aside' : ''}`, 'data-i18n-ignore': 'true' };
                 if (dataset || aside) props.dataset = aside ? { ...dataset, bkAsideSide: beat.role === 'player' ? 'end' : 'start' } : dataset;
+                const contextBeat = aside ? main : null;
                 const body = aside ? renderAside(beat, main, { kittyless }) : [renderBubble(beat, { kittyless })];
                 if (!aside) main = beat;
                 const parts = [i === 0 && prefix, ...body, ...(i === list.length - 1 ? suffix : [])].filter(Boolean);
-                pages.push({ kind: 'beat', label: beat.tag === 'narrate' ? 'Narration' : beat.speakerName, beat, node: h('div', props, parts) });
+                pages.push({ kind: 'beat', label: beat.tag === 'narrate' ? 'Narration' : beat.speakerName, beat, contextBeat, kittyless, node: h('div', props, parts) });
             });
         }
         function addPending() {
@@ -284,7 +307,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             choicesPageIndex = pages.length;
             if (choicesBox.parentNode !== choicesPage) choicesPage.append(choicesBox);
             const choices = [{ kind: 'choices', label: battle ? 'Your move' : 'Choices', className: 'bk-page--choices', node: choicesPage }, ...(phoneTalk?.controls || [])];
-            pages.push(...(drawnFor && pageFit && phoneTalk ? pageFit.fitTalkControls(choices, pager, phoneTalk.fit) : choices));
+            if (drawnFor && pageFit) {
+                const fitted = pageFit.fitControls(choices, pager);
+                restoreControls = fitted.restore;
+                pages.push(...fitted.pages);
+            } else pages.push(...choices);
         }
 
         onFaces?.(collectPortraitUrls(allBeats, view));
@@ -330,12 +357,15 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             jumpTo = placeOf([talkStart, 0]);
             reading = pages[jumpTo].at;
         }
+        const focusedPage = focus ? pages.findIndex(page => page.kind === 'choices' && page.node.contains(focus)) : -1;
+        if (sameTurn && wasOnChoices && focusedPage >= 0) jumpTo = focusedPage;
         lastContentKey = contentKey;
         lastBaseKey = baseKey;
         lastTalkKey = phoneTalk?.key || '';
         logBtn.hidden = !turns.length && !beatsForOpening(view).length;
 
         pager.setPages(pages, { jumpTo, instant: true, silent: true });
+        if (focus?.isConnected && !focus.closest('[inert]')) focus.focus({ preventScroll: true });
         // Redraws keep the scroll place.
         if (sameContent && place) pager.track.children[pager.index()].scrollTop = place;
         syncJumpButton();
@@ -349,19 +379,26 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     const watch = new ResizeObserver(() => refit());
     watch.observe(pager.track);
     const listening = new AbortController();
-    for (const [target, type] of [[globalThis, 'resize'], [document.fonts, 'loadingdone']]) target?.addEventListener(type, refit, listening);
+    globalThis.addEventListener('resize', () => refit(), listening);
+    document.fonts?.addEventListener('loadingdone', () => refit(true), listening);
+    const fontWatch = typeof MutationObserver === 'function' ? new MutationObserver(() => refit()) : null;
+    fontWatch?.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+    if (root) fontWatch?.observe(root, { attributes: true, attributeFilter: ['style', 'data-bk-layout', 'data-bk-device'] });
 
     return {
         element: pager.element,
         pager,
         render,
         refit,
+        restoreChoices,
         isOnChoicesPage,
         next: () => pager.next(),
         prev: () => pager.prev(),
         destroy() {
             watch.disconnect();
+            fontWatch?.disconnect();
             listening.abort();
+            restoreChoices();
             pager.destroy();
         },
     };

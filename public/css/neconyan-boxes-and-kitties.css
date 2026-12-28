@@ -868,8 +868,6 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 @media (prefers-reduced-motion: reduce) { #bk-root .bk-working-dot { animation: none; opacity: 0.85; } }
 @media (max-width: 768px) {
   #bk-root :is([data-bk-flow='pages'] .bk-story-pager, [data-bk-paged-talk] .bk-story-pager) .bk-page[data-bk-active='true'] { max-height: min(19rem, 35dvh); }
-  #bk-root .bk-table-view .bk-manuscript:has(.bk-page--full-content[data-bk-active='true']) { position: absolute; inset: 0; max-height: none; overflow: auto; background: var(--bk-page); color: var(--bk-ink); }
-  #bk-root .bk-table-view .bk-story-pager:has(.bk-page--full-content[data-bk-active='true']) :is(.bk-pages, .bk-page--full-content[data-bk-active='true']) { max-height: none; overflow-y: visible; }
   #bk-root[data-bk-flow='pages'] .bk-left { padding-bottom: .75rem; }
   #bk-root .bk-pager-bar { gap: .375rem .5rem; padding-top: .4rem; }
   #bk-root .bk-bubble { grid-template-columns: auto minmax(0, 1fr); gap: .625rem; padding: .875rem; }
@@ -1025,6 +1023,10 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root .bk-bubble.bk-bubble--context { margin-top: 0; opacity: 0.55; }
 #bk-root .bk-bubble--context :is(.bk-bubble-media, .bk-bubble-part, .bk-bubble-expr, .bk-bubble-badge, .bk-bubble-role) { display: none; }
 #bk-root .bk-bubble--context .bk-bubble-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: .875rem; }
+#bk-root [data-bk-small-pages] .bk-bubble--context .bk-bubble-text { -webkit-line-clamp: unset; }
+#bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble { padding-block: .375rem; row-gap: .25rem; }
+#bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-media { display: none; }
+#bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-body { grid-column: 1 / -1; }
 #bk-root .bk-aside-box { justify-self: end; box-sizing: border-box; width: min(100%, 21rem); min-width: 0; overflow: hidden auto; border: 1px dashed color-mix(in oklch, var(--neco-ginger) 70%, transparent); border-inline-start: 4px solid var(--neco-ginger); border-radius: 12px; background: color-mix(in oklch, var(--neco-ginger) 10%, var(--bk-page)); color: var(--bk-ink); box-shadow: 0 8px 20px color-mix(in oklch, var(--bk-dark) 26%, transparent); }
 #bk-root [data-bk-aside-side='start'] > .bk-aside-box { justify-self: start; }
 #bk-root .bk-aside-box > .bk-bubble.bk-bubble { grid-template-columns: auto minmax(0, 1fr); gap: .5rem; margin: 0; padding: .5rem .75rem; border: 0; border-radius: 0; background: transparent; color: inherit; box-shadow: none; }

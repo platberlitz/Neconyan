@@ -5,7 +5,7 @@ import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-
 import { paintActor } from '../shared/actor-art.js';
 import { personaNameOf, personaPortraitOf, personaSpriteArtOf, speakerOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
-import { createStoryPages, latestTurn } from './story-pages.js';
+import { createStoryPages, latestTurn, shortLandscapeMedia } from './story-pages.js';
 import {
     choiceCountLabel,
     chosenChoice,
@@ -53,6 +53,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let view = firstView;
     let currentPerf = perf || 'balanced';
     let currentFlow = flow === 'scroll' ? 'scroll' : 'pages';
+    const shortLandscape = shortLandscapeMedia();
     let scrollModule = null;
     let scrollLoading = null;
     let activeBeatExpression = '';
@@ -866,7 +867,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             workingNode: syncWorkingCard(),
             liveStory: !held && isStoryWaiting() && liveStory?.hasBeats() ? liveStory : null,
         };
+        if ((shortLandscape.matches || bkRoot?.dataset.bkDevice === 'phone') && (currentFlow === 'pages' || phoneTalk)) element.dataset.bkSmallPages = '';
+        else delete element.dataset.bkSmallPages;
         if (currentFlow === 'scroll' && !phoneTalk) {
+            storyPages.restoreChoices();
             if (choicesBox.parentNode !== manuscript) manuscript.append(choicesBox);
             if (!scrollModule) { loadScrollModule(); return; }
             showBeat(scrollModule.renderScrollStory({ ...shared, story, speaker: speakerFor(view), scroller, kittyless }));
@@ -882,7 +886,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     // A late piece of the table redraws the same choices, once a press under way lands.
     let pressed = false;
     let owed = false;
-    choicesBox.addEventListener('pointerdown', () => {
+    manuscript.addEventListener('pointerdown', event => {
+        if (!event.target.closest?.('.bk-choices')) return;
         pressed = true;
         const done = new AbortController();
         const land = () => {
@@ -908,11 +913,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!dealt && lastSetKey) lastSetKey = '-';
         owed = pressed && sameSet;
         if (owed) return;
+        const focused = document.activeElement;
+        const was = sameSet && focused?.closest('.bk-choices') && manuscript.contains(focused) ? focused : null;
+        storyPages.restoreChoices();
         phoneTalk = null;
         delete element.dataset.bkPagedTalk;
-        const was = sameSet && choicesBox.contains(document.activeElement) ? document.activeElement : null;
-        const sayFocused = document.activeElement?.id === 'bk-say-input';
-        const freeFocused = document.activeElement?.id === 'bk-free-action-input';
+        const sayFocused = focused?.id === 'bk-say-input';
+        const freeFocused = focused?.id === 'bk-free-action-input';
         pillWanted = false;
         syncPill();
         if (state.mode !== 'dialogue') talkFocus(null);
@@ -948,7 +955,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             if (!talk) return void ensureTalk();
             const conversation = talk.render(freeFocused);
             append(choicesBox, conversation);
-            if (bkRoot?.dataset.bkDevice === 'phone') {
+            if (bkRoot?.dataset.bkDevice === 'phone' || shortLandscape.matches) {
                 phoneTalk = talk.pages(conversation);
                 if (phoneTalk) element.dataset.bkPagedTalk = 'true';
             }
@@ -1222,11 +1229,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const pcExpr = beat?.role === 'player' ? (beat.expression || 'neutral') : 'neutral';
         const pcSprite = personaSpriteArtOf(view, pcExpr);
         const pcUrl = pcSprite || personaPortraitOf(view);
-        const present = beat?.tag === 'narrate' && kind === 'beat' ? view.state.kamige?.scene?.present : null;
+        const narrated = beat?.tag === 'narrate' && kind === 'beat';
+        const present = narrated ? view.state.kamige?.scene?.present : null;
         const narrationCast = present?.map(speaker => speakerOf({ tag: 'say', speaker }, view)) ?? null;
         const { primary: a, secondary: b } = stageActorsForBeat(beat, {
             gm: { name: gmName(gm), portraitUrl: gmUrl || '', isCatArt: gm.frame !== 'portrait', expression },
-            persona: pcUrl ? { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr } : null,
+            persona: { name: personaNameOf(view), portraitUrl: pcUrl, isSpriteArt: Boolean(pcSprite), expression: pcExpr },
             pageKind: kind, kittyless, personaMode, pictureless, narrationCast, talkPartner: talk || null,
         });
         const focus = stageFocusFor(beat, kind, [a, b]);
@@ -1244,7 +1252,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const crest = !narrationCast && a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;
         stageCrest.hidden = !crest;
-        const beside = Boolean(crest && b?.role === 'player' && bkRoot?.dataset.bkDevice === 'phone');
+        const beside = Boolean(crest && b?.role === 'player' && (narrated || bkRoot?.dataset.bkDevice === 'phone'));
         stageActors.dataset.bkCrest = String(beside);
         if (crest && !beside) secondaryActorSlot.hidden = true;
         if (crest && stageCrest.dataset.bkActorId !== crest.actorId) {
@@ -1253,7 +1261,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(kind === 'choices' && b.role === 'player'))));
         primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
-        secondaryActorSlot.dataset.bkSolo = keepB || narrationCast ? 'keep' : 'drop';
+        secondaryActorSlot.dataset.bkSolo = keepB || narrated ? 'keep' : 'drop';
         stageActors.dataset.bkDuo = String(Boolean(a && b));
         Object.assign(stage.dataset, {
             bkHasPrimaryActor: String(Boolean(a)),
@@ -1447,6 +1455,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderStory();
         renderGm();
     }
+    const onShortLandscape = () => {
+        if (phoneTalk || view.state.mode === 'dialogue' || view.state.adventure?.lastTalk) renderChoices();
+        renderStory();
+    };
+    shortLandscape.addEventListener?.('change', onShortLandscape);
 
     function setFlow(nextFlow) {
         const normalized = nextFlow === 'scroll' ? 'scroll' : 'pages';
@@ -1529,6 +1542,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             destroyed = true;
             rolls?.cancelRoll();
             document.removeEventListener('visibilitychange', onVisibilityChange);
+            shortLandscape.removeEventListener?.('change', onShortLandscape);
             const root = document.getElementById('bk-root');
             if (root) {
                 delete root.dataset.bkMode;

@@ -262,22 +262,9 @@ export function createTalk(ctx) {
             className: 'bk-page--choices',
             node: h('div', { class: 'bk-page-inner bk-page-choices' }, [h('section', { class: 'bk-choices', 'aria-label': 'Choices' }, [control])]),
         });
-        let split;
         return {
             transcript, key,
             controls: controls.map(choicePage),
-            fit(fits, pages) {
-                if (split) return split;
-                split = pages.flatMap(page => {
-                    if (fits(page.node)) return [page];
-                    const pair = page.node.querySelector('.bk-talk-lines');
-                    if (pair?.children.length > 1) return [page, choicePage(pane(offerRow([...pair.children].slice(1))))];
-                    const paneActions = page.node.querySelector('.bk-talk-actions');
-                    const paneOwn = page.node.querySelector('.bk-talk-own');
-                    return paneActions && paneOwn?.childElementCount ? [page, choicePage(pane(paneOwn))] : [page];
-                });
-                return split;
-            },
         };
     }
 

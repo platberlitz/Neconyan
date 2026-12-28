@@ -210,8 +210,11 @@ export function paintActor(slot, img, actor, focus = 'rest', { view, broken, spr
     d.bkDimmed = String(actor?.state === 'dimmed');
     delete d.bkPersonaActor;
     delete img.dataset.bkWantUrl;
-    slot.hidden = !url;
-    if (!url) {
+    const initials = !url && actor?.showInitials;
+    if (initials) d.bkInitials = actor.monogram;
+    else delete d.bkInitials;
+    slot.hidden = !url && !initials;
+    if (slot.hidden) {
         img.removeAttribute('src');
         d.bkActorState = 'empty';
         for (const key of ['bkRole', 'bkKind', 'bkSpeaker', 'bkActorId', 'bkSpeaking']) delete d[key];
@@ -219,9 +222,10 @@ export function paintActor(slot, img, actor, focus = 'rest', { view, broken, spr
     }
     const id = actor.actorId, now = d.bkActorId === id && img.complete && img.naturalWidth > 0 ? img.getAttribute('src') : '';
     // Another speaker waits in their own plain picture, never in the former speaker's.
-    const plain = now || url.replace(/-\w+$/, '');
+    const plain = now || url?.replace(/-\w+$/, '');
     if (d.bkActorId !== id) img.removeAttribute('src');
-    if (now !== url && !sprites?.ready(url) && (now || sprites?.ready(plain)) && typeof Image === 'function') {
+    if (initials) img.removeAttribute('src');
+    else if (now !== url && !sprites?.ready(url) && (now || sprites?.ready(plain)) && typeof Image === 'function') {
         setImageSource(img, plain);
         img.dataset.bkWantUrl = url;
         load(url).then((ok) => {

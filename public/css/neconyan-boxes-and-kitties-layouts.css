@@ -308,19 +308,38 @@
 
 /* A short landscape touch screen fits the scene beside the page, with room for both control rows. */
 @media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] > .bk-scroll { overflow: hidden; padding: 0; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-folio { display: block; height: 100%; min-height: 0; margin: 0; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-left { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 31%) minmax(0, 1fr); padding: 0; height: 100%; min-height: 0; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-stage { position: relative; inset: auto; margin: 0; height: 100%; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-plate { height: 100%; min-height: 0; align-items: flex-start; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-stage-plate { max-width: 100%; margin: 0; padding: .375rem .5rem; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-manuscript { position: relative; inset: auto; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: 0; max-height: none; width: auto; margin: 0; padding: .375rem .5rem; overflow: hidden; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] :is(.bk-story, .bk-pager) { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; gap: .3125rem; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-pages { flex: 1 1 auto; min-height: 0; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] .bk-stage::before,
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view[data-bk-tab='story'] :is(.bk-pager-dots, .bk-right) { display: none; }
- #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) .bk-table-view > .bk-tabs { display: grid; }
+ #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] {
+  > .bk-scroll { overflow: hidden; padding: 0; }
+  .bk-folio { display: block; height: 100%; min-height: 0; margin: 0; }
+  .bk-left { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 31%) minmax(0, 1fr); padding: 0; height: 100%; min-height: 0; }
+  .bk-stage { position: relative; inset: auto; margin: 0; height: 100%; }
+  .bk-plate { height: 100%; min-height: 0; align-items: flex-start; }
+  .bk-stage-plate { max-width: 100%; margin: 0; padding: .375rem .5rem; }
+  .bk-manuscript { position: relative; inset: auto; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: 0; max-height: none; width: auto; margin: 0; padding: .375rem .5rem; overflow: hidden; }
+  :is(.bk-story, .bk-pager) { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; gap: .3125rem; }
+  .bk-pages { flex: 1 1 auto; min-height: 0; }
+  :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
+  .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
+ }
+ #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] > .bk-tabs { display: grid; }
+}
+
+/* Only an indivisible card taller than the available space grows the outer table. */
+#bk-root .bk-table-view[data-bk-small-pages] {
+ .bk-story-pager .bk-page[data-bk-active='true'] { overflow-y: clip; }
+ &:has(.bk-page--full-content[data-bk-active='true']) {
+  > .bk-scroll { overflow: auto; }
+  :is(.bk-folio.bk-table, .bk-left) { height: auto; min-height: 100%; overflow: visible; }
+  .bk-left { display: grid; grid-template-rows: minmax(6rem, 28dvh) auto; }
+  .bk-stage { position: relative; inset: auto; }
+  .bk-manuscript { position: relative; inset: auto; max-height: none; }
+  .bk-story-pager .bk-page--full-content[data-bk-active='true'] { max-height: none; }
+ }
+}
+#bk-root .bk-actor-slot[data-bk-initials]::after {
+ content: attr(data-bk-initials); position: absolute; inset: 14% 20% auto; display: grid; place-items: center;
+ width: min(5.5rem, 60%); aspect-ratio: 1; margin-inline: auto; border: 3px solid var(--neco-ginger);
+ border-radius: 50%; background: var(--bk-stage-dark); color: var(--bk-stage-dark-ink); font-size: 2rem; font-weight: 700;
 }
 
 /* Shell style, Kittyless, lite perf and reduced motion guards */

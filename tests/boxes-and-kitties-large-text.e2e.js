@@ -174,65 +174,57 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
     });
 }
 
-/** How far the focused card's start and end lie outside what a player sees of its page. */
-const focusedCard = (page, wait = 80) => page.evaluate(async ms => {
-    await new Promise(done => setTimeout(done, ms));
-    const node = document.activeElement;
-    const box = node.getBoundingClientRect();
-    let [top, bottom] = [0, innerHeight];
-    for (let at = node.parentElement; at; at = at.parentElement) {
-        if (getComputedStyle(at).overflowY === 'visible') continue;
-        const frame = at.getBoundingClientRect();
-        top = Math.max(top, frame.top);
-        bottom = Math.min(bottom, frame.bottom);
-    }
-    return { id: node.dataset.choiceId || '', start: Math.round(top - box.top), end: Math.round(box.bottom - bottom), tall: box.height > bottom - top, x: (box.left + box.right) / 2, y: (Math.max(top, box.top) + Math.min(bottom, box.bottom)) / 2 };
-}, wait);
-
 for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6)]) {
-    test(`a choice taller than its page starts in sight and is read to its end by keyboard, wheel and finger: ${layouts.join(', ')}`, async ({ app }) => {
+    test(`long choices keep every word and stay tappable after changing text or space: ${layouts.join(', ')}`, async ({ app }) => {
         test.setTimeout(270000);
         const page = await openTable(app, 'campaign', true);
-        const touch = await page.context().newCDPSession(page);
+        const choices = `${ROOT} .bk-story-pager .bk-page--choices`;
+        const active = page.locator(`${choices}[data-bk-active="true"]`);
+        const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+        const jump = page.locator(`${ROOT} .bk-story-pager .bk-to-choices-btn`);
+        const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
         await goToChoicesPage(page, true);
-        await page.setViewportSize({ width: 780, height: 420 });
-        await page.locator(`${ROOT} .bk-choices .bk-plaque-text`).evaluateAll(labels => {
-            const longPlan = 'Ask the keeper what she saw after the last bell, compare her story with the marks on the window, and check the ledger without letting the others know which names you recognise. If the back steps are still wet, follow the marks down to the landing, get a good look at the boat that left them, and come back inside before anyone starts counting who has gone. Leave the ledger where she will find it and put the key back in the drawer so she can still lock up.';
-            for (const label of labels.slice(0, 3)) label.textContent = `${label.textContent} ${longPlan}`;
+        const captions = page.locator(`${choices} .bk-plaque-text`);
+        const expected = await captions.evaluateAll(labels => {
+            const plan = 'Ask the keeper what she saw after the last bell, compare her story with the marks on the window, and read the notebook without letting the others know which names you recognise. If the back steps are still wet, follow the marks down to the landing, get a good look at the boat that left them, and come back inside before anyone starts counting who has gone. Leave the book where she will find it and put the key back in the drawer so she can still lock up.';
+            labels.find(label => label.closest('button[data-choice-id]')).textContent += ` ${plan}`;
+            return labels.map(label => label.textContent.trim()).join(' ');
         });
-        const problems = [];
-        const ways = {
-            keyboard: () => page.keyboard.press('PageDown'),
-            wheel: async ({ x, y }) => { await page.mouse.move(x, y); await page.mouse.wheel(0, 100); },
-            finger: async ({ x, y }) => {
-                await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-                for (let step = 1; step <= 5; step += 1) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - step * 20 }] });
-                await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-            },
+        const firstChoices = async () => {
+            while (await active.count()) {
+                await expect(previous).toBeEnabled();
+                await previous.tap();
+            }
+            await jump.tap();
         };
         for (const layout of layouts) {
             await page.evaluate(id => { document.querySelector('#bk-root').dataset.bkLayout = id; }, layout);
-            await settleCssTransitions(page);
-            await settle(page);
-            await settle(page);
-            let seen = 0;
-            for (const [way, move] of Object.entries(ways)) {
-                await page.locator(`${ROOT} .bk-choices .bk-plaques .bk-plaque:not([disabled])`).first().focus();
-                for (let card = 0; card < 3; card += 1) {
-                    if (card) await page.keyboard.press('Tab');
-                    let at = await focusedCard(page, 300);
-                    if (!at.id || !at.tall) continue;
-                    seen += 1;
-                    if (card && at.start > 2) problems.push(`${layout}, ${way}, card ${card + 1}: ${at.start} px of its start out of sight`);
-                    for (let turn = 0; turn < 25 && at.end > 2; turn += 1) {
-                        await move(at);
-                        at = await focusedCard(page);
+            for (const [width, height, font] of [[393, 852, '18px'], [360, 640, '24px'], [852, 393, '20px']]) {
+                await page.setViewportSize({ width, height });
+                await page.evaluate(size => { document.documentElement.style.fontSize = size; }, font);
+                await settleCssTransitions(page);
+                await expect.poll(async () => await page.locator(choices).count(), { message: layout }).toBeGreaterThan(1);
+                await expect.poll(async () => (await captions.allTextContents()).map(text => text.trim()).join(' ')).toBe(expected);
+                await firstChoices();
+                let read = 0;
+                let actions = 0;
+                while (await active.count()) {
+                    await expect(active).not.toHaveClass(/bk-page--full-content/);
+                    await expect.poll(() => active.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+                    for (const action of await active.locator('button[data-choice-id]:enabled').all()) {
+                        await action.tap({ trial: true });
+                        await action.focus();
+                        await expect(action).toBeFocused();
+                        await expect(action).toBeInViewport({ ratio: 0.99 });
+                        actions++;
                     }
-                    if (at.end > 2) problems.push(`${layout}, ${way}, card ${card + 1}: ${at.end} px of its end never came`);
+                    read++;
+                    if (!await next.isEnabled()) break;
+                    await next.tap();
                 }
+                expect(read).toBe(await page.locator(choices).count());
+                expect(actions).toBeGreaterThan(0);
             }
-            expect(seen, `${layout} has cards taller than its page`).toBeGreaterThan(0);
         }
-        expect(problems).toEqual([]);
     });
 }

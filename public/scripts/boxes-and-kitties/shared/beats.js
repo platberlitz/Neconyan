@@ -247,8 +247,9 @@ export function stageActorsForBeat(beat, {
         ? actor('gm', clean(gm?.name) || 'Game Master', 'gm', gmUrl, { isCatArt: gm?.isCatArt !== false, expression: clean(gm?.expression) || 'neutral' })
         : null;
     const pcUrl = mode !== 'off' ? safePortraitUrl(persona?.portraitUrl) : '';
-    const pcActor = pcUrl
-        ? actor('pc', clean(persona?.name) || 'You', 'player', pcUrl, { isSpriteArt: Boolean(persona?.isSpriteArt), expression: clean(persona?.expression) || 'neutral' })
+    const narrated = beat?.tag === 'narrate' && pageKind === 'beat';
+    const pcActor = pcUrl || (narrated && persona && mode !== 'off')
+        ? actor('pc', clean(persona?.name) || 'You', 'player', pcUrl, { isSpriteArt: Boolean(persona?.isSpriteArt), expression: clean(persona?.expression) || 'neutral', ...(narrated && { showInitials: true }) })
         : null;
     const done = (primary, secondary) => ({ speakerId, actors: [primary, secondary].filter(Boolean), primary: primary || null, secondary: secondary || null });
     if (narrationCast) {

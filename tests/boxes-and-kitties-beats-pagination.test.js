@@ -1,12 +1,12 @@
 import { fitPages, splitToFit } from '../public/scripts/boxes-and-kitties/components/page-fit.js';
 import { beatsForLines, stageActorsForBeat } from '../public/scripts/boxes-and-kitties/shared/beats.js';
-import { bareSpeech, quoteSpeech, renderBubble } from '../public/scripts/boxes-and-kitties/components/bubble.js';
+import { bareSpeech, quoteSpeech, renderAside, renderBubble } from '../public/scripts/boxes-and-kitties/components/bubble.js';
 import { unmark } from '../public/scripts/boxes-and-kitties/shared/narration-format.js';
 import { h } from '../public/scripts/boxes-and-kitties/ui.js';
 import { installFakeDom } from './boxes-and-kitties-fake-dom.js';
 
 /** A deterministic substitute for browser layout: measure only the story and its attachments. */
-function measurePages(beats, attachment) {
+function measurePages(beats, attachment, contextBeat) {
     const doc = installFakeDom();
     globalThis.getComputedStyle = () => ({ maxHeight: '140px' });
     const create = doc.createElement;
@@ -23,8 +23,11 @@ function measurePages(beats, attachment) {
     const track = h('div', { class: 'bk-pages' });
     const element = h('div', { class: 'bk-story-pager' }, [track]);
     const pages = beats.map((beat, i) => ({
-        at: [i, 0], beat,
-        node: h('div', { class: 'bk-page-inner' }, [renderBubble(beat), i === beats.length - 1 ? attachment?.() : null]),
+        at: [i, 0], beat, contextBeat,
+        node: h('div', { class: 'bk-page-inner' }, [
+            ...(contextBeat ? renderAside(beat, contextBeat) : [renderBubble(beat)]),
+            i === beats.length - 1 ? attachment?.() : null,
+        ]),
     }));
     return fitPages(pages, { track, element, index: () => 0 }, 140).pages;
 }
@@ -109,6 +112,20 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(shown('.bk-report-outcome')).toEqual(['Pass']);
         expect(shown('.bk-bubble-report-detail').join(' ')).toBe(detail);
         expect(shown('.attachment')).toEqual([attachment]);
+    });
+
+    test('fits the aside and its spoken context on separate pages when they cannot fit together', () => {
+        const spoken = { tag: 'say', text: 'We can go back when the watch returns. I left the light on by the stairs.', speakerName: 'Ada' };
+        const aside = { tag: 'aside', text: 'She means the stairs next to the pantry. The other stairs were bricked up when the foundations slipped.', speakerName: 'Ada' };
+        const pages = measurePages([aside], null, spoken);
+        expect(pages).toHaveLength(2);
+        expect(pages[0].node.querySelector('.bk-bubble-text').textContent).toBe(aside.text);
+        expect(pages[0].node.querySelector('.bk-bubble--context')).toBeNull();
+        expect(pages[1].node.querySelector('.bk-bubble-text').textContent).toBe(quoteSpeech(spoken.text));
+        expect(pages[1].node.querySelector('.bk-bubble--context')).toBeNull();
+        expect(pages[1].beat).toMatchObject({ tag: 'say', speakerName: 'Ada' });
+        expect(pages[1].node.querySelector('.bk-aside-box')).toBeNull();
+        expect(pages.every(page => page.className !== 'bk-page--full-content')).toBe(true);
     });
 
     test('uses one set of quotes for speech and keeps dialogue mixed with actions readable', () => {
