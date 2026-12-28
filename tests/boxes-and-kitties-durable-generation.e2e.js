@@ -157,6 +157,8 @@ for (const { engine, phone, label } of VARIANTS) {
             const notice = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`);
             await expect(notice).toContainText('The opening', { timeout: 30000 });
             const retry = notice.getByRole('button', { name: 'Retry' });
+            // The notice stands under the page buttons on desktop, where the table scrolls.
+            if (!phone) await retry.scrollIntoViewIfNeeded();
             await expect(retry).toBeInViewport({ ratio: 1 });
             await expect(notice.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
             await screenshot(page, info, `${label}-opening-retry`);

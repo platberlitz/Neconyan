@@ -114,6 +114,15 @@ async function runCdpVerticalSwipe(page, cdp, { scrollerSelector, touchSelector,
     };
 }
 
+/** A story page on a phone never scrolls inside itself: what does not fit goes on over the next page. */
+async function storyPageFits(page, message) {
+    await expect.poll(() => page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`).evaluate(slide => ({
+        words: slide.textContent.trim().length > 0,
+        over: Math.max(0, slide.scrollHeight - slide.clientHeight - 1),
+        overflow: getComputedStyle(slide).overflowY,
+    })), { message }).toEqual({ words: true, over: 0, overflow: 'clip' });
+}
+
 // Adds filler with `fill` (run in the page) until `scrollerSelector` can scroll, and requires that
 // to hold for two checks 300ms apart, so a late redraw cannot take the overflow away mid-gesture.
 async function keepScrollable(page, scrollerSelector, fill) {
@@ -323,48 +332,19 @@ test('Chromium 393x852 touch: first-swipe scrolling across every Boxes & Kitties
     await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 20000 });
     await beginCampaign(page, { phone: true, tier: 'alley-cat', length: 'short' });
 
-    // 4. Table - Pages mode: overflow long prose on active story page across presets!
+    // 4. Table - Pages mode: the open page holds its prose without scrolling, across presets.
     for (const preset of ['phantom-stage', 'casebook-column', 'nvl-overlay']) {
         if (preset !== 'phantom-stage') {
             await pickPresetAndReturn(page, true, preset);
         }
-        // Go to first story page and pad its prose so it genuinely overflows the dialogue box.
+        // Go to the first story page.
         const prev = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
         for (let i = 0; i < 8; i += 1) {
             if (await prev.isDisabled()) break;
             await press(page, prev, true);
         }
         await settleCssTransitions(page);
-        await page.evaluate(() => {
-            const activePage = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
-            const body = activePage?.querySelector('.bk-bubble-body, .bk-prose, p') || activePage;
-            if (body) {
-                for (let i = 0; i < 8; i += 1) {
-                    const p = document.createElement('p');
-                    p.className = 'bk-scroll-test-filler';
-                    p.textContent = `Paragraph ${i + 1}: The lantern swings above the damp cobbles while footsteps echo down the rain-slicked alley and the cat watches from the iron railing.`;
-                    body.appendChild(p);
-                }
-            }
-            if (activePage) activePage.scrollTop = 0;
-        });
-
-        for (const style of ['clean', 'diagonal-start', 'boundary-wobble']) {
-            await page.evaluate(() => {
-                const p = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
-                if (p) p.scrollTop = 0;
-            });
-            const r = await runCdpVerticalSwipe(page, cdp, {
-                scrollerSelector: '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]',
-                touchSelector: '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]',
-                style,
-            });
-            assertScrolled(`Table [${preset}] prose (${style})`, r);
-        }
-        // Clean up injected test paragraphs before next step
-        await page.evaluate(() => {
-            for (const el of document.querySelectorAll('.bk-scroll-test-filler')) el.remove();
-        });
+        await storyPageFits(page, `Table [${preset}]`);
     }
 
     // 4b. Verify horizontal swipe on .bk-story-pager .bk-pages still turns pages!
@@ -747,32 +727,7 @@ test('real Linux WebKit + iOS Safari emulation: touch guard & touch-action allow
             if (await prev.isDisabled()) break;
             await press(page, prev, true);
         }
-        // The story page can redraw after the choices arrive (a narrated opening replacing the
-        // template one), so the filler is put back until the page really scrolls.
-        await keepScrollable(page, '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]', () => {
-            const activePage = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
-            const body = activePage?.querySelector('.bk-bubble-body, .bk-prose, p') || activePage;
-            if (body && !activePage.querySelector('.bk-scroll-test-filler')) {
-                for (let i = 0; i < 8; i += 1) {
-                    const p = document.createElement('p');
-                    p.className = 'bk-scroll-test-filler';
-                    p.textContent = `WebKit paragraph ${i + 1}: Lantern light glints across the harbour mist.`;
-                    body.appendChild(p);
-                }
-            }
-            if (activePage) activePage.scrollTop = 0;
-        });
-        for (const style of ['clean', 'diagonal-start', 'boundary-wobble']) {
-            await page.evaluate(() => {
-                const p = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
-                if (p) p.scrollTop = 0;
-            });
-            checkWebkit(`Table prose (${style})`, await runDomTouchGuardCheck(page, {
-                scrollerSelector: '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]',
-                touchSelector: '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]',
-                style,
-            }));
-        }
+        await storyPageFits(page, 'Table');
 
         // 4. Table Classic scroll mode
         await openStudioFromTable(page, true);

@@ -414,6 +414,35 @@ async function rightPeople(page, { who, kind, tag }, sprites, phone) {
 }
 
 /** The names beside the title: whole, readable, off every face, and no figure stands or measures differently for them. */
+/** The share of each name on stage that a figure hides. */
+async function coveredNames(page) {
+    const names = await page.locator(`${ROOT} .bk-stage-cast > span`).evaluateAll(labels => labels.map(label => {
+        const words = document.createRange();
+        words.selectNodeContents(label);
+        const { left, top, right, bottom } = words.getBoundingClientRect();
+        return { text: label.textContent, left, top, right, bottom };
+    }));
+    const left = Math.max(0, Math.min(...names.map(name => name.left)));
+    const top = Math.min(...names.map(name => name.top));
+    const clip = { x: left, y: top, width: Math.max(...names.map(name => name.right)) - left, height: Math.max(...names.map(name => name.bottom)) - top };
+    const shot = async () => PNG.sync.read(await page.screenshot({ clip, scale: 'css', animations: 'disabled' }));
+    const figures = page.locator(`${ROOT} .bk-stage-actors`);
+    const shown = await shot();
+    await figures.evaluate(node => { node.style.visibility = 'hidden'; });
+    const bare = await shot();
+    await figures.evaluate(node => { node.style.visibility = ''; });
+    return names.map(name => {
+        let covered = 0;
+        for (let y = Math.max(0, Math.floor(name.top - top)); y < Math.min(shown.height, name.bottom - top); y++) {
+            for (let x = Math.max(0, Math.floor(name.left - left)); x < Math.min(shown.width, name.right - left); x++) {
+                const at = (y * shown.width + x) * 4;
+                if (Math.abs(shown.data[at] - bare.data[at]) + Math.abs(shown.data[at + 1] - bare.data[at + 1]) + Math.abs(shown.data[at + 2] - bare.data[at + 2]) > 24) covered++;
+            }
+        }
+        return [name.text, covered / ((name.right - name.left) * (name.bottom - name.top))];
+    });
+}
+
 async function checkNarrationPlate(page, info) {
     const row = page.locator(`${ROOT} .bk-stage-cast`);
     const sprites = () => page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:not([hidden]) img`).evaluateAll(images => images.map(image => {
@@ -444,7 +473,7 @@ async function checkNarrationPlate(page, info) {
                 const { top, height } = table.querySelector('.bk-story-pager .bk-pages').getBoundingClientRect();
                 return { top, height };
             };
-            const wrap = cast.parentElement;
+            const wrap = table.querySelector('.bk-stage-cast-wrap');
             const withNames = track();
             wrap.hidden = true;
             const withoutNames = track();
@@ -474,25 +503,7 @@ async function checkNarrationPlate(page, info) {
         expect(measured.withNames, `${where}: the story keeps its room`).toEqual(measured.withoutNames);
 
         // The figures are drawn over the plate, so taking them away must not uncover any of the names.
-        const left = Math.max(0, Math.min(...names.map(name => name.left)));
-        const top = Math.min(...names.map(name => name.top));
-        const clip = { x: left, y: top, width: Math.max(...names.map(name => name.right)) - left, height: Math.max(...names.map(name => name.bottom)) - top };
-        const shot = async () => PNG.sync.read(await page.screenshot({ clip, scale: 'css', animations: 'disabled' }));
-        const figures = page.locator(`${ROOT} .bk-stage-actors`);
-        const shown = await shot();
-        await figures.evaluate(node => { node.style.visibility = 'hidden'; });
-        const bare = await shot();
-        await figures.evaluate(node => { node.style.visibility = ''; });
-        for (const [i, name] of names.entries()) {
-            let covered = 0;
-            for (let y = Math.max(0, Math.floor(name.top - top)); y < Math.min(shown.height, name.bottom - top); y++) {
-                for (let x = Math.max(0, Math.floor(name.left - left)); x < Math.min(shown.width, name.right - left); x++) {
-                    const at = (y * shown.width + x) * 4;
-                    if (Math.abs(shown.data[at] - bare.data[at]) + Math.abs(shown.data[at + 1] - bare.data[at + 1]) + Math.abs(shown.data[at + 2] - bare.data[at + 2]) > 24) covered++;
-                }
-            }
-            expect(covered / (name.width * name.height), `${where}: name ${i + 1} can be read`).toBeLessThan(0.02);
-        }
+        for (const [name, covered] of await coveredNames(page)) expect(covered, `${where}: ${name} can be read`).toBeLessThan(0.02);
 
         // The row as it was: only the names without a picture, in the plate itself.
         await row.evaluate(cast => {
@@ -611,6 +622,28 @@ async function sidewaysTalk(page, phone, info) {
     expect([...places], 'Previous and Next stay where they are').toHaveLength(1);
     await expect(last).toBeInViewport({ ratio: 0.99 });
     await screenshot(page, info, 'talk-sideways-controls');
+    // One tap on Own action is enough: the field, Cancel and Send are there at once.
+    const own = page.locator(`${ROOT} .bk-story-pager .bk-talk-own button`).first();
+    const sheet = page.locator(`${ROOT} dialog.bk-action-sheet[open]`);
+    for (const size of ['24px', '16px']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
+        await settle(page);
+        await goToChoice(page, own, phone);
+        await press(page, own, phone);
+        const field = sheet.getByRole('textbox', { name: 'Write your own action' });
+        await expect(field).toBeFocused();
+        await field.pressSequentially('I listen.');
+        for (const control of [field, sheet.locator('.bk-free-action-cancel'), sheet.locator('.bk-free-action-submit')]) {
+            await expect(control).toBeInViewport({ ratio: 1 });
+            await control.tap({ trial: true });
+        }
+        expect(await sheet.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+        await screenshot(page, info, `talk-sideways-own-action-${parseInt(size)}`);
+        await press(page, sheet.locator('.bk-free-action-cancel'), phone);
+        await expect(sheet).toHaveCount(0);
+        await expect(own).toBeInViewport({ ratio: 0.99 });
+    }
+    await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
     await page.setViewportSize({ width: 393, height: 852 });
 }
 
@@ -804,6 +837,11 @@ async function personaAcrossLayouts(page, initials) {
     for (const layout of LAYOUTS) {
         await page.evaluate(value => { document.querySelector('#bk-root').dataset.bkLayout = value; }, layout);
         await settle(page);
+        // NVL Overlay shows one person during narration, and it may be the other one.
+        if (layout === 'nvl-overlay' && await page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:visible:not([data-bk-actor-id="pc"])`).count()) {
+            await expect(actor).toBeHidden();
+            continue;
+        }
         await expect(actor, layout).toBeVisible();
         await expect(actor).toHaveAttribute('data-bk-speaking', 'false');
         await expect(page.locator(`${ACTIVE} .bk-bubble-head`)).toHaveCount(0);
@@ -978,8 +1016,7 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await page.emulateMedia({ reducedMotion: 'reduce' });
         await toFirst(page, phone);
         await turnTo(page, phone, 'The rain came down');
-        // NVL Overlay shows people in a round frame instead of standing them on the stage.
-        for (const layout of LAYOUTS.filter(id => id !== 'nvl-overlay')) {
+        for (const layout of LAYOUTS) {
             for (const zoom of phone ? ['100%', '125%'] : ['100%']) {
                 await page.evaluate(([layout, zoom]) => {
                     document.querySelector('#bk-root').dataset.bkLayout = layout;
@@ -987,6 +1024,13 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                 }, [layout, zoom]);
                 await settle(page);
                 await expect.poll(() => sharedFace(page), { message: `${layout} at ${zoom} text`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
+                // NVL Overlay has room for one person beside its page.
+                if (layout === 'nvl-overlay') await expect(page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:visible`)).toHaveCount(1);
+                await expect(page.locator(`${ROOT} .bk-stage-cast > span`)).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
+                if (phone || layout === 'nvl-overlay') {
+                    await settleCssTransitions(page);
+                    for (const [name, covered] of await coveredNames(page)) expect(covered, `${layout} at ${zoom} text: ${name} can be read`).toBeLessThan(0.02);
+                }
                 await screenshot(page, info, `two-faces-${size}-${layout}-${zoom.slice(0, -1)}`);
             }
         }

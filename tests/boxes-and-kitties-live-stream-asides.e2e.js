@@ -356,13 +356,16 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
             const cue = page.locator(`${ROOT} .bk-working-dock .bk-working-cue`);
             if (slowZoom) await expect(cue).toHaveText('Still working...', { timeout: 30000 });
             for (const chunk of wordsFirst ? chunks.slice(1) : chunks) {
+                // The player reads ahead to the last page while more words arrive.
+                const ahead = slowZoom === '125%' && chunk !== chunks[0];
+                if (ahead) await turnTo(allLive.last());
                 const wordsBefore = await openWords();
                 app.provider.mode.writeStream(` ${chunk} `);
                 const lastWord = chunk.split(' ').at(-1);
                 await expect(allLive.locator('.bk-bubble-text').filter({ has: page.locator('.bk-live-caret') })).toContainText(lastWord);
                 // Words already on screen are followed; a ruling still waiting for them stays.
                 if (wordsBefore) {
-                    await expect.poll(openWords).toContain(firstWords(wordsBefore));
+                    await expect.poll(openWords).toContain(ahead ? wordsBefore.split(' ')[0] : firstWords(wordsBefore));
                 } else {
                     await expect(activeRuling).toBeVisible();
                     await expect(activeRuling.locator('.bk-die')).toHaveText(originalRoll);

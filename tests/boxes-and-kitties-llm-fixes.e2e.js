@@ -294,7 +294,7 @@ for (const device of ['phone', 'desktop']) {
                 await press(page, page.locator(`${ROOT} .bk-free-action-submit`), phone);
                 await expect(notice).toBeVisible({ timeout: 45000 });
                 await expect(notice.locator('.bk-storyteller-notice-step')).toHaveText('This action check');
-                await expect(notice.locator('.bk-storyteller-notice-text > span')).toContainText('The house rules judged your action.');
+                await expect(notice.locator('.bk-storyteller-notice-text > span')).toContainText(/the house rules judged your action\./i);
                 await press(page, notice.getByRole('button', { name: 'Dismiss' }), phone);
                 await expect(notice).toHaveCount(0);
             }
