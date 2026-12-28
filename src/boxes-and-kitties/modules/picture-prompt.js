@@ -1,8 +1,3 @@
-// picture-prompt: writes the words for one Quick Image Gen picture, suited to
-// the image model the player chose there. It is given only what may be seen in
-// the picture, and the server adds the settled looks, the player's cues and
-// the fixed drawing rules round its answer (art/prompt-fit.js).
-
 import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock, neutralise, sanitiseText } from '../prompts/sanitise.js';
@@ -108,8 +103,9 @@ export default Object.freeze({
     },
     validate(parsed, ctx) {
         const { brief } = ctx;
-        const visible = (value, max) => (typeof value === 'string'
-            ? visiblePictureWords(value, brief.names).slice(0, max).trim()
+        const scene = `${clean(brief.setting, 600)} ${clean(brief.sentence, 240)}`;
+        const visible = (value, max, source = scene) => (typeof value === 'string'
+            ? visiblePictureWords(value, brief.names, source).slice(0, max).trim()
             : '');
         const prompt = visible(parsed?.prompt, writtenMaxChars(brief.limit));
         if (prompt.length < 12) return { ok: false, errors: ['prompt:missing'] };
@@ -120,7 +116,7 @@ export default Object.freeze({
         }
         const looks = {};
         for (const person of unsettled(brief)) {
-            const look = visible(parsed.looks?.[clean(person.name, 80)], LOOK_MAX_CHARS);
+            const look = visible(parsed.looks?.[clean(person.name, 80)], LOOK_MAX_CHARS, clean(person.source, 16000));
             if (look) looks[person.name] = look;
         }
         const negative = clean(visible(parsed.negative, DRAFT_NEGATIVE_MAX_CHARS), DRAFT_NEGATIVE_MAX_CHARS);

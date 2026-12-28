@@ -20,6 +20,7 @@ const TAG_WORDS = Object.freeze({ outdoors: 'outdoors', indoors: 'indoors', ligh
 const flat = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 const bareName = value => flat(value).replace(/^(?:the|an?)\s+/i, '');
 const escaped = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['’]/g, '[\'’]').replace(/[\s_-]+/g, '[\\s_-]+');
+const namePattern = core => `(?<![\\p{L}\\p{N}])((?:the|an?)\\s+)?(${escaped(core)})(?![\\p{L}\\p{N}])`;
 const article = noun => (/^[aeiou]/.test(noun) ? 'an' : 'a');
 
 /** The plain kind of place a name stands for: 'The Lamplit Tally Hall' is a hall. */
@@ -40,22 +41,26 @@ export function visiblePlace(name, tags = []) {
 }
 
 /**
- * Replaces the names of places and stories with plain words.
+ * Replaces names while keeping ordinary lower-case words supported by the description.
  * @param {string} text
  * @param {{places?: Array<{name: string, tags?: string[]}>, titles?: string[]}} names
+ * @param {string} source Descriptive text, excluding title fields.
  */
-export function withoutTitles(text, { places = [], titles = [] } = {}) {
+export function withoutTitles(text, { places = [], titles = [] } = {}, source = '') {
     const rules = [];
     for (const title of titles) rules.push({ core: bareName(title), to: 'this scene', place: false });
     for (const place of places) rules.push({ core: bareName(place?.name), to: placeNoun(place?.name, place?.tags), place: true });
     let result = String(text ?? '');
     for (const rule of rules.filter(entry => entry.core.length > 1).sort((a, b) => b.core.length - a.core.length)) {
         const single = !/[\s_-]/.test(rule.core);
-        const generic = rule.place && single && PLACE_NOUNS.has(rule.core.toLowerCase());
-        const pattern = new RegExp(`(?<![\\p{L}\\p{N}])((?:the|an?)\\s+)?(${escaped(rule.core)})(?![\\p{L}\\p{N}])`, 'giu');
+        const lower = rule.core.toLowerCase();
+        const generic = rule.place && single && PLACE_NOUNS.has(lower);
+        const ordinary = !rule.place && single && new RegExp(namePattern(lower), 'u').test(source);
+        const pattern = new RegExp(namePattern(rule.core), 'giu');
         result = result.replace(pattern, (match, lead, word) => {
             const asName = word === rule.core || word === word.toUpperCase();
             if (generic) return asName ? `${lead ?? ''}${word.toLowerCase()}` : match;
+            if (ordinary && word === lower) return match;
             return rule.place ? `the ${rule.to}` : rule.to;
         });
     }
@@ -71,7 +76,10 @@ export function withoutLettering(text) {
     return flat(String(text ?? '').replace(LETTERED, '').replace(UNQUOTED_LETTERING, '$1').replace(/["“”]/g, ''));
 }
 
-export const visiblePictureWords = (text, names) => withoutTitles(withoutLettering(text), names);
+export function visiblePictureWords(text, names, source = text) {
+    const visible = withoutLettering(text);
+    return withoutTitles(visible, names, source === text ? visible : withoutLettering(source));
+}
 
 /** A story sentence without the words spoken in it, which a picture cannot show. */
 export function withoutSpeech(text) {

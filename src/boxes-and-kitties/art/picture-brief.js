@@ -3,9 +3,6 @@ import crypto from 'node:crypto';
 import { DRAFT_COMPLETE_MAX_CHARS, LOOK_MAX_CHARS } from './prompt-fit.js';
 import { visiblePictureWords } from './picture-words.js';
 
-// What the Picture prompts model is told about one picture, and how its
-// answer is joined to the looks already settled for the people in it.
-
 const REMEMBERED_LOOKS_MAX = 200;
 const remembered = new Map();
 
@@ -57,7 +54,7 @@ export function writtenMaxChars(limit) {
 /** Joins a reply to the settled looks: { positive, negative, expressions, look, looks }. */
 export function draftFrom(brief, value) {
     const looks = (brief.people ?? []).map(person => {
-        const text = visiblePictureWords(person.saved || value.looks?.[person.name], brief.names);
+        const text = person.saved ? visiblePictureWords(person.saved, brief.names) : value.looks?.[person.name];
         return { name: person.name, key: person.key, text: text || visiblePictureWords(flat(person.source, LOOK_MAX_CHARS), brief.names), written: Boolean(text) };
     });
     return {

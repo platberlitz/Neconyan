@@ -14,6 +14,7 @@ import { draftFrom, lookKey, promptStyle } from '../src/boxes-and-kitties/art/pi
 import { applyWrittenPrompt, forgetFailedAnswer } from '../src/boxes-and-kitties/art/prompt-writer.js';
 import { buildMomentPrompt, buildSceneBackgroundPrompt } from '../src/boxes-and-kitties/art/qig.js';
 import { SPECIALIST_ROLE_IDS, expandRoleChoices, roleForModuleId } from '../src/boxes-and-kitties/model-routing.js';
+import picturePrompt from '../src/boxes-and-kitties/modules/picture-prompt.js';
 import { loadCampaign, readPersona, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { setConfigFilePath } from '../src/util.js';
@@ -141,6 +142,22 @@ test('the wording helpers take names, painted words and speech out and leave pla
     assert.equal(withoutLettering('a wooden sign reading "Open late", warm light'), 'a wooden sign, warm light');
     assert.equal(withoutLettering('a wooden sign reading OPEN, warm light'), 'a wooden sign, warm light');
     assert.ok(!withoutSpeech('She hugs him close by the fire and says "Welcome home."').includes('Welcome'));
+});
+
+test('a one-word title keeps ordinary lower-case uses in both picture prompts', () => {
+    const brief = {
+        names: { titles: ['Emberfall', 'Rain', 'Framed'] },
+        setting: 'Heavy rain falls between the pillars.',
+        sentence: 'The path is framed by pillars.',
+    };
+    const result = picturePrompt.validate({
+        prompt: 'Emberfall: heavy rain falls on a path framed by pillars, Rain, Framed.',
+        negative: 'emberfall, harsh rain, framed by pillars',
+    }, { brief });
+    assert.ok(result.ok);
+    assert.equal(result.value.prompt, 'this scene: heavy rain falls on a path framed by pillars, this scene, this scene.');
+    assert.equal(result.value.negative, 'this scene, harsh rain, framed by pillars');
+    assert.equal(withoutTitles('low clouds over emberfall', brief.names, 'Emberfall lies ahead.'), 'low clouds over this scene');
 });
 
 test('the role sits beside the others, follows the Storyteller by default and keeps its own chain apart', () => {
