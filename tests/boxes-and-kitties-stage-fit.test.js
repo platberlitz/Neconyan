@@ -1,9 +1,30 @@
 import { describe, expect, test } from '@jest/globals';
-import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, fitFigure, fitPair, floorReference, manualHeadBox, outfitKey, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
+import { CORE_HEADS, STAGE_SPOTS, coreHeadFor, dockReference, estimateHeadBox, faceLift, fitFigure, fitPair, floorReference, manualHeadBox, outfitKey, safeStageFit, stageSpot } from '../public/scripts/boxes-and-kitties/shared/stage-fit.js';
 import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { stageFocusFor } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
 const ROWS = 72;
+
+describe('a face over the choices', () => {
+    const face = { x: 150, top: 121, height: 121 };
+    const box = { left: 0, right: 393, top: 200, bottom: 714 };
+
+    test('moves up just enough to end above the box', () => {
+        expect(faceLift(face, box, 714)).toBe(48);
+    });
+
+    test('stays where it is when it is clear, beside the box or in a stage of its own', () => {
+        expect(faceLift(face, { ...box, top: 242 }, 714)).toBe(0);
+        expect(faceLift(face, { ...box, left: 250 }, 714)).toBe(0);
+        expect(faceLift(face, { ...box, bottom: 100, top: 0 }, 714)).toBe(0);
+        expect(faceLift(face, box, 200)).toBe(0);
+        expect(faceLift(face, null, 714)).toBe(0);
+    });
+
+    test('never leaves the top of the stage', () => {
+        expect(faceLift(face, { ...box, top: 90 }, 714)).toBe(121);
+    });
+});
 
 /** Builds scanned row outlines the way components/bust-fit.js does: `[left, right]` shares or null. */
 function outline(nw, nh, at) {
