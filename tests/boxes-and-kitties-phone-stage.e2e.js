@@ -181,21 +181,23 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
     }
 
     // A card that cannot be split grows the page, and the player can scroll to its end.
-    const reach = await active.evaluate(async slide => {
+    const tallCard = await page.addStyleTag({ content: '#bk-root .bk-story-pager .bk-bubble { min-height: 400px !important; }' });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '100%'; });
+    await expect(active).toHaveClass(/bk-page--full-content/);
+    await settle(page);
+    const reach = await active.evaluate(slide => {
         const scroller = slide.closest('.bk-scroll');
-        slide.classList.add('bk-page--full-content');
-        slide.firstElementChild.style.minHeight = '400px';
-        for (let frame = 0; frame < 4; frame++) await new Promise(resolve => requestAnimationFrame(resolve));
         scroller.scrollTop = scroller.scrollHeight;
-        const [card, track, view, next] = [slide.firstElementChild, slide.parentElement, scroller, slide.closest('.bk-story-pager').querySelector('.bk-pager-next')]
+        const [card, track, view, next] = [slide.querySelector('.bk-bubble'), slide.parentElement, scroller, slide.closest('.bk-story-pager').querySelector('.bk-pager-next')]
             .map(node => node.getBoundingClientRect());
-        const result = { whole: track.height >= card.height - 1, end: card.bottom <= view.bottom + 1, next: next.bottom <= view.bottom + 1, scrolled: scroller.scrollTop > 0 };
-        slide.classList.remove('bk-page--full-content');
-        slide.firstElementChild.style.minHeight = '';
+        const result = { tall: card.height >= 399, whole: track.height >= card.height - 1, end: card.bottom <= view.bottom + 1, next: next.bottom <= view.bottom + 1, scrolled: scroller.scrollTop > 0 };
         scroller.scrollTop = 0;
         return result;
     });
-    expect(reach).toEqual({ whole: true, end: true, next: true, scrolled: true });
+    expect(reach).toEqual({ tall: true, whole: true, end: true, next: true, scrolled: true });
+    await tallCard.evaluate(style => style.remove());
+    await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+    await expect(active).not.toHaveClass(/bk-page--full-content/);
     await turnTo(page, true, 'Oh! You came on the bus.');
     for (const zoom of ['100%', '125%']) {
         await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
@@ -1042,6 +1044,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                 json.state.kamige.scene.present = [invitedPerson(ALHAITHAM).id];
                 await route.fulfill({ response, json });
             });
+            // The live stream would send the whole scene again.
+            await page.route(url => url.pathname.endsWith(`/campaigns/${id}/stream`), route => route.abort());
             await comeBack(page, phone);
             await turnTo(page, phone, 'The rain came down');
             await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(sprites.Alhaitham[0]));

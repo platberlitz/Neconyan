@@ -346,6 +346,8 @@ export async function findEncounter(page, phone) {
         if (state.view !== 'table') break;
         if (await encounter.count()) {
             await goToChoicesPage(page, phone);
+            // The fight can stand on a later page of choices.
+            await goToChoice(page, encounter.first(), phone);
             return true;
         }
         if (state.offers) {
