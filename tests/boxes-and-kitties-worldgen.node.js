@@ -25,6 +25,7 @@ import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
 import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { DRAFT_IDLE_MS, MAX_DRAFTS, isDisposableDraft, listDraftIds, readDraft, writeDraft, writeDraftPowers } from '../src/boxes-and-kitties/store/drafts.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { foeNameHint, worldEncountersModule } from '../src/boxes-and-kitties/modules/worldgen.js';
 import { checkWorld, settableFlags } from '../src/boxes-and-kitties/worldgen/checks.js';
 import { WORLDGEN_PARTS, WORLDGEN_TOTAL, runWorldgen, worldgenInput } from '../src/boxes-and-kitties/worldgen/run.js';
 import { stockWorld } from '../src/boxes-and-kitties/worldgen/stock.js';
@@ -196,6 +197,14 @@ test('without a model every part comes from the stock parts', async () => {
     assert.deepEqual([...result.stockUsed].sort(), [...WORLDGEN_PARTS].sort());
     assert.equal(checkWorld(result.world).ok, true);
     assert.equal(result.world.public.title, 'Salt Road');
+});
+
+test('a battle refused for its foes is told that a name holds no comma', () => {
+    const rule = /A foe's name never holds a comma/;
+    assert.match(worldEncountersModule.repairHint(['encounter.3:foes']), rule);
+    // The Campaign Builder names the same fault in two ways, and a wrong count in the second way only.
+    for (const code of ['encounters.2:foes', 'encounters.encounter.3:foes']) assert.match(foeNameHint([code]), rule, code);
+    assert.equal(foeNameHint(['encounters.encounter.3:text']), '');
 });
 
 test('a model writes the words over the code-made skeleton, in stages with progress', async () => {

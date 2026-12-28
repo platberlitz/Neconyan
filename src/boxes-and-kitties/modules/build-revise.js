@@ -14,6 +14,7 @@ import { briefBlocks, canonLines, guestsOf, loreEvidence } from './build-shared.
 import { PART_SPECS, PROSE_PARTS, buildPartModule } from './build-part.js';
 import { kamigeModule, kamigeProse, kamigeSpec, kamigeWords, longGoals, wordless } from './build-kamige.js';
 import { firstObject } from './json-reply.js';
+import { foeNameHint } from './worldgen.js';
 
 export const INSTRUCTION_MAX = 2000;
 
@@ -137,6 +138,7 @@ export const buildReviseModule = Object.freeze({
             'Reply again with one JSON object only, starting with "{" and ending with "}", with the whole part under "value".',
             'Fill every listed slot, in the same order and with exactly the counts given, and say what changed under "coverage".',
             errors.length ? `Problems: ${errors.slice(0, 8).join(', ')}.` : '',
+            foeNameHint(errors),
         ].filter(Boolean).join('\n');
     },
     fallback() {
@@ -162,6 +164,7 @@ export function kamigeReviseModule(part, step) {
             'Keep to the slots listed and their lengths, and say what changed under "coverage".',
             errors.length ? `Problems: ${errors.slice(0, 8).join(', ')}.` : '',
             part === 'scenes' ? longGoals(errors, text) : '',
+            foeNameHint(errors),
         ].filter(Boolean).join('\n'),
         ...(typeof drafted.combineSoft === 'function' ? {
             combineSoft: (prev, next, ctx) => {

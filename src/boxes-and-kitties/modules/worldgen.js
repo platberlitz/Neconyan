@@ -360,6 +360,12 @@ function loreTextOf(skeleton) {
     return [skeleton.genreLabel, skeleton.tone, pub.setting, pub.pitch, pub.objective, skeleton.ctx?.premise?.threat, skeleton.digest].filter(Boolean).join(' ');
 }
 
+/** The game splits a battle's foes at commas, so a name with one in it would count as two. */
+export const FOE_NAME_RULE = 'A foe\'s name never holds a comma. Join a title to it without one: "Captain NAME", never "NAME, Captain".';
+
+/** What a refused battle is told about its names. */
+export const foeNameHint = errors => (errors.some(error => /\.\d+:foes$/.test(error)) ? `Give one name per listed foe. ${FOE_NAME_RULE}` : '');
+
 export const worldEncountersModule = linePart('encounters', {
     maxTokens: 360,
     task: ctx => [
@@ -369,8 +375,9 @@ export const worldEncountersModule = linePart('encounters', {
         'index | title=... | prompt=... | foes=one name per listed group, comma separated',
         'Example: 1 | title=Knives at the Quay | prompt=The wreckers close in along the wet stones. | foes=Wrecker Captain, Wrecker',
         'title under 60 characters, prompt one sentence under 200 characters, each foe name under 48 characters.',
+        `Under foes= a comma only stands between two names. ${FOE_NAME_RULE}`,
     ].join('\n'),
-    repair: 'Give one line per battle with title=, prompt= and foes= (one name per listed group).',
+    repair: `Give one line per battle with title=, prompt= and foes= (one name per listed group, comma separated). ${FOE_NAME_RULE}`,
     check(rows, ctx, errors) {
         const list = ctx.skeleton.encounters;
         const encounters = list.map((encounter, index) => {

@@ -146,6 +146,51 @@ test('a failed step leaves its part as it was with the real reason, independent 
     assert.equal(server.model.calls.filter(id => id === 'build-places').length, 0, 'a dependent part is never asked for');
 });
 
+// A real model named a foe 'Jory Penhallick, Council Cutterman', and the battles, bestiary and puzzles stayed empty.
+const withComma = PART_VALUES.encounters.map((battle, at) => (at === 2 ? { ...battle, foes: ['Kuro, Council Cutterman'] } : battle));
+const NAME_RULE = /A foe's name never holds a comma\. Join a title to it without one/;
+const lastWords = request => request.messages.filter(message => message.role === 'user').at(-1).content;
+
+test('a comma in a foe\'s name is put right by the second answer, and the battles, bestiary and puzzles are written', async t => {
+    const server = await startServer(t);
+    const build = await makeBuild(server);
+    const asked = [];
+    server.model.answers.set('build-encounters', request => {
+        asked.push(request);
+        return { text: asked.length === 1 ? reply('encounters', { value: withComma }) : reply('encounters'), model: 'mock' };
+    });
+    const started = await run(server, build, { action: 'write' });
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.status, 'completed', JSON.stringify(done));
+    assert.deepEqual(done.result.failed, []);
+    assert.equal(asked.length, 2, 'the battles are asked for again once');
+    assert.match(JSON.stringify(asked[0].messages), /A foe's name never holds a comma/, 'the first request says so');
+    assert.match(lastWords(asked[1]), /Problems: encounters\.2:foes/);
+    assert.match(lastWords(asked[1]), NAME_RULE, 'the second says what to do about it');
+    const after = await readBuild(server, build.id);
+    assert.deepEqual(after.parts.encounters.value, PART_VALUES.encounters);
+    for (const part of ['encounters', 'bestiary', 'puzzles']) assert.equal(after.parts[part].status, 'drafted', part);
+});
+
+test('a change to the battles that brings a comma into a foe\'s name is told the same', async t => {
+    const server = await startServer(t);
+    const fresh = await makeBuild(server);
+    const written = await run(server, fresh, { action: 'write' });
+    assert.equal((await settled(server, written.data.generation.operationId)).status, 'completed');
+    const build = await readBuild(server, fresh.id);
+    const asked = [];
+    server.model.answers.set('build-revise', request => {
+        asked.push(request);
+        return { text: reply('encounters', asked.length === 1 ? { value: withComma } : { value: PART_VALUES.encounters.map(battle => ({ ...battle, title: `${battle.title} at Dusk` })) }), model: 'mock' };
+    });
+    const started = await run(server, build, { action: 'revise', parts: ['encounters'], chip: 'darker' });
+    const done = await settled(server, started.data.generation.operationId);
+    assert.equal(done.status, 'completed', JSON.stringify(done));
+    assert.equal(asked.length, 2);
+    assert.match(lastWords(asked[1]), NAME_RULE);
+    assert.deepEqual(done.result.suggested, ['encounters']);
+});
+
 test('parts the player edited or locked are skipped', async t => {
     const server = await startServer(t);
     const build = await makeBuild(server, {

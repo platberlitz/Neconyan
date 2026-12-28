@@ -15,6 +15,7 @@ import { BOND_ROUTE_TYPE_MAX, kamigeSettings } from '../builder/kamige-parts.js'
 import { emptyPartValue, isEmptyPartValue, sanitisePartValue } from '../builder/model.js';
 import { dependenciesOf } from '../builder/plan.js';
 import { PART_SPECS, partErrors, partStep, partTask } from './build-part.js';
+import { foeNameHint } from './worldgen.js';
 import { firstObject } from './json-reply.js';
 
 export const SCRIPT_SCENES_PER_STEP = KAMIGE_TABLES.script.scenesAtOnce;
@@ -828,6 +829,7 @@ function worldModule(part) {
         id: `build-${part}`,
         part,
         maxTokens: part === 'puzzles' ? 8000 : 4000,
+        hint: foeNameHint,
         task: ctx => partTask({ ...ctx, part }, worldSpec(part), { what: 'kamige build', name: part, deps: dependenciesOf('kamige')[part] }),
         read(raw, ctx, checks) {
             if (part === 'premise' && isBlank(raw?.description)) checks.errors.push('description:missing');
