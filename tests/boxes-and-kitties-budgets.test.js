@@ -165,7 +165,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,833.375 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,834.125 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -324,7 +324,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1831.75 KiB (1,875,686 B measured) after adding live reply paging and Talk reloads.
         // Raised to 1832.625 KiB (1,876,549 B measured) to restore Setup, rejoin Maker writing and hold the live ruling.
         // Raised to 1833.375 KiB (1,877,347 B measured) to keep Talk controls in place on phones.
-        expect(total).toBeLessThanOrEqual(1833.375 * KIB);
+        // Raised to 1834.125 KiB (1,878,104 B measured) to bound phone choice fitting after a turn.
+        expect(total).toBeLessThanOrEqual(1834.125 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {

@@ -1,4 +1,4 @@
-import { fitPages, splitToFit } from '../public/scripts/boxes-and-kitties/components/page-fit.js';
+import { fitControls, fitPages, splitToFit } from '../public/scripts/boxes-and-kitties/components/page-fit.js';
 import { beatsForLines, stageActorsForBeat } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 import { bareSpeech, quoteSpeech, renderAside, renderBubble } from '../public/scripts/boxes-and-kitties/components/bubble.js';
 import { unmark } from '../public/scripts/boxes-and-kitties/shared/narration-format.js';
@@ -164,6 +164,42 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(pages).toHaveLength(1);
         expect(pages[0].node.querySelector('.bk-bubble-text').textContent).toBe(text);
         expect(pages[0].className).toContain('bk-page--full-content');
+    });
+
+    test('keeps long choices intact and bounds the layout work when even one word cannot fit', () => {
+        const doc = installFakeDom();
+        const create = doc.createElement;
+        let layouts = 0;
+        doc.createElement = tag => {
+            const node = create(tag);
+            node.clientHeight = 140;
+            node.offsetWidth = 360;
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => {
+                    layouts++;
+                    return 140 + 2 * node.querySelectorAll('.bk-plaque-text')
+                        .reduce((length, label) => length + label.textContent.length, 0);
+                },
+            });
+            return node;
+        };
+        const track = h('div', { class: 'bk-pages' });
+        const element = h('div', { class: 'bk-story-pager' }, [track]);
+        h('div', { class: 'bk-table-view' }, [element]);
+        const captions = [
+            'The guard listens to the rain and watches the old gate. '.repeat(9).trim(),
+            'Follow the wet footprints left in the lane that nobody takes after dark. '.repeat(6).trim(),
+        ];
+        const controls = captions.map(text => h('button', { class: 'bk-plaque' }, [h('span', { class: 'bk-plaque-text', text })]));
+        const node = h('div', { class: 'bk-page-choices' }, [h('div', { class: 'bk-choices' }, controls)]);
+        const { pages, restore } = fitControls([{ node, kind: 'choices', className: 'bk-page--choices' }], { track, element, index: () => 0 });
+        expect(pages).toHaveLength(2);
+        expect(pages.map(page => page.node.querySelector('button'))).toEqual(controls);
+        expect(pages.map(page => page.node.querySelector('.bk-plaque-text').textContent)).toEqual(captions);
+        expect(pages.every(page => page.className.includes('bk-page--full-content'))).toBe(true);
+        expect(layouts).toBeLessThan(30);
+        restore();
+        expect(node.querySelectorAll('button')).toEqual(controls);
     });
 
     test('fits the aside and its spoken context on separate pages when they cannot fit together', () => {
