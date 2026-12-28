@@ -169,6 +169,21 @@ describe('Play keeps the characters invited in Setup', () => {
         assert.deepEqual(rolesOf(server, second.build.cast), { 'jade.png': 'guest', 'hazel.png': 'starter' });
     });
 
+    it('carries a removed and re-invited character into another story', async (t) => {
+        const server = await table(t);
+        const one = await kamige(server, { brings: { 'hazel.png': 'starter' } });
+        const two = await kamige(server, { brings: { 'mira.png': 'starter' } });
+        const cast = await pick(server, await play(server, one),
+            { op: 'remove', items: ['hazel.png'] },
+            { op: 'add', items: [{ key: 'hazel.png', name: NAMES['hazel.png'], role: 'guest' }] });
+        const next = await play(server, two, cast);
+        assert.deepEqual(rolesOf(server, next.build.cast), { 'mira.png': 'starter', 'hazel.png': 'guest' });
+        assert.deepEqual(await membersAfterBegin(server, next), {
+            [castGuestIdForAvatar('mira.png')]: 'starter',
+            [castGuestIdForAvatar('hazel.png')]: 'guest',
+        });
+    });
+
     for (const [edit, expected] of [
         [{ op: 'roles', roles: { 'hazel.png': 'guest' } }, { 'hazel.png': 'guest' }],
         [{ op: 'remove', items: ['hazel.png'] }, {}],

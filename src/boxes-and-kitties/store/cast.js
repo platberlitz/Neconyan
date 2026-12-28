@@ -241,7 +241,13 @@ export async function updateCastSelection(root, id, body, directories) {
             const overrides = new Map(doc.setup.overrides);
             for (const key of new Set([...before.keys(), ...map.keys()])) {
                 const role = map.get(key)?.role;
-                if (role !== before.get(key) && (lent.has(key) || before.has(key) || overrides.has(key))) overrides.set(key, role ?? null);
+                if ((op === 'add' || op === 'all') && !before.has(key) && map.has(key)) {
+                    // A new invitation belongs to the player, including somebody they previously removed.
+                    lent.delete(key);
+                    overrides.delete(key);
+                } else if (role !== before.get(key) && (lent.has(key) || before.has(key) || overrides.has(key))) {
+                    overrides.set(key, role ?? null);
+                }
             }
             doc.setup = { lent: [...lent], overrides: [...overrides] };
         }
