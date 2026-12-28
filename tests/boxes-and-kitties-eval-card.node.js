@@ -117,7 +117,8 @@ describe('the live check of stories made from a card', () => {
         const { report } = await runCli(['--live', `--out=${out}`], { ...quiet, fetchImpl, onAsk });
         assert.equal(report.stopped, null);
         assert.equal(calls.length, report.sent);
-        assert.ok(report.sent <= report.planned);
+        assert.ok(report.sent <= CARD_LIMIT, `${report.sent} requests were sent`);
+        assert.deepEqual(report.builds.filter(build => !build.verdict?.answer).map(build => [build.id, build.faults]), [], 'every build was written and judged');
         nothingTwice(report);
         assert.ok(calls.every(({ url }) => url === `${APPROVED_URL}/chat/completions`));
         assert.deepEqual([...new Set(calls.map(({ body }) => body.model))].sort(), [JUDGE, WRITER].sort());

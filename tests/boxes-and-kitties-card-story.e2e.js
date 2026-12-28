@@ -103,7 +103,9 @@ const pick = (page, name) => page.locator(`${PAGE} .bk-cast-picker-option`).filt
 /** Waits until somebody stands on the stage and every picture there has loaded. */
 const stageFilled = page => expect.poll(() => page.locator(`${ROOT} .bk-actor-slot:not([hidden])`).evaluateAll(slots => {
     const loaded = image => Boolean(image?.complete && image.naturalWidth > 0);
-    return slots.length > 0 && slots.every(slot => loaded(slot.querySelector('img')) && Number(window.getComputedStyle(slot).opacity) > 0);
+    // The spare place beside a lone figure is left out by the stylesheet, not by [hidden].
+    const shown = slots.filter(slot => slot.getClientRects().length > 0 && Number(window.getComputedStyle(slot).opacity) > 0);
+    return shown.length > 0 && shown.every(slot => loaded(slot.querySelector('img')));
 }), 'somebody stands on the stage, with a picture that has loaded').toBe(true);
 
 /** Turns the story's pages until these words are on the open one. */

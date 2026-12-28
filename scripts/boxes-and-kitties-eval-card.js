@@ -6,7 +6,8 @@
 //   BK_EVAL_URL=http://127.0.0.1:8317/v1 BK_EVAL_KEY=... node scripts/boxes-and-kitties-eval-card.js --live --out=report.json
 //       really asks: the smallest build first, then it waits for a file called report.json.go before the rest
 //
-// The count is made before the first request and may never pass CARD_LIMIT. Nothing is sent twice: the game's own
+// The count is made before the first request and may never pass CARD_LIMIT. A kamige is only laid out while it is
+// written, so its count is an estimate; the run itself stops at CARD_LIMIT. Nothing is sent twice: the game's own
 // second goes at a part are refused here, and the first refusal, timeout or lost connection ends the run. So does the
 // same fault coming back. Every answer is written to report.json.answers.jsonl as it came, the moment it comes.
 
@@ -245,7 +246,7 @@ export async function runCli(argv = process.argv.slice(2), { env = process.env, 
         answers = fs.openSync(`${options.out}.answers.jsonl`, 'wx', 0o600);
         const secrets = secretsOf(env.BK_EVAL_KEY);
         const guard = guardedFetch({ fetchImpl, keep: line => fs.writeSync(answers, `${scrub(JSON.stringify(line), secrets)}\n`) });
-        const live = createRecorder({ url: APPROVED_URL, key: env.BK_EVAL_KEY, model: WRITER, judge: JUDGE, fetchImpl: guard.fetch, budget: planned });
+        const live = createRecorder({ url: APPROVED_URL, key: env.BK_EVAL_KEY, model: WRITER, judge: JUDGE, fetchImpl: guard.fetch, budget: CARD_LIMIT });
         const seen = new Map();
         /** Ends the run when a fault comes back. One part's further goes within one build are still its first fault. */
         const fault = (what, build = null) => {
