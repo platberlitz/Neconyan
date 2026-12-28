@@ -171,6 +171,16 @@ function hearingWays(hearing) {
     return [{ effects: won }, { effects: [...effectsOf(hearing.routes?.costly ?? {}), ...won] }];
 }
 
+function offeredItems(kamige) {
+    const sources = [
+        ...list(kamige.chart.scenes).flatMap(scene => list(scene.decisions).flatMap(decision => list(decision.options))),
+        ...Object.values(kamige.talks ?? {}).flat(),
+        ...list(kamige.deductions).flatMap(entry => [entry, { effects: entry?.rewards }]),
+        ...list(kamige.testimonies).flatMap(hearing => hearingWays(hearing ?? {})),
+    ];
+    return new Set(sources.flatMap(effectsOf).filter(effect => effect?.type === 'item.add').map(effect => effect.item?.key));
+}
+
 const COSTS = new Set(['resolve', 'supplies', 'doom']);
 
 /** Only a meter's price can always be paid, so that no hearing is ever left without a way out. */
@@ -755,7 +765,9 @@ function evidenceNames(kamige, scene, sealed) {
     const naming = person ? findable(kamige, scene, person, sealed).facts.map(id => `fact:${id}`) : [];
     const hearing = hearingIn(kamige, scene);
     // Any held clue can be the wrong evidence in a final hearing.
-    const clues = hearing?.decisive && answersStand(kamige) ? list(sealed.facts).map(fact => `fact:${fact.id}`) : [];
+    const clues = hearing?.decisive && answersStand(kamige)
+        ? [...list(sealed.facts).map(fact => `fact:${fact.id}`), ...[...offeredItems(kamige)].map(id => `item:${id}`)]
+        : [];
     return [...naming, ...clues, ...[...list(hearing?.contradictions).map(entry => entry.evidence), questionIn(kamige, scene)?.answer]
         .flatMap(evidence => ['item', 'fact'].filter(kind => evidence?.[kind]).map(kind => `${kind}:${evidence[kind]}`))];
 }
@@ -935,12 +947,13 @@ function lostHearings(hearing, state) {
         for (const { id, press } of hearing.statements) {
             if (!shown.has(id) || pressed.has(id) || (!press.reveals && !press.adds)) continue;
             const next = press.reveals ? applyEffects(copyState(now), [{ type: 'fact.reveal', id: press.reveals }]) : now;
-            search(next, new Set([...shown, press.adds]), new Set([...pressed, id]), open);
+            search(next, press.adds ? new Set([...shown, press.adds]) : shown, new Set([...pressed, id]), open);
         }
         if (open.length <= 1) return;
         for (const entry of open) {
             if (!shown.has(entry.statement) || !canShow(now, entry.evidence)) continue;
-            search(applyEffects(copyState(now), effectsOf(entry)), new Set([...shown, entry.next]), pressed, open.filter(other => other !== entry));
+            const nextShown = entry.next === 'solved' ? shown : new Set([...shown, entry.next]);
+            search(applyEffects(copyState(now), effectsOf(entry)), nextShown, pressed, open.filter(other => other !== entry));
         }
     };
     search(state, new Set(hearing.statements.filter(statement => !statement.later).map(statement => statement.id)), new Set(), hearing.contradictions);
@@ -1184,8 +1197,7 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
         }
         // What this scene itself still asks about, and what it leaves behind.
         const within = [...new Set([...live[index], ...live[index + 1]])].sort();
-        const finished = state => {
-            const ending = chartEnding(sealed, state);
+        const finish = (state, ending) => {
             if (!ending) {
                 reached.problems.add(`scene.${scene.id}:no-ending`);
                 return;
@@ -1194,7 +1206,8 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
             leave(reached.finished, [...learned(state), ...[`ending:${ending.id}`, `route:${id}`, ...list(ending.learned).map(fact => `fact:${fact}`)].filter(name => memory.includes(name))]);
         };
         // The player may break off after any line or answer, with what they know by then.
-        let after = playScene(kamige, sealed, scene, shown, within, seen, state => leave(reached.stopped, learned(state)), finished);
+        const lostHearing = state => finish(state, chartEnding(sealed, state) ?? badEnding(sealed, id));
+        let after = playScene(kamige, sealed, scene, shown, within, seen, state => leave(reached.stopped, learned(state)), lostHearing);
         after.forEach(state => {
             state.shown += 1;
             closeScene(state, scene);
@@ -1216,7 +1229,7 @@ function playRoute(kamige, sealed, route, carried, memory, lengthId) {
             // Running out of patience in a final hearing leads straight to the route's bad ending.
             const lost = !answersStand(kamige) && hearingIn(kamige, scene)?.decisive ? badEnding(sealed, id) : null;
             if (lost) reached.endings.add(lost.id);
-            after.forEach(finished);
+            after.forEach(state => finish(state, chartEnding(sealed, state)));
             if (earned && led && after.length) {
                 const whole = after.map(state => plus(state.before, state.after)).reduce(least);
                 comfortBeforeFinale(kamige, sealed, route, after.map(state => state.after).reduce(least), whole).forEach(problem => reached.problems.add(problem));
@@ -1420,15 +1433,13 @@ export function checkKamige(world, { lengthId } = {}) {
     const scenes = list(kamige.chart.scenes);
     const every = scenes.flatMap(scene => list(scene.decisions).flatMap(decision => list(decision.options).map(option => ({ decision, option }))));
     const settled = [...list(kamige.testimonies), ...list(kamige.deductions)];
-    const given = [...every.map(entry => entry.option), ...Object.values(kamige.talks ?? {}).flat(), ...list(kamige.deductions).flatMap(entry => [entry, { effects: entry?.rewards }]),
-        ...list(kamige.testimonies).flatMap(hearing => hearingWays(hearing ?? {}))];
     const known = {
         people: new Set(list(sealed.cast).map(person => person.id)),
         bonded: new Set(list(kamige.bonded)),
         meters: new Map(list(kamige.meters).map(meter => [meter.id, meter])),
         facts: new Set(list(sealed.facts).map(fact => fact.id)),
         flags: new Set(list(sealed.flags).map(flag => flag.id)),
-        items: new Set(given.flatMap(effectsOf).filter(effect => effect?.type === 'item.add').map(effect => effect.item?.key)),
+        items: offeredItems(kamige),
         options: new Set(every.map(({ decision, option }) => `${decision.id}:${option.id}`)),
         scenes: new Set(scenes.map(scene => scene.id)),
         routes: new Set(list(kamige.routes?.routes).map(route => route.id)),

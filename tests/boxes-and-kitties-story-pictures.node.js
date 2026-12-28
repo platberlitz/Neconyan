@@ -6,11 +6,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { buildStoryChapter } from '../scripts/boxes-and-kitties-story-packs.js';
-import { ART_MANIFEST, uprightUrlFor } from '../src/boxes-and-kitties/art/manifest.js';
+import { ART_MANIFEST, scenarioCoverId, uprightUrlFor } from '../src/boxes-and-kitties/art/manifest.js';
 import { matchBackdrop, matchCampaignArt } from '../src/boxes-and-kitties/art/match.js';
 import { artTesting, chapterDir, listArtPacks, PACK_RECEIPT_FILE, resolveArtAsset } from '../src/boxes-and-kitties/art/packs.js';
 import { saveCampaignAsset } from '../src/boxes-and-kitties/art/store.js';
 import { currentStoryCg, seenStoryCgs, storyBackground, storyChapterId, storyIds } from '../src/boxes-and-kitties/art/story-art.js';
+import { openStoryPicture, storyPictureList } from '../src/boxes-and-kitties/art/story-view.js';
 import { advanceOffers } from '../src/boxes-and-kitties/rules/arc.js';
 import { evaluateEnding } from '../src/boxes-and-kitties/rules/endings.js';
 import { advance } from '../src/boxes-and-kitties/rules/turn-machine.js';
@@ -478,6 +479,53 @@ describe('Story packs', () => {
         const added = ART_MANIFEST.chapters.slice(18);
         assert.deepEqual(added.map(chapter => chapter.id).sort(), ['covers-stories', 'genre-romance', 'people-workroom', ...storyIds().map(storyChapterId)].sort());
         assert.ok(added.every(chapter => chapter.bytes < 48 * 1024 * 1024));
+    });
+
+    it('gives both Workroom stories wide and upright covers and backgrounds', () => {
+        assert.equal(ART_MANIFEST.chapters.find(chapter => chapter.id === 'people-workroom')?.fileCount, 108);
+        for (const [story, fileCount] of [['doors-at-six', 90], ['the-parcel-for-nobody', 164]]) {
+            const chapter = ART_MANIFEST.chapters.find(entry => entry.id === storyChapterId(story));
+            assert.equal(chapter.fileCount, fileCount);
+            assert.ok(chapter.bytes < 48 * 1024 * 1024);
+            const installed = new Set([chapter.id]);
+            assert.match(uprightUrlFor(scenarioCoverId(story, installed)), /variant=phone-portrait/);
+            for (const row of WORKROOM[story].backgrounds) {
+                const state = {
+                    scene: { location: row.place },
+                    ...(row.scenes && { kamige: { scene: { id: row.scenes[0] } } }),
+                };
+                assert.equal(storyBackground({ state, storyId: story, installedChapters: new Set() }), null);
+                assert.equal(storyBackground({ state, storyId: story, installedChapters: installed }).assetId, row.id);
+                assert.match(uprightUrlFor(row.id), /variant=phone-portrait/);
+            }
+        }
+    });
+
+    it('offers only proved Workroom moments and opens the drawing chosen for that telling', async t => {
+        const server = await startServer(t);
+        const dataRoot = path.dirname(server.accountRoot);
+        for (const story of Object.keys(WORKROOM)) {
+            const chapter = storyChapterId(story);
+            install(dataRoot, chapter);
+            const campaign = { frozen: { scenario: { id: story }, storyGenders: {} } };
+            for (const row of WORKROOM[story].cgs) {
+                const request = { dataRoot, variant: 'phone-portrait' };
+                assert.equal(openStoryPicture(campaign, saveWith('scene:never-reached'), row.id, request), null);
+                for (const [gender, assetId] of Object.entries({ neutral: row.id, ...row.variants })) {
+                    if (row.person) campaign.frozen.storyGenders[row.person] = gender;
+                    for (const proof of row.proof) {
+                        const state = saveWith(proof);
+                        const pictures = storyPictureList('workroom-game', campaign, state, dataRoot);
+                        assert.ok(pictures.some(picture => picture.id === row.id && picture.uprightUrl?.endsWith(`/${row.id}?variant=phone-portrait`)));
+                        const file = openStoryPicture(campaign, state, row.id, request);
+                        const variant = resolveArtAsset(assetId, { ...request, storyPicture: true });
+                        assert.ok(file && variant);
+                        assert.deepEqual(file, variant);
+                        if (assetId !== row.id) assert.equal(openStoryPicture(campaign, state, assetId, request), null);
+                    }
+                }
+            }
+        }
     });
 
     it('give a Romance place its own background in both shapes', () => {
