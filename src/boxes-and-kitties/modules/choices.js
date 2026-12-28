@@ -388,9 +388,13 @@ function topUp(base, pool, tierId) {
 export function composeSet(modelProposals, offer) {
     const { state, world, seal } = offer;
     const pool = proposeChoices(state, world, seal);
+    const discovery = pool.find(choice => choice.factOnSuccess && !state.revealedFacts?.includes(choice.factOnSuccess));
     const fatePerSet = signatureFor(seal.signatureId ?? 'none').fatePerSet;
-    for (let count = Math.min(modelProposals.length, CHOICE_SET_TARGET); count >= 1; count -= 1) {
-        const set = topUp(modelProposals.slice(0, count), pool, seal.tierId);
+    const eligible = discovery ? modelProposals.filter(choice => shapeKey(choice) !== shapeKey(discovery)) : modelProposals;
+    for (let count = Math.min(eligible.length, CHOICE_SET_TARGET - Number(Boolean(discovery))); count >= 1; count -= 1) {
+        const base = eligible.slice(0, count);
+        if (discovery) base.push(discovery);
+        const set = topUp(base, pool, seal.tierId);
         if (validateChoiceSet(set, { tierId: seal.tierId, fatePerSet }).length === 0) return { proposals: set, modelCount: count };
     }
     return null;
@@ -438,10 +442,11 @@ function task(ctx) {
     const wording = ctx.campaign?.voice?.choiceWording === 'flavourful'
         ? 'Give each text a little colour from the world.'
         : 'Keep each text plain and clear.';
+    const skills = Object.keys(SKILLS).filter(skill => !offer.world?.sealed?.noFights || !['melee', 'ranged'].includes(skill));
     return [
         `Offer the player character their next ${CHOICE_SET_TARGET} choices, one per line, in exactly this shape:`,
         '1 | skill | band | risk | stakes | reward | what the character does',
-        `Skills: ${Object.keys(SKILLS).join(', ')}.`,
+        `Skills: ${skills.join(', ')}.`,
         fateLine(seal),
         `Bands (how hard): ${Object.keys(BANDS).join(', ')}.`,
         `Risks (how bad a failure is): ${RISKS.join(', ')}.`,

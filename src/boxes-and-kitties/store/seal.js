@@ -167,6 +167,7 @@ export function buildChronicle({ campaign, world, records, seedReveal, persona =
             title: ending.title ?? '',
             cause: ending.cause ?? '',
             turn: ending.turn ?? null,
+            ...(frozen.storyGenders ? { quiet: true } : {}),
             ...(story ? { story } : {}),
         },
         // Every completed turn counts once, rolled or not, inherited prefix included.

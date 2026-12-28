@@ -691,6 +691,7 @@ function replyContext(state, game, topic, { outcome = null, won = true } = {}) {
         name,
         role: talk.partner?.role ?? String(member?.role ?? ''),
         ...(companion ? { companion: [companion.description, companion.personality, companion.voiceSample].filter(Boolean).join('\n') } : {}),
+        ...(member?.storyVoice ? { storyVoice: member.storyVoice } : {}),
         ...(gm ? { gm } : {}),
         disposition: state.npcs?.[talk.npc]
             ? (Number(state.npcs[talk.npc].disposition) || 0)

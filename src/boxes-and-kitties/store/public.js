@@ -653,6 +653,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
                 title: text(state.ending.title),
                 cause: text(state.ending.cause),
                 turn: state.ending.turn ?? null,
+                ...(campaign.frozen?.storyGenders ? { quiet: true } : {}),
             } : null,
             epilogue: state.epilogue ? { text: text(state.epilogue.text), source: state.epilogue.source ?? null, epitaph: text(state.epilogue.epitaph), lines: publicLines(state.epilogue.lines) } : null,
             counters: { ...(state.counters ?? {}) },

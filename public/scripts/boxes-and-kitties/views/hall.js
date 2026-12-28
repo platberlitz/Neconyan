@@ -79,7 +79,7 @@ function foundLine(found) {
 }
 
 function spine(item, { kittyless, onOpen, onAlbum = null, ...actions }) {
-    const ending = item.ending?.class ? endingClassLabel(item.ending.class, inKamige()) : '';
+    const ending = item.ending?.quiet ? item.ending.title : item.ending?.class ? endingClassLabel(item.ending.class, inKamige()) : '';
     const tierNote = (item.tier === 'ironcat' && item.continuedFromSave)
         ? tierDisplayLabel(item.tier, { kittyless, continuedFromSave: true })
         : '';
@@ -87,7 +87,7 @@ function spine(item, { kittyless, onOpen, onAlbum = null, ...actions }) {
     const card = h('button', {
         type: 'button',
         class: 'bk-spine',
-        dataset: { chronicleId: item.id, bkEnding: item.ending?.class || 'none' },
+        dataset: { chronicleId: item.id, bkEnding: item.ending?.quiet ? 'quiet' : item.ending?.class || 'none' },
         'aria-label': `Read the Chronicle of ${item.title}`,
         onclick: () => onOpen(item.id),
     }, [

@@ -499,6 +499,12 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
     if (ending) {
         tail = event('ending.triggered', state.turn, { ...ending, at: game.at ?? null });
     } else if (actCompletes(after)) {
+        const discovery = actFor(game.world, after.act)?.factOnComplete;
+        if (discovery && !after.revealedFacts.includes(discovery)) {
+            const fact = event('effects.applied', state.turn, { effects: [{ type: 'fact.reveal', id: discovery }], stage: 'act' });
+            events.push(fact);
+            after = applyPreview(after, [fact], game.at);
+        }
         tail = event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) });
     }
     if (tail) {
@@ -944,11 +950,13 @@ export function advance(state, game, body = {}) {
     }
     if (isDoomFull(after)) {
         const cls = 'defeat';
-        const picked = earlyEnding(game.world, cls, 'doom', after);
-        const tail = event('ending.triggered', state.turn, {
-            ...picked,
+        const picked = game.world?.sealed?.noFights ? evaluateEnding(after, game.world) : {
+            ...earlyEnding(game.world, cls, 'doom', after),
             cause: causeText(cls, { state: after, world: game.world }),
             turn: after.turn,
+        };
+        const tail = event('ending.triggered', state.turn, {
+            ...picked,
             at: game.at ?? null,
         });
         events.push(tail);

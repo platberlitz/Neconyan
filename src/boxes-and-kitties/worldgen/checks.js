@@ -100,6 +100,11 @@ export function settableFlags(sealed) {
     for (const encounter of list(sealed?.encounters)) {
         for (const flag of [encounter.rewards?.flag, encounter.onYield, encounter.captureBranch]) if (flag) flags.add(flag);
     }
+    if (sealed?.noFights) {
+        for (const lead of list(sealed.puzzles)) {
+            for (const effect of list(lead?.rewards)) if (effect?.type === 'flag.set' && effect.id) flags.add(effect.id);
+        }
+    }
     // A kamige also sets flags by its decisions, its written lines, its hearings and its questions.
     const decisions = list(sealed?.kamige?.chart?.scenes).flatMap(scene => list(scene.decisions));
     const said = [...decisions.flatMap(decision => list(decision.options)), ...Object.values(sealed?.kamige?.talks ?? {}).flatMap(list),
@@ -332,8 +337,10 @@ export function checkWorld(world, { minCast = CAST_MIN } = {}) {
         if (!SLUG.test(String(ending.id ?? ''))) found.push(`${where}:id`);
         if (!ENDING_CLASSES.has(ending.class)) found.push(`${where}:class`);
         if (!isText(ending.title, TEXT_CAPS.name)) found.push(`${where}:title`);
-        // A kamige without routes keeps one ending for when no other was reached.
-        if (ending.when !== undefined || !sealed.kamige || sealed.kamige.routes) found.push(...conditionErrors(ending.when, where));
+        // A kamige without routes keeps a fallback. Doors at Six also supplies
+        // an unconditional landing for a partial result or a called-off evening.
+        const needsCondition = sealed.noFights ? !['pyrrhic', 'defeat'].includes(ending.class) : !sealed.kamige || sealed.kamige.routes;
+        if (ending.when !== undefined || needsCondition) found.push(...conditionErrors(ending.when, where));
         if (found.length) {
             errors.push(...found);
             return false;

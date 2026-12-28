@@ -5,10 +5,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { readAssistantGender } from '../docs-reader.js';
 import { genreFor } from './content/genres.js';
 import { genreSummaries, hasCampaignGenre, hasGenre, isCustomWorld, knownGenre, lookKeyFor, ownLook } from './genres.js';
 import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { emptyCampaignRegister } from './rules/register.js';
+import { layOutWorkroomWorld, workroomStoryGenders, WORKROOM_PEOPLE } from './rules/story-gender.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
 import {
     campaignArt,
@@ -5299,6 +5301,9 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
 function campaignTerms(root, body, entry, inputs) {
     const { tierId, lengthId, tier, length, snapshot, sheet, signatureId, intensity, title, companion, powers, gmPack, inStory, frozenCast } = inputs;
     const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
+    const voices = entry.workroomVoices;
+    const storyGenders = voices ? workroomStoryGenders(homeStoryGenders(root), body.storyGenders) : null;
+    if (storyGenders) layOutWorkroomWorld(world, storyGenders, voices);
     const accountSettingsValues = readSettings(root).values ?? {};
     const accountCustomPrompt = accountSettingsValues.customPrompt ?? '';
     const customPrompt = normaliseCustomPrompt(
@@ -5356,6 +5361,7 @@ function campaignTerms(root, body, entry, inputs) {
         signature: signatureId,
         content: { intensity },
         scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
+        ...(storyGenders ? { storyGenders } : {}),
         gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
         battleRules: battleTerms(),
         powersHash: powers.hash,
@@ -5526,20 +5532,30 @@ function ofKind(rows, kind) {
     return rows.filter(row => (row.kind === 'kamige') === (kind === 'kamige'));
 }
 
+function homeStoryGenders(root) {
+    const account = root ? path.dirname(root) : undefined;
+    return Object.fromEntries(WORKROOM_PEOPLE.map(id => [id, readAssistantGender(account, id)]));
+}
+
 /** The bundled stories of one kind, as cards. A kamige's genre and warnings travel with its card. */
 function bundledCards(kind, dataRoot, root = null) {
-    const cardOf = (scenario, world) => ({ ...scenarioCard(scenario), ...storyHouseFaces(world), art: scenarioArt(scenario, { dataRoot }) });
-    if (kind !== 'kamige') return Object.values(bundledScenarios().entries).map(({ scenario, world }) => cardOf(scenario, world));
+    const cardOf = ({ scenario, world, workroomVoices }) => ({
+        ...scenarioCard(scenario),
+        ...storyHouseFaces(world),
+        art: scenarioArt(scenario, { dataRoot }),
+        ...(workroomVoices ? { storyGenders: homeStoryGenders(root), storyGenreLabel: 'Slice of life' } : {}),
+    });
+    if (kind !== 'kamige') return Object.values(bundledScenarios().entries).map(cardOf);
     const finished = root ? finishedBefore(root) : new Set();
-    return Object.values(bundledKamige().entries).map(({ scenario, card, world }) => ({
-        ...cardOf(scenario, world),
-        ...(finished.has(scenario.id) ? { finished: true } : {}),
+    return Object.values(bundledKamige().entries).map(entry => ({
+        ...cardOf(entry),
+        ...(finished.has(entry.scenario.id) ? { finished: true } : {}),
         kind: 'kamige',
-        focus: world.sealed.kamige.focus,
-        genreLabel: genreFor(scenario.genre).label,
-        levels: genreFor(scenario.genre).content.allowed,
-        premise: card.premise,
-        description: card.description,
+        focus: entry.world.sealed.kamige.focus,
+        genreLabel: genreFor(entry.scenario.genre).label,
+        levels: genreFor(entry.scenario.genre).content.allowed,
+        premise: entry.card.premise,
+        description: entry.card.description,
     }));
 }
 

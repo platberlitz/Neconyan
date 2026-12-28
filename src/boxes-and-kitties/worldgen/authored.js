@@ -17,6 +17,7 @@ import {
     worldEncountersModule,
 } from '../modules/worldgen.js';
 import { checkWorld } from './checks.js';
+import { quietWorkroomSkeleton, WORKROOM_DISCOVERIES } from './doors-at-six.js';
 import { applyCast, applyCore, applyParts, skeletonOf, worldgenInput } from './run.js';
 import { BUILD_PART_LIMITS, authoredAllies, authoredFacts, checked, checkedRows, foeLine, isSettingFact, settingFact, tagLine } from './pinned.js';
 import { buildPuzzles } from './puzzles.js';
@@ -70,9 +71,10 @@ function stockBattleWords(ctx, locations, words) {
  *   battle words are still those stock ones, the battles are laid out the same way again
  * @param {boolean} [options.kamige] the world of a kamige (worldgen/kamige.js): a part left out keeps its stock
  *   words, but no stock ally, fact, lead or battle joins a story somebody wrote
+ * @param {boolean} [options.noFights] the bundled Doors at Six rules for a play without battles
  * @returns {{ok: boolean, errors: string[], dropped: string[], world: object|null}}
  */
-export function authoredWorld(input, words, { source = 'bundled', madeBy = { kind: 'bundled' }, partial = false, castSeeds = null, keptWorld = false, stockFoes = false, kamige = false } = {}) {
+export function authoredWorld(input, words, { source = 'bundled', madeBy = { kind: 'bundled' }, partial = false, castSeeds = null, keptWorld = false, stockFoes = false, kamige = false, noFights = false } = {}) {
     const errors = [];
     const absent = part => (partial || kamige) && words?.[part] === undefined;
     const ownWorld = input?.genreId === OPEN_TABLE_ID;
@@ -96,7 +98,11 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
     const cast = applyCast(stockCast(ctx), castWords);
     const skeleton = skeletonOf(ctx, cast);
     skeleton.acts = applyCore(skeleton.acts, core);
-    const battle = battleWords && !(stockFoes && !partial && stockBattleWords(ctx, skeleton.locations, words));
+    if (noFights) {
+        if (!Array.isArray(words?.encounters) || words.encounters.length || words.bestiary !== undefined) errors.push('encounters:no-fights');
+        quietWorkroomSkeleton(skeleton);
+    }
+    const battle = !noFights && battleWords && !(stockFoes && !partial && stockBattleWords(ctx, skeleton.locations, words));
     const values = Object.fromEntries(WORD_MODULES.map(module => [module.part, absent(module.part) ? null : checked(module, words?.[module.part], skeleton, errors, limits(module.part))]));
     if (battle) {
         skeleton.digest = core?.digest ?? '';
@@ -118,7 +124,7 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
             }
         }
     }
-    const encounters = kamige && absent('encounters') ? [] : battle ? parts.encounters : authoredEncounters(ctx, parts.locations, words?.encounters, errors);
+    const encounters = noFights || (kamige && absent('encounters')) ? [] : battle ? parts.encounters : authoredEncounters(ctx, parts.locations, words?.encounters, errors);
     // The player's own world keeps only the fact written from its setting unless the build wrote them all.
     const ownFacts = ownWorld && (words?.facts === undefined || isSettingFact(words.facts));
     const facts = ownFacts ? settingFact(ctx, cast, words?.facts, errors) : absent('facts') ? [] : authoredFacts(ctx, cast, words?.facts, errors);
@@ -144,11 +150,19 @@ export function authoredWorld(input, words, { source = 'bundled', madeBy = { kin
         // The player's own world has no stock leads, only the ones it wrote.
         ...((ownWorld || kamige) && words?.puzzles === undefined ? { puzzles: [] } : {}),
     }, { source, stockUsed: [], madeBy });
+    if (noFights) {
+        world.sealed.noFights = true;
+        for (const fact of facts) if (WORKROOM_DISCOVERIES.includes(fact.id)) fact.ownDiscovery = true;
+    }
     world.checks.inputHash = named.hash;
     if (words?.puzzles !== undefined) {
         // The scenario's own lead words, laid over the same puzzle shapes. The
         // player's own world gets only the leads it wrote, never stock ones.
-        const leads = buildPuzzles(world.sealed, ownWorld && Array.isArray(words.puzzles) ? { words: words.puzzles, count: words.puzzles.length } : { words: words.puzzles });
+        const leads = buildPuzzles(world.sealed, {
+            words: words.puzzles,
+            ...((ownWorld || noFights) && Array.isArray(words.puzzles) ? { count: words.puzzles.length } : {}),
+            ...(noFights ? { usedFacts: WORKROOM_DISCOVERIES } : {}),
+        });
         errors.push(...leads.errors);
         world.sealed.puzzles = leads.puzzles;
     }

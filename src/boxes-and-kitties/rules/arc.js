@@ -127,9 +127,9 @@ function trainingOf(sheet, skill) {
     return Number.isInteger(sheet.skills?.[skill]) ? sheet.skills[skill] : 0;
 }
 
-// Melee and Ranged are rolled only in fights, so a kamige without them never offers either.
+// A story without fights never offers training in Melee or Ranged.
 function usableSkills(state) {
-    if (!state.kamige || state.kamige.systems?.fights === true) return SKILL_ORDER;
+    if (!state.noFights && (!state.kamige || state.kamige.systems?.fights === true)) return SKILL_ORDER;
     return SKILL_ORDER.filter(skill => !['melee', 'ranged'].includes(skill));
 }
 

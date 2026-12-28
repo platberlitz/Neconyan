@@ -11,6 +11,7 @@ import { LANTERN_BELOW_SCENARIO, LANTERN_BELOW_WORLD } from './content/the-lante
 import { complicationPool, genreFor, hasCampaignGenre, hasGenre } from './genres.js';
 import { promptLikeScore, sanitiseText } from './prompts/sanitise.js';
 import { canonicalJson, clone, deepFreeze, sha256Hex } from './rules/canonical.js';
+import { WORKROOM_PEOPLE } from './rules/story-gender.js';
 import { DISPOSITIONS, LENGTHS, TIERS } from './rules/tables/v1.js';
 import { BUNDLED_ID_PATTERN, ID_PATTERN } from './store/paths.js';
 import { validateStageProp } from './stage-prop-html.js';
@@ -45,6 +46,7 @@ export const BUNDLED_SCENARIO_IDS = Object.freeze([
     'the-quiet-between-stars',
     'blackwater-manor',
     'the-jade-stair',
+    'doors-at-six',
 ]);
 
 export const SCENARIO_TEXT_CAPS = Object.freeze({
@@ -257,6 +259,15 @@ export function bundledWorldInput(scenario) {
     });
 }
 
+function isWorkroomVoices(voices) {
+    return isPlainObject(voices) && Object.keys(voices).length === WORKROOM_PEOPLE.length
+        && WORKROOM_PEOPLE.every(id => typeof voices[id] === 'string' && voices[id].trim() && voices[id].length <= 300);
+}
+
+function workroomEntry(raw) {
+    return raw.workroomVoices === undefined ? {} : { workroomVoices: deepFreeze(raw.workroomVoices) };
+}
+
 /**
  * Reads one bundled scenario file and lays its words over the skeleton.
  * @returns {{ok: boolean, errors: string[], scenario?: object, world?: object}}
@@ -273,10 +284,13 @@ export function loadBundledFile(file, expectedId) {
     if (!checked.ok) return { ok: false, errors: checked.errors };
     if (checked.advisories.length) return { ok: false, errors: checked.advisories };
     if (expectedId && checked.scenario.id !== expectedId) return { ok: false, errors: ['id:file'] };
+    if (raw.workroomVoices !== undefined && !isWorkroomVoices(raw.workroomVoices)) return { ok: false, errors: ['workroom:voices'] };
+    if (checked.scenario.id === 'doors-at-six' ? raw.noFights !== true : raw.noFights !== undefined) return { ok: false, errors: ['no-fights'] };
     const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
-    const built = authoredWorld(bundledWorldInput(scenario), raw.words);
+    const built = authoredWorld(bundledWorldInput(scenario), raw.words, { noFights: raw.noFights });
     if (!built.ok) return { ok: false, errors: built.errors };
     return { ok: true, errors: [], scenario: deepFreeze(scenario), world: built.world,
+        ...workroomEntry(raw),
         ...(raw.words?.extraCast?.length ? { extraCast: deepFreeze(raw.words.extraCast) } : {}),
     };
 }
@@ -333,15 +347,17 @@ export function loadKamigeFile(file, expectedId) {
     if (!checked.ok) return { ok: false, errors: checked.errors };
     if (checked.advisories.length) return { ok: false, errors: checked.advisories };
     if (expectedId && checked.scenario.id !== expectedId) return { ok: false, errors: ['id:file'] };
+    if (raw.workroomVoices !== undefined && !isWorkroomVoices(raw.workroomVoices)) return { ok: false, errors: ['workroom:voices'] };
     const { premise, description } = raw.card ?? {};
     if (![premise, description].every(words => typeof words === 'string' && words.trim())) return { ok: false, errors: ['card'] };
     if (!isPlainObject(raw.kamige?.chart)) return { ok: false, errors: ['kamige:chart'] };
     const unnamed = actionsWithoutSkill(raw.words);
     if (unnamed.length) return { ok: false, errors: unnamed };
     const scenario = { ...checked.scenario, prebuiltWorld: checked.scenario.id, spoilerSealed: false, basedOn: null };
-    const built = authoredKamige(bundledWorldInput(scenario), raw.words, raw.kamige, { lengthId: scenario.length });
+    const built = authoredKamige(bundledWorldInput(scenario), raw.words, raw.kamige, { lengthId: scenario.length, workroom: Boolean(raw.workroomVoices) });
     if (!built.ok) return { ok: false, errors: built.errors };
     return { ok: true, errors: [], scenario: deepFreeze(scenario), card: Object.freeze({ premise, description }), world: built.world, routes: built.routes,
+        ...workroomEntry(raw),
         ...(raw.words?.extraCast?.length ? { extraCast: deepFreeze(raw.words.extraCast) } : {}),
     };
 }

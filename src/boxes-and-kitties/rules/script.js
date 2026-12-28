@@ -10,6 +10,7 @@ import { evaluateCondition } from './endings.js';
 import { heartAt } from './hearts.js';
 import { outcomeKey } from './outcome.js';
 import { decisionsOf } from './routes.js';
+import { isStoryGenderCondition, storyWords, STORY_GENDERS } from './story-gender.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 
 export const SCRIPT_SCHEMA = 'bk.script/1';
@@ -22,12 +23,16 @@ function sceneScript(world, sceneId) {
     return scenes && Object.hasOwn(scenes, sceneId) ? scenes[sceneId] : null;
 }
 
-function spoken(lines, state) {
-    return list(lines).filter(line => !line.when || evaluateCondition(line.when, state)).map(line => ({
+function spoken(lines, state, world) {
+    const genders = world.sealed?.storyGenders;
+    const matches = line => !line.when || (isStoryGenderCondition(line.when)
+        ? genders?.[line.when.gender.npc] === line.when.gender.value
+        : evaluateCondition(line.when, state));
+    return list(lines).filter(matches).map(line => ({
         tag: line.tag,
         ...(line.speaker ? { speaker: line.speaker } : {}),
         ...(line.expression ? { expression: line.expression } : {}),
-        text: line.text,
+        text: storyWords(line.text, genders),
     }));
 }
 
@@ -39,13 +44,13 @@ export function scripted(state, world) {
 /** The lines a scene opens with, as the state stands once it is open. */
 export function openingLines(state, world) {
     const id = state.kamige?.scene?.id;
-    return id ? spoken(sceneScript(world, id)?.lines, state) : [];
+    return id ? spoken(sceneScript(world, id)?.lines, state, world) : [];
 }
 
 /** The lines a scene ends on, however it was brought to its end. */
 export function closingLines(state, world) {
     const scene = state.kamige?.scene;
-    return scene?.closed ? spoken(sceneScript(world, scene.id)?.closing, state) : [];
+    return scene?.closed ? spoken(sceneScript(world, scene.id)?.closing, state, world) : [];
 }
 
 /** The lines that follow an answer the player chose. */
@@ -55,14 +60,14 @@ export function answerLines(state, world, decision) {
     return spoken([
         ...list(sceneScript(world, decision.scene)?.after?.[`${decision.decision}:${decision.option}`]),
         ...(heart ? list(world.sealed.kamige.scripts?.hearts?.[heart.id]) : []),
-    ], state);
+    ], state, world);
 }
 
 /** What someone says to a written line, or null when the script leaves it open. */
 export function scriptedReply(state, world, topicId) {
     const id = state.kamige?.scene?.id;
     if (!id || !String(topicId).startsWith('line-')) return null;
-    const lines = spoken(sceneScript(world, id)?.after?.[`line:${topicId.slice(5)}`], state);
+    const lines = spoken(sceneScript(world, id)?.after?.[`line:${topicId.slice(5)}`], state, world);
     if (!lines.length) return null;
     const voice = lines.find(line => line.tag === 'say');
     // A reply is shown as one text, so speech beside narration carries its own quotes.
@@ -113,10 +118,14 @@ export function scriptProblems(sealed, conditionProblems) {
     const limits = KAMIGE_TABLES.script;
     const errors = [];
     let total = 0;
+    const byGender = line => sealed.storyGenders && isStoryGenderCondition(line?.when);
+    const coversEveryGender = lines => lines.some(line => byGender(line)
+        && STORY_GENDERS.every(value => lines.some(other => byGender(other)
+            && other.when.gender.npc === line.when.gender.npc && other.when.gender.value === value)));
     const check = (lines, at, max, present) => {
         if (!Array.isArray(lines) || !lines.length) return errors.push(`${at}:missing`);
         if (lines.length > max) errors.push(`${at}:too-many-lines`);
-        if (lines.every(line => line?.when)) errors.push(`${at}:may-be-empty`);
+        if (lines.every(line => line?.when) && !coversEveryGender(lines)) errors.push(`${at}:may-be-empty`);
         for (const [index, line] of lines.entries()) {
             const spot = `${at}.${index + 1}`;
             const words = typeof line?.text === 'string' ? line.text.trim() : '';
@@ -125,7 +134,7 @@ export function scriptProblems(sealed, conditionProblems) {
             if (!words || words.length > limits.line) errors.push(`${spot}:text`);
             if (line?.tag === 'say' ? !present.has(line.speaker) : line?.speaker && !present.has(line.speaker)) errors.push(`${spot}:not-present`);
             if (line?.expression !== undefined && !EXPRESSIONS.includes(line.expression)) errors.push(`${spot}:expression`);
-            if (line?.when) errors.push(...conditionProblems(line.when).map(problem => `${spot}:${problem}`));
+            if (line?.when && !byGender(line)) errors.push(...conditionProblems(line.when).map(problem => `${spot}:${problem}`));
         }
         return undefined;
     };

@@ -319,7 +319,11 @@ export function registerRowFor(state, campaign) {
         length: state.lengthOverride ?? state.lengthId ?? campaign?.frozen?.length ?? null,
         startedAt: campaign?.createdAt ?? null,
         endedAt: state.sealedAt ?? state.ending?.at ?? null,
-        ending: state.ending ? { class: state.ending.class, id: state.ending.id ?? null } : null,
+        ending: state.ending ? {
+            class: state.ending.class,
+            id: state.ending.id ?? null,
+            ...(campaign?.frozen?.storyGenders ? { quiet: true, title: state.ending.title } : {}),
+        } : null,
         ...(familyId ? { familyId } : {}),
         parked: state.parked === true,
         ...(campaign?.frozen?.origin?.continuedFromSave === true ? { continuedFromSave: true } : {}),

@@ -13,6 +13,7 @@ import * as bk from '../boxes-and-kitties/service.js';
 import { BUILD_BODY_LIMIT, router as buildsRouter } from './boxes-and-kitties-builds.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
 import { HOUSE_GM_IDS } from '../boxes-and-kitties/content/gm-packs.js';
+import { STORY_GENDERS, WORKROOM_PEOPLE } from '../boxes-and-kitties/rules/story-gender.js';
 import { ARCHETYPES, LENGTHS, TIERS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS, TRACKER_VIEWS, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS } from '../boxes-and-kitties/rules/constants.js';
 import { decisionSettingProblem } from '../boxes-and-kitties/decision.js';
@@ -336,6 +337,10 @@ const levelsShape = closed({
     startLevel: { check: value => Number.isInteger(value) && value >= 1 && value <= 3, code: 'bad_levels' },
 });
 
+const storyGendersShape = closed(Object.fromEntries(WORKROOM_PEOPLE.map(id => [
+    id, { check: value => STORY_GENDERS.includes(value), code: 'bad_story_gender' },
+])));
+
 const BEGIN_FIELDS = {
     tier: { check: value => typeof value === 'string' && Object.hasOwn(TIERS, value), code: 'bad_tier' },
     length: { check: value => typeof value === 'string' && Object.hasOwn(LENGTHS, value), code: 'bad_length' },
@@ -361,6 +366,7 @@ const BEGIN_FIELDS = {
     personaMode: { check: value => PERSONA_MODES.includes(value), code: 'bad_persona_mode' },
     prose: { check: nested(proseShape), code: 'bad_prose' },
     story: { check: value => isStoryPatchValid(value), code: 'bad_story' },
+    storyGenders: { check: nested(storyGendersShape), code: 'bad_story_gender' },
     tropeGuard: { check: nested(tropeGuardShape), code: 'bad_trope_guard' },
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
     matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },

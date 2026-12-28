@@ -7,7 +7,7 @@
 import { clone } from './canonical.js';
 import { skillRating } from './character.js';
 import { resolveEffects } from './effects.js';
-import { evaluateEnding, pickEnding } from './endings.js';
+import { chartEnding, evaluateEnding, pickEnding } from './endings.js';
 import { PlayError } from './play-error.js';
 import { applyPreview, event } from './preview.js';
 import { signatureFor } from './signature.js';
@@ -23,6 +23,15 @@ const WIN_CLASSES = new Set(['triumph', 'victory']);
 const EVIDENCE_KINDS = Object.freeze(['item', 'fact', 'npc']);
 
 export const DECISIVE_WARNING = 'This hearing is final. If your patience runs out, the story ends here.';
+
+export const LOST_HEARING_ANSWERS = 'answers';
+export const answersStand = kamige => kamige?.lostHearing === LOST_HEARING_ANSWERS;
+
+export function finalHearingWarning(kamige) {
+    return answersStand(kamige)
+        ? 'This hearing is final. If your patience runs out it is over, and what you have already decided stands.'
+        : DECISIVE_WARNING;
+}
 
 const list = value => (Array.isArray(value) ? value : []);
 const byId = (entries, id) => list(entries).find(entry => entry.id === id) ?? null;
@@ -149,8 +158,10 @@ export function badEnding(sealed, route) {
         .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0) || (a.id < b.id ? -1 : 1))[0] ?? null;
 }
 
-/** The ending a lost final hearing leads to: the bad one of the route being played. */
+/** A lost final hearing either keeps the answers or takes the route's bad ending. */
 function lostEnding(state, world) {
+    const own = answersStand(world.sealed.kamige) ? chartEnding(world.sealed, state) : null;
+    if (own) return { class: own.class, id: own.id, title: own.title, cause: 'The hearing ended with the answers already given.', turn: state.turn };
     const bad = badEnding(world.sealed, state.kamige.route);
     const picked = bad
         ? pickEnding({ sealed: { ...world.sealed, endings: [{ ...bad, when: undefined }] } }, bad.class, state)

@@ -1,0 +1,381 @@
+{
+    "schema": "bk.bundled-scenario/1",
+    "scenario": {
+        "schema": "bk.scenario/1",
+        "id": "doors-at-six",
+        "source": "bundled",
+        "title": "Doors at Six",
+        "cover": "bk-art/cover-doors-at-six",
+        "genre": "cosy-mystery",
+        "secondaryGenre": null,
+        "pitch": "Four desks, four chairs, and on Saturday the whole street is coming to tea. It is Tuesday. Somebody should probably mention the fuse box.",
+        "length": "standard",
+        "recommendedTier": "housecat",
+        "content": {
+            "intensity": "mild"
+        },
+        "premise": {
+            "setting": "A workroom up two flights in an old building, with a tram stop outside, a paper shop on the corner and a kettle that trips the fuse.",
+            "playerRole": "The new fourth desk, on your first day, in the workroom that Miso, Taro and Nori share.",
+            "objective": "Have the room ready to open its doors to the street at six o'clock on Saturday, for the first time.",
+            "threat": "Nobody will be hurt if it goes badly. It would only be a pity, and you would all remember it on the stairs."
+        },
+        "notes": "",
+        "locks": {
+            "genre": true,
+            "length": true,
+            "tier": false
+        },
+        "seeds": null,
+        "prebuiltWorld": "doors-at-six",
+        "spoilerSealed": false,
+        "basedOn": null
+    },
+    "noFights": true,
+    "workroomVoices": {
+        "miso": "Miso is loud, delighted and easily impressed. Sentences start faster than they finish. Miso asks about trains, folds paper tents and says 'Meowlcome'. When frightened, Miso gets louder first and then suddenly polite.",
+        "taro": "Taro is methodical, dry and husky, with everything under 'Expected' and 'Observed'. Taro makes terrible puns in full seriousness and goes pink at the ears when they fail. Taro smokes on the roof.",
+        "nori": "Nori is theatrical, with expensive tastes and no money. A grand lie comes first, the smaller true thing later. Nori hides your pen. The pranks never sting."
+    },
+    "words": {
+        "core": {
+            "digest": "You are the new fourth desk in a workroom shared by Miso, Taro and Nori, all adults. On Saturday at six the room opens to the street for the first time: tea, a reading, a table of small things. It is Tuesday, and there are four chairs. Miso is frightened of the speech, Taro has written something and will not say so, and Nori's surprise is not ready. Along the street are a landlady with a lease, a courier who knows about chairs, and a retired tram conductor with a bell and no reason to ring it. Nobody can be hurt here. It is a story about asking people for things.",
+            "places": [
+                "The Tram Stop",
+                "The Workroom",
+                "The Flat Roof",
+                "The Paper Shop",
+                "The Ground-floor Hall",
+                "The Landing"
+            ],
+            "acts": [
+                {
+                    "title": "A Fourth Desk",
+                    "goal": "Find out what Saturday needs and what each of the other three has not told you about it.",
+                    "beats": [
+                        "Wilf Halloran meets you and your box at the tram stop. The workroom gives you a desk, a mug and a list, in that order.",
+                        "Each of the three asks you for one thing. None of them asks for the thing they need.",
+                        "The kettle goes on, the lights go off, and everybody sees how much there is to do."
+                    ]
+                },
+                {
+                    "title": "Borrowed Chairs",
+                    "goal": "Go along the street asking for chairs, paint, and dry weather, and learn what each favour costs.",
+                    "beats": [
+                        "Forty chairs turn up, with a brass band attached to them.",
+                        "A page is on the reading list with no name on it. It is rather good.",
+                        "The lease comes out of its drawer: the stairs are not for the public."
+                    ]
+                },
+                {
+                    "title": "Doors at Six",
+                    "goal": "It is Saturday. Get the stairs, the lights and the three of them ready before the street arrives.",
+                    "beats": [
+                        "Ottoline has to decide about her stairs, and you have to ask her straight.",
+                        "Whatever is under the sheet on the landing needs one more pair of hands.",
+                        "At ten to six there are feet on the stairs, and Miso has gone very quiet."
+                    ]
+                }
+            ]
+        },
+        "cast": {
+            "people": [
+                {
+                    "name": "Miso",
+                    "role": "Desk one, welcomes everybody",
+                    "secret": "Miso has invited seventy-one people to a room that holds forty, has never spoken in front of any room, and is frightened of Saturday."
+                },
+                {
+                    "name": "Ottoline Brannigan",
+                    "role": "Landlady, ground floor",
+                    "secret": "The clause about the stairs was her late mother's. She has never liked it, and nobody has ever asked her to change it."
+                },
+                {
+                    "name": "Nori",
+                    "role": "Desk three, promised a surprise",
+                    "secret": "The surprise is the whole street made in paper, with everybody in their own window. The fourth desk is still empty, because Nori could not decide what you should be holding."
+                },
+                {
+                    "name": "Osgood Pym",
+                    "role": "Retired tram conductor",
+                    "secret": "He kept the bell off the first tram he ever worked, when it was scrapped. It has been in a hatbox for thirty years, because a bell needs something to be starting."
+                },
+                {
+                    "name": "Taro",
+                    "role": "Desk two, keeps the list and the fuse box",
+                    "secret": "Taro wrote the page with no name on it, and put it on the reading list as 'a colleague, to be confirmed' so as to be able to cross it off."
+                },
+                {
+                    "name": "Priyanka Dossou",
+                    "role": "The street's courier",
+                    "secret": "The forty chairs belong to the tram workers' band. The price is that the band is asked to play. She plays second cornet, and the band knows one tune."
+                }
+            ]
+        },
+        "places": {
+            "places": [
+                {
+                    "actions": [
+                        "Read the noticeboard and see who on this street makes things worth putting on a table.",
+                        "Help the driver heave a stranger's dresser off the tram, and be owed a favour by the whole stop.",
+                        "Tell the queue that Saturday is nearly full, and watch it become true.",
+                        "Read the sky with Osgood and work out when the rain will really come.",
+                        "Mend the squeaking hinge on the shelter seat and see what has slipped down behind it."
+                    ]
+                },
+                {
+                    "actions": [
+                        "Sit with Miso and sort the invitations into people who will come and people who might.",
+                        "Go through the box of old room papers and find out what this place used to be.",
+                        "Work out why the kettle and the lamps cannot be on at the same time.",
+                        "Stand on a chair and give everybody a job, including the person whose room it is.",
+                        "Measure the room with your eyes shut and then with your eyes open, and count the chairs again."
+                    ]
+                },
+                {
+                    "actions": [
+                        "Carry the long planks across the roof and down the iron stair before the wind notices them.",
+                        "Compare three weather forecasts with the almanac and pick the one you will all have to live with.",
+                        "Hang the painted sign from the parapet without anybody in the street seeing it early.",
+                        "Coax the old skylight open, so that forty people can breathe.",
+                        "Rig a sheet over the leaky corner before the weather finds it."
+                    ]
+                },
+                {
+                    "actions": [
+                        "Race Priyanka's bicycle to the band room and back, with a chair under each arm.",
+                        "Find the right orange among eleven tins that all say orange.",
+                        "Hold the shop's good pad against the page with no name on it, and work out whose page it is.",
+                        "Accept the stool, the biscuit and ten minutes of being useful to nobody."
+                    ]
+                },
+                {
+                    "actions": [
+                        "Ask Ottoline properly, before anybody has moved a chair, and mean the question.",
+                        "Get the big table through the hall and round the turn of the stairs without touching the paint.",
+                        "Bring the brass band in by the side door while the soup is on, one instrument at a time.",
+                        "Explain the tuba to Ottoline as something else entirely.",
+                        "Read the small framed notice about the stairs, all the way to the bottom this time."
+                    ]
+                },
+                {
+                    "actions": [
+                        "Split the kettle from the lamps for good, with Wilf holding the torch and his opinions.",
+                        "Tell Nori that you are going to look under the sheet, and do not blink.",
+                        "Hold the double doors shut on anybody who is early until the last chair is out.",
+                        "Sit down on the top stair for five minutes. The building can manage."
+                    ]
+                }
+            ]
+        },
+        "loot": {
+            "items": [
+                "Wilf's Big Torch",
+                "Yellow Oilskin from the Hall",
+                "Cheese Sandwich, Slightly Flat",
+                "Screwdriver with a Red Handle",
+                "Tin of Peppermints",
+                "Sack Barrow with One Good Wheel",
+                "Osgood's Rain Almanac",
+                "Sticking Plasters, Assorted",
+                "Box of Buns from the Corner",
+                "Flask of Sweet Tea",
+                "Spirit Level with a Lively Bubble",
+                "The Long Broom",
+                "Miso's Paper Rosette",
+                "Two Slices of Seed Cake"
+            ]
+        },
+        "calamities": {
+            "cards": [
+                {
+                    "title": "The Fuse Goes in the Middle of Everything",
+                    "mustDepict": "Every light goes out at once with a small tired click. Somebody has put the kettle on. Nobody owns up, and it is dark for a while."
+                },
+                {
+                    "title": "The Paint Is the Wrong Orange",
+                    "mustDepict": "The sign is finished, dry, and the colour of a traffic cone. It has to be done again, and there is only so much of the week left."
+                },
+                {
+                    "title": "Miso Counts the Invitations",
+                    "mustDepict": "Miso adds up the invitations aloud and the number keeps going. Everybody listens to it pass forty."
+                },
+                {
+                    "title": "The Word 'Public' on a Poster",
+                    "mustDepict": "Ottoline reads one of the posters out in the hall, slowly, and stops at the word 'public'. She has gone back in without saying anything."
+                },
+                {
+                    "title": "Somebody Has Eaten Saturday's Buns",
+                    "mustDepict": "The bun box is empty except for one bun with one bite out of it. Every face in the room is very innocent."
+                },
+                {
+                    "title": "A Practice Speech Goes Quiet",
+                    "mustDepict": "A practice of the speech stops after three words, and the silence goes on long enough for everybody to look at the floor."
+                },
+                {
+                    "title": "The Band Hears There Is Room",
+                    "mustDepict": "Word gets round that the band is coming, and people stop you in the street about it, including the tuba."
+                },
+                {
+                    "title": "A Folding Chair Folds",
+                    "mustDepict": "A folding chair does what it was built to do while you are on it. The only damage is a bruise and your dignity."
+                },
+                {
+                    "title": "The Rain Comes Early",
+                    "mustDepict": "Rain arrives a day before it was invited. Everything that was outside has to come in, at a run."
+                },
+                {
+                    "title": "Taro's Pun Meets a Long Silence",
+                    "mustDepict": "Taro tries a pun on somebody who does not know Taro. Nobody laughs. Taro explains it, which is worse."
+                }
+            ]
+        },
+        "finale": {
+            "actions": [
+                "Stand at the doors and take coats, umbrellas and one small dog until everybody is in.",
+                "Keep the fuse box alive for one hour, with every lamp on and the kettle in Ottoline's flat.",
+                "Use your best usher's voice on the stairs, until everybody sits where they are told.",
+                "Say the first line along with Miso, and then stop, so that Miso says the second one alone.",
+                "Run the last ten chairs up two flights before the bell goes."
+            ]
+        },
+        "endings": {
+            "endings": [
+                {
+                    "title": "Standing Room",
+                    "epilogue": "The bell goes at six. Miso says the first line and then all the others, Taro reads to page two, and the sheet comes off. There is nowhere left to stand, and people do."
+                },
+                {
+                    "title": "Small but Warm",
+                    "epilogue": "A dozen people come, and there are chairs for all of them. Somebody asks when the next one is. Taro writes the question down, with a date beside it."
+                },
+                {
+                    "title": "On the Stairs",
+                    "epilogue": "The room cannot be used, so Ottoline props her own door open and the street sits on her stairs, one to a step, with a lamp on the landing. You can hear every word."
+                },
+                {
+                    "title": "Tea for Four",
+                    "epilogue": "The notice on the door says 'Not this Saturday, sorry'. The four of you drink the tea at one desk, because it is made, and Taro rules a line under a new date."
+                }
+            ]
+        },
+        "facts": [
+            "The workroom opens its doors to the street at six on Saturday, for the first time. There are four chairs.",
+            "Forty folding chairs belong to the tram workers' band. The price is that the band is asked to play. The band knows one tune.",
+            "The kettle and the lamps cannot be on together. The fuse box has said so three times.",
+            "The lease says that the stairs are not for the public. It does not say anything about guests.",
+            "Osgood Pym still has the bell from the first tram he ever worked. It is in a hatbox under his bed.",
+            "Miso has invited seventy-one people. The room holds forty, if nobody breathes out.",
+            "There is a page on the reading list with no name on it. It is typed on the good pad from the paper shop.",
+            "Whatever is under the sheet on the landing, it is not an elephant. Nori has said that it is an elephant.",
+            "Miso has never spoken in front of a room."
+        ],
+        "ally": {
+            "name": "Wilf Halloran",
+            "about": "The caretaker. He has a key for every door in the building and two for doors that are not there any more. He does not trust the wiring and is glad somebody has finally asked."
+        },
+        "encounters": [],
+        "puzzles": [
+            {
+                "pattern": "learn-and-tell",
+                "act": 1,
+                "holder": "Miso",
+                "title": "Miso's First Line",
+                "goal": "Miso welcomes everybody and has nothing to say to a whole room. Find somebody who used to do it for a living.",
+                "items": [
+                    "Osgood's First-day Card"
+                ],
+                "reveals": [
+                    "Osgood called the stops for thirty-one years. For the first month he had the first three words written on a card in his cap, and he only ever needed three.",
+                    "The card says 'Good evening, all.' Miso reads it, turns it over, and finds nothing on the back. Then Miso says it, and the next bit comes out by itself."
+                ],
+                "hints": [
+                    [
+                        "Somebody at the tram stop used to talk to a whole tramful of strangers, every day.",
+                        "Go to the tram stop and see Osgood Pym. He has kept something from his first week."
+                    ],
+                    [
+                        "Osgood's card is no use in your pocket. It was written for somebody who was frightened.",
+                        "Take the card up to the workroom and show it to Miso."
+                    ]
+                ],
+                "skill": "Sit on the stairs and be the whole audience until Miso gets through one line.",
+                "costly": "Give out buns to anybody on the stairs who will listen to Miso practise.",
+                "flag": "miso_first_line"
+            },
+            {
+                "pattern": "proof-of-deed",
+                "act": 2,
+                "holder": "Taro",
+                "title": "Page Two",
+                "goal": "The page with no name on it stops in the middle of a sentence. The rest of it blew off the roof, and somebody has been pretending not to look for it.",
+                "items": [
+                    "The Skylight Pole",
+                    "Page Two, Slightly Damp"
+                ],
+                "objects": [
+                    "The Roof Gutter"
+                ],
+                "reveals": [
+                    "There is a long pole for the skylight by the roof door. There is also something white and typed in the gutter, just past the length of an arm.",
+                    "It comes up in one piece. You see the top line, because it is the top line: 'and that was when I moved the lamp'. You fold it and do not read the rest.",
+                    "Taro asks whether you read it. You say only the top. Taro looks at the page for a while and says that the second half is better, in the voice used for admitting to a fault in the wiring."
+                ],
+                "hints": [
+                    [
+                        "Taro has been up on the roof a good deal, looking at the gutter and saying it is about the rain.",
+                        "Go up to the flat roof. There is a pole by the door that was made for reaching things."
+                    ],
+                    [
+                        "The gutter has something in it that is not leaves.",
+                        "Use the skylight pole on the roof gutter."
+                    ],
+                    [
+                        "You know whose lamp gets moved. There is only one person to give this to.",
+                        "Show page two to Taro."
+                    ]
+                ],
+                "skill": "Talk Taro into writing page two out again from memory, now, before there is time to be shy.",
+                "costly": "Buy Taro a whole new pad and an afternoon off, so that page two can be written again.",
+                "flag": "taro_page_two"
+            },
+            {
+                "pattern": "combine-and-use",
+                "act": 3,
+                "holder": "Nori",
+                "title": "Not an Elephant",
+                "goal": "Nori has promised a surprise and it is not ready. Nori will tell you anything about it except that.",
+                "items": [
+                    "Cigar Box of Paper Windows",
+                    "String of Tiny Lamps",
+                    "The Lit Windows"
+                ],
+                "objects": [
+                    "The Shape Under the Sheet"
+                ],
+                "reveals": [
+                    "In the hall Nori's things are in a heap by the post: a cigar box of cut paper windows, each with somebody in it, and a string of tiny lamps from Wilf's cupboard.",
+                    "With the lamps behind them the windows have people in: Ottoline with a tea towel, Osgood at his stop, a bicycle. The top one has three figures and a gap.",
+                    "It fits. The whole street lights up under the sheet, and Nori cuts out the last figure. It is you, holding a mug. Nori says that it was always going to be a mug."
+                ],
+                "hints": [
+                    [
+                        "Nori keeps going down to the hall and coming back without whatever it was.",
+                        "Look in the ground-floor hall, by the post. There are two things there that belong together."
+                    ],
+                    [
+                        "Paper windows look like paper until there is a light behind them.",
+                        "Put the string of tiny lamps together with the cigar box of paper windows."
+                    ],
+                    [
+                        "You have the windows. There is a street without any on the landing.",
+                        "Use the lit windows on the shape under the sheet, on the landing."
+                    ]
+                ],
+                "skill": "Reach under the sheet by feel alone and set the last piece straight.",
+                "costly": "Send out for more glue, more card and supper, and stay up with Nori until it is done.",
+                "flag": "nori_surprise_ready"
+            }
+        ]
+    }
+}

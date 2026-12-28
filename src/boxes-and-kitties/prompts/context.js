@@ -339,6 +339,12 @@ function sceneText(state, world, pcName = '', mains = [], cast = null, bonds = n
         lines.push(`Travelling with you: ${travelling.map(a => `${a.name} (speaker id ${a.id}, ${a.role}${a.slot === 'camp' ? ', at camp' : ''}${a.about ? `; ${a.about}` : ''})`).join('; ')}`);
     }
     if (mains.length) lines.push(`Main characters with you: ${mains.map(main => `${main.name} (speaker id ${main.id})`).join('; ')}`);
+    for (const person of [...(state?.scene?.npcsPresent ?? []), ...mains.map(main => main.id)].map(id => worldCast.get(id))) {
+        if (person?.storyVoice && state?.npcs?.[person.id]?.alive !== false) lines.push(`${person.name}'s voice: ${person.storyVoice}`);
+    }
+    if (world?.sealed?.storyGenders && !state?.kamige) {
+        lines.push('Miso, Taro and Nori are adults with small ears and ordinary human hands. End each page on a remark, action or consequence of its own; leave questions that pass the turn to the buttons.');
+    }
     if (pcName) lines.push(`Player character: ${pcName} (speaker id pc)`);
     const facts = (state?.revealedFacts ?? []).map(id => factText(world, id)).filter(Boolean);
     if (facts.length) lines.push(`Known so far: ${facts.join(' ')}`);
@@ -890,21 +896,25 @@ export function epilogueContext(loaded, template) {
     const base = baseContext(loaded);
     const ending = loaded.state?.ending ?? {};
     const death = ending.class === 'death';
+    const quiet = loaded.world?.sealed?.noFights;
+    const written = quiet ? loaded.world.sealed.endings?.find(entry => entry.id === ending.id)?.epilogue : null;
     return {
         ...base,
         kind: 'epilogue',
         endingClass: ending.class ?? null,
         outcome: null,
-        bad: ['defeat', 'broken', 'death', 'forfeit'].includes(ending.class),
+        bad: !quiet && ['defeat', 'broken', 'death', 'forfeit'].includes(ending.class),
         critical: false,
         death,
         ruling: {
             action: '',
             line: `The campaign has ended: ${ending.title ?? 'The End'}.`,
-            outcome: ending.class ? `ENDING: ${String(ending.class).toUpperCase()}` : null,
+            outcome: !quiet && ending.class ? `ENDING: ${String(ending.class).toUpperCase()}` : null,
             mustShow: [
                 ending.cause ? `${ending.cause}.` : '',
                 death ? 'The player character is dead and stays dead.' : '',
+                quiet ? 'End on ordinary kindness in the workroom. Nobody is injured or in danger.' : '',
+                written ?? '',
             ].filter(Boolean),
             sheet: sheetSummary(loaded.state),
         },

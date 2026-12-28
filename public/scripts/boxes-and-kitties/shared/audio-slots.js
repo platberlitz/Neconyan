@@ -141,7 +141,7 @@ export function cuesForEvent(type, data = {}, { fewer = false } = {}) {
             else if (result === 'defeat' || result === 'captured') add('stinger-defeat');
             break;
         }
-        case 'ending': add(HAPPY_ENDINGS.has(data.class) ? 'ending-triumph' : 'ending-sorrow'); break;
+        case 'ending': add(data.class === 'quiet' ? 'page-next' : HAPPY_ENDINGS.has(data.class) ? 'ending-triumph' : 'ending-sorrow'); break;
         default: add(EVENT_CUES[type]); break;
     }
     return out;
@@ -191,6 +191,9 @@ export function viewEvents(prev, next) {
     const up = next.state.levels?.latest;
     const levelled = up?.atActEnd && up.key !== prev.state.levels?.latest?.key;
     if (!levelled && prev.state.phase !== 'awaiting-advance' && next.state.phase === 'awaiting-advance') out.push({ type: 'act-break', data: {} });
-    if (prev.state.status !== 'ending' && next.state.status === 'ending') out.push({ type: 'ending', data: { class: next.state.ending?.class || '' } });
+    if (prev.state.status !== 'ending' && next.state.status === 'ending') {
+        const ending = next.state.ending;
+        out.push({ type: 'ending', data: { class: ending?.quiet ? 'quiet' : ending?.class || '' } });
+    }
     return out;
 }

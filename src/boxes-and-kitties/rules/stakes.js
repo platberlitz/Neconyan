@@ -250,7 +250,7 @@ export function drawLoot(ctx, draw) {
 function nextHiddenFacts(ctx, count) {
     const revealed = new Set(ctx.state.revealedFacts || []);
     return (ctx.world?.sealed?.facts || [])
-        .filter(fact => fact.hidden && !revealed.has(fact.id))
+        .filter(fact => fact.hidden && !fact.ownDiscovery && !revealed.has(fact.id))
         .slice(0, count)
         .map(fact => fact.id);
 }
@@ -352,6 +352,9 @@ export function sealChoice(choice, ctx) {
     const always = useItemEffects(choice, ctx);
     const onSuccess = consumableEffects(choice, ctx, ctx.consumables || {});
     const successFlag = choice.flagOnSuccess ? [{ type: 'flag.set', id: choice.flagOnSuccess }] : [];
+    if (choice.factOnSuccess && !state.revealedFacts?.includes(choice.factOnSuccess)) {
+        successFlag.push({ type: 'fact.reveal', id: choice.factOnSuccess });
+    }
     const failureFlag = choice.flagOnFailure ? [{ type: 'flag.set', id: choice.flagOnFailure }] : [];
 
     const criticalSuccess = reconcileOutcomeEffects([...always, ...onSuccess, ...rewards(true), ...successFlag, { type: 'momentum' }]);
@@ -383,7 +386,7 @@ export function sealChoice(choice, ctx) {
         modifiers,
         sealed,
     };
-    for (const key of ['npc', 'item', 'flagOnSuccess', 'flagOnFailure', 'source', 'affordance']) {
+    for (const key of ['npc', 'item', 'flagOnSuccess', 'flagOnFailure', 'factOnSuccess', 'source', 'affordance']) {
         if (choice[key] !== undefined && choice[key] !== null) out[key] = choice[key];
     }
     // A speciality tag stays only when the character owns it and the skill is its parent.
@@ -417,7 +420,7 @@ export function validateChoice(choice, ctx) {
     if (kind === 'fate') {
         if (choice.skill !== FATE_SKILL) errors.push('skill');
         if (!ctx.fateAllowed) errors.push('fate_unavailable');
-    } else if (!skillKnown) {
+    } else if (!skillKnown || (ctx.world?.sealed?.noFights && ['melee', 'ranged'].includes(choice.skill))) {
         errors.push('skill');
     }
     if (!(choice.band in BANDS)) errors.push('band');
@@ -521,7 +524,9 @@ export function sealFreeAction(draft, ctx) {
     const validNpc = draft?.npc && state && presentLivingNpc(state, draft.npc) ? draft.npc : null;
     const validItem = draft?.item && (sheet.inventory || []).some(entry => entry.key === draft.item) ? draft.item : null;
 
-    const skill = (Object.hasOwn(SKILLS, draft?.skill) || draft?.skill === FATE_SKILL) ? draft.skill : FATE_SKILL;
+    const allowed = (Object.hasOwn(SKILLS, draft?.skill) || draft?.skill === FATE_SKILL)
+        && !(ctx.world?.sealed?.noFights && ['melee', 'ranged'].includes(draft?.skill));
+    const skill = allowed ? draft.skill : FATE_SKILL;
     let band = Object.hasOwn(BANDS, draft?.band) ? draft.band : 'standard';
     let risk = RISKS.includes(draft?.risk) ? draft.risk : 'medium';
 

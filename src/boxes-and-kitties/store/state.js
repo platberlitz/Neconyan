@@ -115,6 +115,7 @@ export function createInitialState({ sheet, world, tierId, lengthId, customPromp
         turns: [],
         turnSets: [],
         mode: 'exploration',
+        ...(sealed.noFights ? { noFights: true } : {}),
         battle: null,
         battles: [],
         party: emptyParty(),

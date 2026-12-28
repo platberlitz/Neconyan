@@ -300,6 +300,27 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         h('span', { text: 'Use downloaded art' }),
     ]);
 
+    const storyGenders = new Map();
+    const storyGenderRows = h('div', { hidden: true });
+    function renderStoryGenders() {
+        storyGenderRows.hidden = !card?.storyGenders;
+        if (storyGenderRows.hidden) {
+            storyGenderRows.replaceChildren();
+            return;
+        }
+        if (!storyGenders.has(card.id)) storyGenders.set(card.id, { ...card.storyGenders });
+        const picked = storyGenders.get(card.id);
+        const genders = { male: 'Male', female: 'Female', neutral: 'Neutral' };
+        storyGenderRows.replaceChildren(
+            ...Object.entries({ miso: 'Miso', taro: 'Taro', nori: 'Nori' }).map(([id, name]) => h('label', { class: 'bk-field' }, [
+                h('span', { class: 'bk-field-label', text: name }),
+                h('select', { onchange: event => { picked[id] = event.target.value; }, class: 'text_pole' },
+                    Object.entries(genders).map(([value, text]) => h('option', { value, text, selected: picked[id] === value }))),
+            ])),
+            h('p', { class: 'bk-hint', text: 'This is for this game. Your choice on Home stays as it is.' }),
+        );
+    }
+
     const openingArtInput = h('input', {
         type: 'checkbox',
         id: 'bk-setup-opening-art',
@@ -352,6 +373,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         powersPanel.reset();
         sheetEditor?.reset();
         picker.setOutfitPreview({ genre: card?.genre || '', matchGmOutfitToGenre: draft.matchGmOutfitToGenre });
+        renderStoryGenders();
         renderArtPrompt();
         renderGmOutfitHint();
         renderRules();
@@ -762,6 +784,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             accept: true,
             ...(picker.current() ? { gm: picker.current().id } : {}),
             ...(draft.gmInStory ? { gmInStory: true } : {}),
+            ...(card.storyGenders ? { storyGenders: storyGenders.get(card.id) } : {}),
             ...(simple() ? {} : { levels: draft.levels === 'off' ? { enabled: false } : { pace: draft.levels, ...(card.source === 'build' ? { startLevel: draft.startLevel } : {}) }, chatroom: draft.chatroom }),
             writeForPlayer: draft.personaMode !== 'off',
             personaMode: draft.personaMode,
@@ -1027,7 +1050,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         {
             id: 'story',
             label: 'Story',
-            nodes: [sectionTitle('Scenario'), gallery.element, useArtPacksRow, openingArtRow, autoArtRow, artPrompt],
+            nodes: [sectionTitle('Scenario'), gallery.element, storyGenderRows, useArtPacksRow, openingArtRow, autoArtRow, artPrompt],
         },
         {
             id: 'gm',

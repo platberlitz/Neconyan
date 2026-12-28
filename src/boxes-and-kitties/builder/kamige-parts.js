@@ -174,7 +174,9 @@ export const KAMIGE_SHAPES = Object.freeze({
     scenes: record({ scenes: listOf(COUNTS.scenes, scene), flags: listOf(COUNTS.flags, data) }),
     talks: mapOf(COUNTS.scenes, listOf(COUNTS.talks, talk)),
     script,
-    testimonies: record({ testimonies: listOf(COUNTS.testimonies, hearing), deductions: listOf(COUNTS.deductions, deduction) }),
+    testimonies: record({
+        testimonies: listOf(COUNTS.testimonies, hearing), deductions: listOf(COUNTS.deductions, deduction), lostHearing: data,
+    }),
     bonds: record({ people: mapOf(COUNTS.people, person) }),
     routes: record({
         lock: record({ scene: id, mode: oneOf(['earned', 'chosen']), stage: id, ask: data, said: data }),
