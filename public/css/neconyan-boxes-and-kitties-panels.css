@@ -1216,7 +1216,8 @@
 #bk-root .bk-card-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: stretch; gap: 0.375rem; min-width: 0; }
 #bk-root .bk-card-delete { align-self: center; }
 #bk-root .bk-card-row:has(> .bk-card + .bk-card-load-save + .bk-card-delete) { grid-template-columns: minmax(0, 1fr) 44px 44px; }
-#bk-root .bk-card-row:has(> .bk-card + .bk-card-load-save + .bk-card-delete) > .bk-icon-btn { align-self: center; padding-inline: 0; justify-content: center; }
+#bk-root .bk-card-row:has(> .bk-card-resume + .bk-card-load-save + .bk-card-delete) { grid-template-columns: minmax(0, 1fr) auto 44px 44px; }
+#bk-root .bk-card-row:has(> .bk-card-load-save + .bk-card-delete) > .bk-icon-btn { align-self: center; padding-inline: 0; justify-content: center; }
 #bk-root .bk-spine-wrap { display: grid; grid-template-rows: 1fr auto; gap: 0.375rem; flex: 0 0 auto; }
 #bk-root :is(.bk-spine-delete, .bk-spine-album) { width: 100%; justify-content: center; }
 #bk-root .bk-spine-wrap:has(> .bk-spine-album) { width: 15rem; }

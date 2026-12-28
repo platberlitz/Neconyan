@@ -93,7 +93,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
-        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35.25 * KIB);
+        // Raised to 35.375 KiB (36,192 B measured) for the same controls on waiting games.
+        expect(Buffer.byteLength(panelsStylesheet)).toBeLessThanOrEqual(35.375 * KIB);
         // Raised 42.5 -> 45 KiB (45,937 B measured) for the short landscape story view.
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(45 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
@@ -156,7 +157,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,788 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,802 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -305,7 +306,8 @@ describe('Boxes & Kitties budgets', () => {
         // The page fitter loads separately; the entry and table budgets are unchanged.
         // Raised 1788 -> 1797 KiB (1,839,909 B measured) for the playtest fixes above,
         // including the dynamically loaded page fitter and setup reload route.
-        expect(total).toBeLessThanOrEqual(1797 * KIB);
+        // Raised to 1802 KiB (1,845,026 B measured) for restoring edited Setup and Maker sessions on reload.
+        expect(total).toBeLessThanOrEqual(1802 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
