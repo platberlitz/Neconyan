@@ -236,8 +236,8 @@ for (const phone of [true, false]) {
             expect(advanced.ok()).toBe(true);
             const { state: chapter } = await advanced.json();
             expect(chapter.act).toBe(2);
-            const card = page.locator(`${ROOT} .bk-page[data-bk-page-kind="chapter"][data-bk-active="true"]`);
-            await expect(card.getByRole('heading', { name: 'Chapter 2' })).toBeVisible();
+            const chapterCard = page.locator(`${ROOT} .bk-page[data-bk-page-kind="chapter"][data-bk-active="true"]`);
+            await expect(chapterCard.getByRole('heading', { name: 'Chapter 2' })).toBeVisible();
             for (const turn of chapter.turns.filter(turn => turn.act < chapter.act)) {
                 await expect(page.locator(`${ROOT} .bk-pages [data-turn="${turn.n}"]`)).toHaveCount(0);
             }
