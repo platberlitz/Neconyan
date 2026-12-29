@@ -356,6 +356,8 @@
   /* Large text: one row of icons, the same on every page, leaves the lines their room. */
   @container (width <= 38rem) {
    .bk-left.bk-left { grid-template-columns: minmax(0, 31%) minmax(0, 1fr); }
+   /* Large text: while the card says that the reply is being written, the glance strip gives its rows to the words. */
+   &:has(.bk-working-dock:not([hidden])) > .bk-strip { display: none; }
    .bk-scene-title { font-size: 1.25rem; }
    .bk-scene-location { display: none; }
    .bk-stage-crest { font-size: .875rem; }
