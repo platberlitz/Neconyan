@@ -128,17 +128,217 @@ test('T2 a language is read once, and again only for keys not seen before', asyn
     assert.equal(readFile.mock.callCount(), reads + 2 + 2, 'two requests at once share one read of a language');
 });
 
-test('T2 a file that cannot be parsed is logged once and tried again on the next request', async t => {
+test('T2 a file that cannot be parsed is logged once and tried again after the cooldown', async t => {
     const folder = temporaryLocales(t);
     const warn = t.mock.method(console, 'warn', () => {});
+    const readFile = t.mock.method(fs.promises, 'readFile');
+    let clock = 1_000;
+    const now = () => clock;
     fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), '{ not json');
-    const broken = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder });
+    const broken = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, now });
     assert.equal(broken.get('Forbidden'), '«de» Verboten (base file)', 'the file that did load is still used');
-    await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder });
+    assert.equal(readFile.mock.callCount(), 2);
     assert.equal(warn.mock.callCount(), 1, 'logged once per file');
+    clock += 59_999;
+    const cooled = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, now });
+    assert.equal(cooled.get('Forbidden'), '«de» Verboten (base file)');
+    assert.equal(readFile.mock.callCount(), 2, 'served from fallback during cooldown');
+    assert.equal(warn.mock.callCount(), 1);
     fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), JSON.stringify({ 'Forbidden': 'Repaired' }));
-    const repaired = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder });
-    assert.equal(repaired.get('Forbidden'), 'Repaired', 'a failed read is not stored');
+    const stillCooling = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, now });
+    assert.equal(stillCooling.get('Forbidden'), '«de» Verboten (base file)');
+    assert.equal(readFile.mock.callCount(), 2, 'repaired file is not read before cooldown expires');
+    clock += 1;
+    const repaired = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, now });
+    assert.equal(repaired.get('Forbidden'), 'Repaired', 'retried at exact cooldown boundary');
+    assert.equal(readFile.mock.callCount(), 4);
+    fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), JSON.stringify({ 'Forbidden': 'Edited later' }));
+    clock += 120_000;
+    const cached = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, now });
+    assert.equal(cached.get('Forbidden'), 'Repaired', 'repaired value is permanently cached');
+    assert.equal(readFile.mock.callCount(), 4);
+});
+
+test('T2 damaged base file still serves valid supplement keys during cooldown and recovers after expiry', async t => {
+    const folder = temporaryLocales(t);
+    t.mock.method(console, 'warn', () => {});
+    const readFile = t.mock.method(fs.promises, 'readFile');
+    let clock = 1_000;
+    const now = () => clock;
+    fs.writeFileSync(path.join(folder, 'de-de.json'), '{ not json');
+    const partial = await getPageTranslations('de-de', ['Forbidden', 'Connection not secure'], { localesRoot: folder, failureTtlMs: 1_000, now });
+    assert.equal(partial.get('Forbidden'), '«de» Verboten');
+    assert.equal(partial.get('Connection not secure'), null);
+    assert.equal(readFile.mock.callCount(), 2);
+    clock += 500;
+    const again = await getPageTranslations('de-de', ['Forbidden', 'Connection not secure'], { localesRoot: folder, failureTtlMs: 1_000, now });
+    assert.equal(again.get('Forbidden'), '«de» Verboten');
+    assert.equal(again.get('Connection not secure'), null);
+    assert.equal(readFile.mock.callCount(), 2);
+    fs.writeFileSync(path.join(folder, 'de-de.json'), JSON.stringify({ 'Forbidden': 'Base forbidden', 'Connection not secure': '«de» Verbindung nicht sicher' }));
+    clock += 500;
+    const recovered = await getPageTranslations('de-de', ['Forbidden', 'Connection not secure'], { localesRoot: folder, failureTtlMs: 1_000, now });
+    assert.equal(recovered.get('Forbidden'), '«de» Verboten');
+    assert.equal(recovered.get('Connection not secure'), '«de» Verbindung nicht sicher');
+    assert.equal(readFile.mock.callCount(), 4);
+    fs.writeFileSync(path.join(folder, 'de-de.json'), JSON.stringify({ 'Connection not secure': 'Edited later' }));
+    clock += 10_000;
+    const permanent = await getPageTranslations('de-de', ['Forbidden', 'Connection not secure'], { localesRoot: folder, failureTtlMs: 1_000, now });
+    assert.equal(permanent.get('Forbidden'), '«de» Verboten');
+    assert.equal(permanent.get('Connection not secure'), '«de» Verbindung nicht sicher');
+    assert.equal(readFile.mock.callCount(), 4);
+});
+
+test('T2 a file that remains damaged after cooldown retries once and starts a new cooldown without extra warnings', async t => {
+    const folder = temporaryLocales(t);
+    const warn = t.mock.method(console, 'warn', () => {});
+    const readFile = t.mock.method(fs.promises, 'readFile');
+    let clock = 1_000;
+    const now = () => clock;
+    fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), '{ not json');
+    await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 1_000, now });
+    assert.equal(readFile.mock.callCount(), 2);
+    assert.equal(warn.mock.callCount(), 1);
+    clock += 1_000;
+    const retried = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 1_000, now });
+    assert.equal(retried.get('Forbidden'), '«de» Verboten (base file)');
+    assert.equal(readFile.mock.callCount(), 4);
+    assert.equal(warn.mock.callCount(), 1);
+    const next = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 1_000, now });
+    assert.equal(next.get('Forbidden'), '«de» Verboten (base file)');
+    assert.equal(readFile.mock.callCount(), 4);
+    assert.equal(warn.mock.callCount(), 1);
+});
+
+test('T2 concurrent requests on a damaged locale share one read both initially and on recovery', async t => {
+    const folder = temporaryLocales(t);
+    t.mock.method(console, 'warn', () => {});
+    const readFile = t.mock.method(fs.promises, 'readFile');
+    let clock = 1_000;
+    const now = () => clock;
+    fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), '{ not json');
+    const firstBatch = await Promise.all([
+        getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 1_000, now }),
+        getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 1_000, now }),
+        getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 1_000, now }),
+    ]);
+    assert.equal(readFile.mock.callCount(), 2);
+    for (const map of firstBatch) assert.equal(map.get('Forbidden'), '«de» Verboten (base file)');
+    fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), JSON.stringify({ 'Forbidden': 'Repaired' }));
+    clock += 1_000;
+    const recoveryBatch = await Promise.all([
+        getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 1_000, now }),
+        getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 1_000, now }),
+        getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 1_000, now }),
+    ]);
+    assert.equal(readFile.mock.callCount(), 4);
+    for (const map of recoveryBatch) assert.equal(map.get('Forbidden'), 'Repaired');
+});
+
+test('T2 missing supplement files (ENOENT) stay permanently cached', async t => {
+    const folder = temporaryLocales(t);
+    const readFile = t.mock.method(fs.promises, 'readFile');
+    let clock = 1_000;
+    const now = () => clock;
+    const first = await getPageTranslations('pt-br', ['Forbidden'], { localesRoot: folder, now, failureTtlMs: 1_000 });
+    assert.equal(first.get('Forbidden'), '«pt» Proibido');
+    assert.equal(readFile.mock.callCount(), 2);
+    fs.writeFileSync(path.join(folder, 'pt-br.json'), JSON.stringify({ 'Forbidden': 'Edited' }));
+    clock += 10_000;
+    const second = await getPageTranslations('pt-br', ['Forbidden'], { localesRoot: folder, now, failureTtlMs: 1_000 });
+    assert.equal(second.get('Forbidden'), '«pt» Proibido');
+    assert.equal(readFile.mock.callCount(), 2);
+});
+
+test('T2 unseen key failing mid-cooldown does not extend retryAt', async t => {
+    const folder = temporaryLocales(t);
+    t.mock.method(console, 'warn', () => {});
+    const readFile = t.mock.method(fs.promises, 'readFile');
+    let clock = 1_000;
+    const now = () => clock;
+    fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), '{ not json');
+    const first = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 10_000, now });
+    assert.equal(first.get('Forbidden'), '«de» Verboten (base file)');
+    assert.equal(readFile.mock.callCount(), 2);
+    clock = 6_000;
+    const unseen = await getPageTranslations('de-de', ['Connection not secure'], { localesRoot: folder, failureTtlMs: 10_000, now });
+    assert.equal(unseen.get('Connection not secure'), '«de» Verbindung nicht sicher');
+    assert.equal(readFile.mock.callCount(), 4);
+    const repeat = await getPageTranslations('de-de', ['Connection not secure'], { localesRoot: folder, failureTtlMs: 10_000, now });
+    assert.equal(repeat.get('Connection not secure'), '«de» Verbindung nicht sicher');
+    assert.equal(readFile.mock.callCount(), 4);
+    fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), JSON.stringify({ 'Forbidden': 'Repaired', 'Connection not secure': 'Repaired secure' }));
+    clock = 10_999;
+    const beforeBoundary = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 10_000, now });
+    assert.equal(beforeBoundary.get('Forbidden'), '«de» Verboten (base file)');
+    assert.equal(readFile.mock.callCount(), 4);
+    clock = 11_000;
+    const atBoundary = await getPageTranslations('de-de', ['Forbidden', 'Connection not secure'], { localesRoot: folder, failureTtlMs: 10_000, now });
+    assert.equal(atBoundary.get('Forbidden'), 'Repaired');
+    assert.equal(atBoundary.get('Connection not secure'), 'Repaired secure');
+    assert.equal(readFile.mock.callCount(), 6);
+});
+
+test('T2 mid-cooldown complete read promotes fallback keys with freshly merged values', async t => {
+    const folder = temporaryLocales(t);
+    t.mock.method(console, 'warn', () => {});
+    const readFile = t.mock.method(fs.promises, 'readFile');
+    let clock = 1_000;
+    const now = () => clock;
+    fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), '{ not json');
+    const first = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 10_000, now });
+    assert.equal(first.get('Forbidden'), '«de» Verboten (base file)');
+    assert.equal(readFile.mock.callCount(), 2);
+    fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), JSON.stringify({ 'Forbidden': 'Repaired mid-cooldown', 'Connection not secure': 'Repaired secure' }));
+    clock = 6_000;
+    const midRead = await getPageTranslations('de-de', ['Connection not secure'], { localesRoot: folder, failureTtlMs: 10_000, now });
+    assert.equal(midRead.get('Connection not secure'), 'Repaired secure');
+    assert.equal(readFile.mock.callCount(), 4);
+    fs.writeFileSync(path.join(folder, 'neconyan', 'de-de.json'), JSON.stringify({ 'Forbidden': 'Later edit' }));
+    clock = 20_000;
+    const promoted = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folder, failureTtlMs: 10_000, now });
+    assert.equal(promoted.get('Forbidden'), 'Repaired mid-cooldown');
+    assert.equal(readFile.mock.callCount(), 4);
+});
+
+test('T2 permanent keys are preserved during fallback and failureTtlMs 0 bypasses cooldown', async t => {
+    t.mock.method(console, 'warn', () => {});
+    const readFile = t.mock.method(fs.promises, 'readFile');
+
+    const folderA = temporaryLocales(t);
+    const clean = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folderA });
+    assert.equal(clean.get('Forbidden'), '«de» Verboten');
+    assert.equal(readFile.mock.callCount(), 2);
+    fs.writeFileSync(path.join(folderA, 'neconyan', 'de-de.json'), '{ not json');
+    const mixed = await getPageTranslations('de-de', ['Forbidden', 'Connection not secure'], { localesRoot: folderA });
+    assert.equal(mixed.get('Forbidden'), '«de» Verboten');
+    assert.equal(mixed.get('Connection not secure'), '«de» Verbindung nicht sicher');
+    assert.equal(readFile.mock.callCount(), 4);
+    const mixedRepeat = await getPageTranslations('de-de', ['Forbidden', 'Connection not secure'], { localesRoot: folderA });
+    assert.equal(mixedRepeat.get('Forbidden'), '«de» Verboten');
+    assert.equal(mixedRepeat.get('Connection not secure'), '«de» Verbindung nicht sicher');
+    assert.equal(readFile.mock.callCount(), 4);
+
+    const folderB = temporaryLocales(t);
+    fs.writeFileSync(path.join(folderB, 'neconyan', 'de-de.json'), '{ not json');
+    await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folderB, failureTtlMs: 0 });
+    await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folderB, failureTtlMs: 0 });
+    assert.equal(readFile.mock.callCount(), 8);
+
+    const folderC = temporaryLocales(t);
+    const clock = 1_000;
+    const now = () => clock;
+    fs.writeFileSync(path.join(folderC, 'neconyan', 'de-de.json'), '{ not json');
+    const cachedFallback = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folderC, now });
+    assert.equal(cachedFallback.get('Forbidden'), '«de» Verboten (base file)');
+    assert.equal(readFile.mock.callCount(), 10);
+    const bypassDamaged = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folderC, failureTtlMs: 0, now });
+    assert.equal(bypassDamaged.get('Forbidden'), '«de» Verboten (base file)');
+    assert.equal(readFile.mock.callCount(), 12);
+    fs.writeFileSync(path.join(folderC, 'neconyan', 'de-de.json'), JSON.stringify({ 'Forbidden': 'Bypassed' }));
+    const bypassRepaired = await getPageTranslations('de-de', ['Forbidden'], { localesRoot: folderC, failureTtlMs: 0, now });
+    assert.equal(bypassRepaired.get('Forbidden'), 'Bypassed');
+    assert.equal(readFile.mock.callCount(), 14);
 });
 
 const GERMAN = { locale: 'de-de' };
