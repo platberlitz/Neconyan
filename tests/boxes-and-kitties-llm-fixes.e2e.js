@@ -276,7 +276,6 @@ for (const device of ['phone', 'desktop']) {
             await expect(dismiss).toBeInViewport({ ratio: 1 });
             await expect(notice.getByRole('button', { name: 'Retry' })).toHaveCount(0);
             await shot(page, `action-check-${device}`);
-            await dismiss.focus();
             await settleCssTransitions(page);
             const withNotice = await pager.boundingBox();
             // A notice that would cover a face takes the story's room instead of lying over the scene.
@@ -284,6 +283,24 @@ for (const device of ['phone', 'desktop']) {
             const hostRoom = inStory ? await notice.evaluate(card => card.parentElement.getBoundingClientRect().height + (parseFloat(getComputedStyle(card.parentElement).marginBottom) || 0)) : 0;
             const active = pager.locator('.bk-page[data-bk-active="true"]');
             const reading = await active.textContent();
+            // The unconstrained pager lies under the same page without its notice. Take it out and put it back in one layout pass before anything is clicked.
+            const natural = inStory ? await page.evaluate(() => {
+                const card = document.querySelector('#bk-root .bk-table-notice .bk-storyteller-notice');
+                const host = card?.parentElement;
+                const story = document.querySelector('#bk-root .bk-story-pager');
+                if (!host || !story) return null;
+                const parent = host.parentElement;
+                const next = host.nextSibling;
+                host.remove();
+                try {
+                    const { x, y, width, height } = story.getBoundingClientRect();
+                    return { x, y, width, height };
+                } finally {
+                    parent.insertBefore(host, next);
+                }
+            }) : null;
+            await expect(notice).toBeVisible();
+            await dismiss.focus();
             const trace = await dismiss.evaluateHandle(button => {
                 const story = button.closest('.bk-table-view').querySelector('.bk-story-pager');
                 const result = { frames: [], done: false };
@@ -310,13 +327,18 @@ for (const device of ['phone', 'desktop']) {
                 `Dismiss settles in one frame: ${JSON.stringify(frames)}`).toBe(true);
             const after = await pager.boundingBox();
             if (inStory) {
-                // Dismissing it gives usable room back to the story at once, without moving the words.
-                const gained = withNotice.y - after.y;
-                expect(gained, `the pager takes back room from the notice: ${JSON.stringify({ before: withNotice, room: hostRoom, after })}`).toBeGreaterThan(0);
-                expect(gained).toBeLessThanOrEqual(hostRoom + 1);
-                expect(Math.abs(after.height - (withNotice.height + gained)), 'the pager grows upward by the room it takes back').toBeLessThanOrEqual(1);
-                expect(Math.abs((after.y + after.height) - (withNotice.y + withNotice.height)), 'the pager bottom stays in place').toBeLessThanOrEqual(1);
-                expect([after.x, after.width]).toEqual([withNotice.x, withNotice.width]);
+                // Dismissing it restores the pager's own unconstrained size on the same page at once, without moving the words.
+                expect(natural, 'the notice is in the story column').not.toBeNull();
+                expect(natural.height, `the notice took room from the pager: ${JSON.stringify({ before: withNotice, room: hostRoom, natural })}`).toBeGreaterThan(withNotice.height + 1);
+                expect(natural.y).toBeLessThan(withNotice.y - 1);
+                expect(withNotice.y - natural.y).toBeLessThanOrEqual(hostRoom + 1);
+                expect(Math.abs((natural.y + natural.height) - (withNotice.y + withNotice.height)), 'the unconstrained pager keeps the same bottom edge').toBeLessThanOrEqual(1);
+                expect(Math.abs(after.x - natural.x), `the dismissed pager keeps its place: ${JSON.stringify({ natural, after })}`).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.y - natural.y), `the dismissed pager has no gap above it: ${JSON.stringify({ natural, after })}`).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.width - natural.width)).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.height - natural.height), `the dismissed pager reaches its natural height: ${JSON.stringify({ natural, after })}`).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.x - withNotice.x)).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.width - withNotice.width)).toBeLessThanOrEqual(1);
             } else expect(after).toEqual(withNotice);
             await expect(active).toHaveText(reading.trim());
             await goToChoicesPage(page, phone);
