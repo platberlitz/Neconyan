@@ -894,6 +894,7 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         const visible = node => Boolean(node?.getClientRects().length) && getComputedStyle(node).visibility !== 'hidden';
         const overlaps = (a, b) => Boolean(a && b) && a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
         const pageBox = box(page);
+        const scrollBox = box(scroll);
         const lineBoxes = [];
         const range = document.createRange();
         for (const node of page.querySelectorAll('.bk-bubble-text')) {
@@ -925,9 +926,10 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
             pageScrollTop: page.scrollTop,
             pageBottom: pageBox.bottom,
             trackHeight: track.clientHeight,
-            linesReadable: lineBoxes.filter(line => within(line, pageBox)).length,
+            linesReadable: lineBoxes.filter(line => within(line, pageBox) && within(line, scrollBox)).length,
+            lastLineVisible: lineBoxes.length > 0 && within(lineBoxes.at(-1), pageBox) && within(lineBoxes.at(-1), scrollBox),
             linesTotal: lineBoxes.length,
-            ruling: ruling ? { whole: within(rulingBox, pageBox), wide: !rulingSummary || rulingSummary.scrollWidth <= rulingSummary.clientWidth + 1 } : null,
+            ruling: ruling ? { whole: within(rulingBox, pageBox) && within(rulingBox, scrollBox), wide: !rulingSummary || rulingSummary.scrollWidth <= rulingSummary.clientWidth + 1 } : null,
             pagerBarTop: pagerBar.top,
             pagerDisplay: style(pager).display,
             manuscriptOverflow: style(manuscript).overflowY,
@@ -937,6 +939,7 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
             facesCovered: faces.filter(face => overlaps(face, box(manuscript)) || overlaps(face, noticeBox) || overlaps(face, pagerBar)).length,
             leftHeight: left.getBoundingClientRect().height,
             stageHeight: stage.getBoundingClientRect().height,
+            scrollTop: scroll.scrollTop,
             scrollClient: scroll.clientHeight,
             scrollContent: scroll.scrollHeight,
             readerButtons: pager.querySelectorAll('.bk-reader button:not([hidden])').length,
@@ -967,12 +970,14 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         expect(compact.stageHeight, `${zoom}: the stage stays the height of the first screen`).toBeLessThanOrEqual(compact.scrollClient + 1);
         expect(compact.scrollContent, `${zoom}: the outer table scrolls to the controls and sheet`).toBeGreaterThan(compact.scrollClient);
         expect(compact.readerButtons, `${zoom}: the reader controls are present below the page`).toBeGreaterThan(0);
+        expect(compact.scrollTop, `${zoom}: the table starts at the top of the outer scroll`).toBe(0);
         // The end of the first page is reachable by scrolling the page itself.
         await active.evaluate(node => { node.scrollTo(0, node.scrollHeight); });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const pageEnd = await compactReport();
         expect(pageEnd.pageScrollTop, `${zoom}: the first page scrolls to its end`).toBeGreaterThan(0);
         expect(pageEnd.linesReadable, `${zoom}: the words at the end of the page are readable`).toBeGreaterThan(0);
+        expect(pageEnd.lastLineVisible, `${zoom}: the last actual story line is in view at the end of the page`).toBe(true);
         await active.evaluate(node => { node.scrollTo(0, 0); });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         expect(await hit(next), `${zoom}, before scrolling: Next takes the pointer`).toBe('');
@@ -999,11 +1004,13 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         await page.locator(`${ROOT} .bk-scroll`).evaluate(node => node.scrollTo(0, 0));
         await settle(page);
         expect(await hit(next), `${zoom}, back at the top: Next takes the pointer`).toBe('');
-        await page.mouse.click(Object.values(await centre(next)));
+        const nextPoint = await centre(next);
+        await page.mouse.click(nextPoint.x, nextPoint.y);
         await expect(active).toHaveAttribute('data-bk-page-index', '1');
         await expect.poll(async () => (await compactReport()).linesReadable, `${zoom}, page 2: story words are readable`).toBeGreaterThan(0);
         expect(await hit(previous), `${zoom}, page 2: Previous takes the pointer`).toBe('');
-        await page.mouse.click(Object.values(await centre(previous)));
+        const previousPoint = await centre(previous);
+        await page.mouse.click(previousPoint.x, previousPoint.y);
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
         await screenshot(page, info, `nvl-short-desktop-${parseInt(zoom)}`);
         const reader = left.locator('.bk-reader button:not([hidden])').first();
