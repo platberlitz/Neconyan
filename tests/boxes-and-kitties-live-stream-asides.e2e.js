@@ -312,6 +312,8 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
         });
         const firstWords = text => text.split(' ').slice(0, 5).join(' ');
         const expectPageFits = () => expect.poll(() => activeSlide.evaluate(slide => {
+            // The pager can rebuild its pages while the model writes; a page that is being replaced is measured again.
+            if (!slide.parentElement) return false;
             const track = slide.parentElement.getBoundingClientRect();
             const bounds = slide.getBoundingClientRect();
             return slide.scrollHeight - slide.clientHeight <= 1
