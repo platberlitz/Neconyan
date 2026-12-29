@@ -424,6 +424,73 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
     });
 }
 
+test('a tight Storyteller notice on a sideways Folio phone sits in the story column and opens and closes whole', async ({ app }, info) => {
+    test.setTimeout(180000);
+    const { page, show } = await openTurn(app, 'kamige', 'checks');
+    await show(667, 375, '100%', 'storybook-folio');
+    const notice = page.locator(`${ROOT} .bk-manuscript > .bk-table-notice`);
+    const card = notice.locator('.bk-storyteller-notice');
+    const more = notice.getByRole('button', { name: 'Read the whole notice', exact: true });
+    const active = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+    await expect(notice).toHaveAttribute('data-bk-tight', '');
+    await expect(card).toBeVisible();
+    const state = () => card.evaluate(node => {
+        const root = document.querySelector('#bk-root');
+        const rect = el => el.getBoundingClientRect();
+        const over = (a, b) => Boolean(a && b) && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+        const inside = (inner, outer) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+        const tabs = rect(root.querySelector('.bk-tabs'));
+        const frame = { left: 0, top: 0, right: innerWidth, bottom: tabs.top + 1 };
+        const cardBox = rect(node);
+        const status = root.querySelector('.bk-table-view > .bk-strip');
+        const statusBox = status?.getClientRects().length ? rect(status) : null;
+        const pageBox = rect(root.querySelector('.bk-story-pager .bk-page[data-bk-active="true"]'));
+        const faces = [...root.querySelectorAll('.bk-stage .bk-actor-slot[data-bk-fit="head"]:not([hidden]), .bk-gm-face, .bk-actor-sprite')]
+            .filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden').map(rect).filter(box => box.width > 1 && box.height > 1);
+        const text = node.querySelector('.bk-storyteller-notice-text');
+        const textBox = rect(text);
+        const actions = [...node.querySelectorAll('.bk-storyteller-notice-actions > button:not([hidden])')].map(el => {
+            const box = rect(el);
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return { box, hit: hit === el || el.contains(hit), width: box.width, height: box.height };
+        });
+        const toggle = node.querySelector('.bk-storyteller-notice-more');
+        const toggleBox = toggle ? rect(toggle) : null;
+        const toggleHit = toggleBox ? document.elementFromPoint(toggleBox.left + toggleBox.width / 2, toggleBox.top + toggleBox.height / 2) : null;
+        const open = 'bkOpen' in node.dataset;
+        return {
+            open,
+            expanded: toggle?.getAttribute('aria-expanded') ?? null,
+            onScreen: inside(rect(node.parentElement), frame) && inside(cardBox, frame),
+            statusClear: !over(cardBox, statusBox),
+            pageClear: !over(cardBox, pageBox),
+            facesClear: faces.length > 0 && faces.every(face => !over(cardBox, face)),
+            textWhole: !open || (text.scrollHeight <= text.clientHeight + 2 && text.scrollWidth <= text.clientWidth + 2 && inside(textBox, frame)),
+            actionsWhole: actions.length >= 3 && actions.every(action => action.hit && action.width >= 43.5 && action.height >= 43.5 && inside(action.box, frame)),
+            toggleWhole: Boolean(toggle?.getClientRects().length && toggleBox && (toggleHit === toggle || toggle.contains(toggleHit))),
+        };
+    });
+    const closed = await state();
+    expect(closed).toMatchObject({ open: false, expanded: 'false', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true });
+    await expect(active).not.toHaveClass(/bk-page--full-content/);
+    await expect.poll(async () => (await readPage(page)).problems).toEqual([]);
+    await more.tap();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => (await state()).open).toBe(true);
+    const opened = await state();
+    expect(opened).toMatchObject({ open: true, expanded: 'true', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true, textWhole: true });
+    expect(await card.locator('.bk-storyteller-notice-text').innerText()).toContain('The house rules judged your action.');
+    for (const name of ['Storyteller model', 'Connections', 'Dismiss']) await notice.getByRole('button', { name, exact: true }).tap({ trial: true });
+    await screenshot(page, info, 'folio-tight-notice-open');
+    await more.tap();
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(async () => (await state()).open).toBe(false);
+    const returned = await state();
+    expect(returned).toMatchObject({ open: false, expanded: 'false', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true });
+    await expect.poll(async () => (await readPage(page)).problems).toEqual([]);
+    await screenshot(page, info, 'folio-tight-notice-closed');
+});
+
 test('on a wide screen the names stand clear of the place title in Tactical Minimal', async ({ app }, info) => {
     test.setTimeout(300000);
     const { page, show } = await openTurn(app, 'kamige', false);
@@ -894,6 +961,7 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         const visible = node => Boolean(node?.getClientRects().length) && getComputedStyle(node).visibility !== 'hidden';
         const overlaps = (a, b) => Boolean(a && b) && a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
         const pageBox = box(page);
+        const scrollBox = box(scroll);
         const lineBoxes = [];
         const range = document.createRange();
         for (const node of page.querySelectorAll('.bk-bubble-text')) {
@@ -925,9 +993,10 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
             pageScrollTop: page.scrollTop,
             pageBottom: pageBox.bottom,
             trackHeight: track.clientHeight,
-            linesReadable: lineBoxes.filter(line => within(line, pageBox)).length,
+            linesReadable: lineBoxes.filter(line => within(line, pageBox) && within(line, scrollBox)).length,
+            lastLineVisible: lineBoxes.length > 0 && within(lineBoxes.at(-1), pageBox) && within(lineBoxes.at(-1), scrollBox),
             linesTotal: lineBoxes.length,
-            ruling: ruling ? { whole: within(rulingBox, pageBox), wide: !rulingSummary || rulingSummary.scrollWidth <= rulingSummary.clientWidth + 1 } : null,
+            ruling: ruling ? { whole: within(rulingBox, pageBox) && within(rulingBox, scrollBox), wide: !rulingSummary || rulingSummary.scrollWidth <= rulingSummary.clientWidth + 1 } : null,
             pagerBarTop: pagerBar.top,
             pagerDisplay: style(pager).display,
             manuscriptOverflow: style(manuscript).overflowY,
@@ -937,6 +1006,7 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
             facesCovered: faces.filter(face => overlaps(face, box(manuscript)) || overlaps(face, noticeBox) || overlaps(face, pagerBar)).length,
             leftHeight: left.getBoundingClientRect().height,
             stageHeight: stage.getBoundingClientRect().height,
+            scrollTop: scroll.scrollTop,
             scrollClient: scroll.clientHeight,
             scrollContent: scroll.scrollHeight,
             readerButtons: pager.querySelectorAll('.bk-reader button:not([hidden])').length,
@@ -967,12 +1037,14 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         expect(compact.stageHeight, `${zoom}: the stage stays the height of the first screen`).toBeLessThanOrEqual(compact.scrollClient + 1);
         expect(compact.scrollContent, `${zoom}: the outer table scrolls to the controls and sheet`).toBeGreaterThan(compact.scrollClient);
         expect(compact.readerButtons, `${zoom}: the reader controls are present below the page`).toBeGreaterThan(0);
+        expect(compact.scrollTop, `${zoom}: the table starts at the top of the outer scroll`).toBe(0);
         // The end of the first page is reachable by scrolling the page itself.
         await active.evaluate(node => { node.scrollTo(0, node.scrollHeight); });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const pageEnd = await compactReport();
         expect(pageEnd.pageScrollTop, `${zoom}: the first page scrolls to its end`).toBeGreaterThan(0);
         expect(pageEnd.linesReadable, `${zoom}: the words at the end of the page are readable`).toBeGreaterThan(0);
+        expect(pageEnd.lastLineVisible, `${zoom}: the last actual story line is in view at the end of the page`).toBe(true);
         await active.evaluate(node => { node.scrollTo(0, 0); });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         expect(await hit(next), `${zoom}, before scrolling: Next takes the pointer`).toBe('');
@@ -999,11 +1071,13 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         await page.locator(`${ROOT} .bk-scroll`).evaluate(node => node.scrollTo(0, 0));
         await settle(page);
         expect(await hit(next), `${zoom}, back at the top: Next takes the pointer`).toBe('');
-        await page.mouse.click(Object.values(await centre(next)));
+        const nextPoint = await centre(next);
+        await page.mouse.click(nextPoint.x, nextPoint.y);
         await expect(active).toHaveAttribute('data-bk-page-index', '1');
         await expect.poll(async () => (await compactReport()).linesReadable, `${zoom}, page 2: story words are readable`).toBeGreaterThan(0);
         expect(await hit(previous), `${zoom}, page 2: Previous takes the pointer`).toBe('');
-        await page.mouse.click(Object.values(await centre(previous)));
+        const previousPoint = await centre(previous);
+        await page.mouse.click(previousPoint.x, previousPoint.y);
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
         await screenshot(page, info, `nvl-short-desktop-${parseInt(zoom)}`);
         const reader = left.locator('.bk-reader button:not([hidden])').first();
