@@ -584,11 +584,17 @@ test('NVL Overlay on a phone shows every name, the portrait and the story apart,
 
     // On a short screen the portrait takes the room of the names on the pages without them.
     const figure = fs.readFileSync(new URL('./fixtures/bk-stage/viktor-novak-neutral.webp', import.meta.url)).toString('base64');
-    await page.evaluate(async data => {
+    // The Game Master may stand there instead of the Persona, so both wear the picture whose face is measured below.
+    const uploads = await page.evaluate(async data => {
+        const { GM_EXPRESSIONS } = await import('/scripts/boxes-and-kitties/shared/gm-face.js');
         const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
         const api = createApi({ kind: () => 'kamige' });
         const [{ id }] = (await api.overview()).active;
-        await api.uploadCampaignAsset(id, { kind: 'sprite', slot: 'pc:neutral', data, mime: 'image/webp', label: 'Viktor' });
+        const made = [];
+        for (const slot of ['pc:neutral', ...GM_EXPRESSIONS.map(face => `gm:${face}`)]) {
+            made.push(JSON.stringify(await api.uploadCampaignAsset(id, { kind: 'sprite', slot, data, mime: 'image/webp', label: 'Viktor' })).match(/upl-[a-z0-9-]+/)[0]);
+        }
+        return made;
     }, `data:image/webp;base64,${figure}`);
     await page.setViewportSize({ width: 360, height: 640 });
     await page.reload();
@@ -613,10 +619,11 @@ test('NVL Overlay on a phone shows every name, the portrait and the story apart,
         // Somebody without a picture speaks from an initials badge.
         if (await page.locator(`${ROOT} .bk-stage-crest`).isVisible()) return;
         seen = true;
-        await expect.poll(() => page.locator(`${ROOT} .bk-left`).evaluate(left => {
+        await expect.poll(() => page.locator(`${ROOT} .bk-left`).evaluate((left, ids) => {
             const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
             const shown = [...left.querySelectorAll('.bk-actor-slot')].filter(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0.99);
-            const picture = shown[0]?.querySelector('img')?.getBoundingClientRect();
+            const image = shown[0]?.querySelector('img');
+            const picture = image?.getBoundingClientRect();
             if (shown.length !== 1 || !picture?.width) return { portraits: shown.length };
             const frame = shown[0].getBoundingClientRect();
             // Where the face is in this picture, from brow to chin, as measured on the file itself.
@@ -627,12 +634,13 @@ test('NVL Overlay on a phone shows every name, the portrait and the story apart,
             title.selectNodeContents(left.querySelector('.bk-scene-title'));
             return {
                 portraits: 1,
+                measured: ids.some(id => image.src.includes(id)),
                 round: getComputedStyle(shown[0]).borderRadius === '50%',
                 wholeFace: [[face.left, y], [face.right, y], [x, face.top], [x, face.bottom]].every(inFrame),
                 onTitle: [...title.getClientRects()].some(box => over(frame, box)),
                 onStory: [...left.querySelectorAll('.bk-page[data-bk-active="true"], .bk-pager-bar, .bk-reader')].some(node => over(frame, node.getBoundingClientRect())),
             };
-        }), { message: 'the portrait on a page without the names' }).toEqual({ portraits: 1, round: true, wholeFace: true, onTitle: false, onStory: false });
+        }, uploads), { message: 'the portrait on a page without the names' }).toEqual({ portraits: 1, measured: true, round: true, wholeFace: true, onTitle: false, onStory: false });
         await screenshot(page, info, 'nvl-small-portrait');
         return false;
     });
