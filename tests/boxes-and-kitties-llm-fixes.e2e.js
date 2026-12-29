@@ -311,7 +311,7 @@ for (const device of ['phone', 'desktop']) {
             const after = await pager.boundingBox();
             if (inStory) {
                 // Dismissing it gives that room back to the story at once, without moving the words.
-                expect(Math.abs(after.y - (withNotice.y - hostRoom)), 'the pager grows by the room the notice took').toBeLessThanOrEqual(1);
+                expect(Math.abs(after.y - (withNotice.y - hostRoom)), `the pager grows by the room the notice took: ${JSON.stringify({ before: withNotice, room: hostRoom, after })}`).toBeLessThanOrEqual(1);
                 expect(Math.abs(after.height - (withNotice.height + hostRoom))).toBeLessThanOrEqual(1);
                 expect([after.x, after.width]).toEqual([withNotice.x, withNotice.width]);
             } else expect(after).toEqual(withNotice);
