@@ -14,6 +14,7 @@ import { getSettings, EXTENSION_NAME, DEFAULT_ASSISTANT_PROMPT } from './config.
 import { syncReasoningFromSwipeInfo, error, isValidMessageId } from './utils.js';
 import { updateMessageSwipeUI } from './ui.js';
 import { isImageInputIssue } from '../../../prompt-media-policy.js';
+import { uiText } from '../../../ui-text.js';
 
 /**
  * Ask the server to add one unselected swipe to the chosen message, if a
@@ -602,7 +603,7 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
         const assistantMessage = chat[chat.length - 1];
 
         if (!assistantMessage || assistantMessage.is_user) {
-            throw new Error('No assistant message generated');
+            throw new Error(uiText('No assistant message generated'));
         }
 
         // Capture text and reasoning from assistant message BEFORE cleanup
@@ -785,7 +786,7 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
             // original swipe (Deep Swipe always keeps swipe visible). The new swipe's
             // reasoning is stored in swipe_info[newSwipeIndex].extra via the push above.
         } else {
-            throw new Error('Generation failed: no text received');
+            throw new Error(uiText('Generation failed: no text received'));
         }
 
         // Remove waiting toast

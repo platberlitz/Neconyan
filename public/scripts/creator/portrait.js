@@ -104,7 +104,7 @@ export function renderPortrait(workspace, main) {
             if (controller.signal.aborted) return;
             if (!image?.url) throw new Error(uiText('No image was returned. Your text draft is still saved.'));
             const url = new URL(image.url, location.href);
-            if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== location.origin) throw new Error('The image provider must return a local image.');
+            if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== location.origin) throw new Error(uiText('The image provider must return a local image.'));
             const response = await fetch(url, { signal: controller.signal });
             if (!response.ok) throw new Error(uiText('The generated portrait could not be loaded.'));
             await add(await response.blob(), 'Generated portrait');

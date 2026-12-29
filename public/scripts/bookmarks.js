@@ -658,7 +658,7 @@ function registerBookmarksSlashCommands() {
             const mainChat = await backToMainChat();
             return mainChat ?? '';
         },
-        helpString: 'Exit the checkpoint chat.<br />If not in a checkpoint chat, returns empty string.',
+        helpString: `${uiText('Exit the checkpoint chat.')}<br />${uiText('If not in a checkpoint chat, returns empty string.')}`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'checkpoint-parent',
@@ -667,7 +667,7 @@ function registerBookmarksSlashCommands() {
             const mainChatName = getMainChatName();
             return mainChatName ?? '';
         },
-        helpString: 'Get the name of the parent chat for this checkpoint.<br />If not in a checkpoint chat, returns empty string.',
+        helpString: `${uiText('Get the name of the parent chat for this checkpoint.')}<br />${uiText('If not in a checkpoint chat, returns empty string.')}`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'checkpoint-get',

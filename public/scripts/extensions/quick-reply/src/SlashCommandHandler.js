@@ -13,6 +13,8 @@ import { isTrueBoolean } from '../../../utils.js';
 import { QuickReplyApi } from '../api/QuickReplyApi.js';
 import { QuickReply } from './QuickReply.js';
 import { QuickReplySet } from './QuickReplySet.js';
+import { uiText } from '../../../ui-text.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 
 /** Shows an error as a finished sentence, so a name in it stays as written. */
 function showError(error) {
@@ -96,7 +98,7 @@ export class SlashCommandHandler {
                 toastr.warning('The /qrset command is old and will stop working. Use /qr-set, /qr-set-on, or /qr-set-off instead.');
                 return '';
             },
-            helpString: '<strong>DEPRECATED</strong> – The command /qrset has been deprecated. Use /qr-set, /qr-set-on, and /qr-set-off instead.',
+            helpString: `<strong>DEPRECATED</strong> ${uiText('– The command /qrset has been deprecated. Use /qr-set, /qr-set-on, and /qr-set-off instead.')}`,
         }));
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'qr-set',
             callback: (args, value) => {
@@ -691,8 +693,8 @@ export class SlashCommandHandler {
              * @param {string} value
              */
             callback: (args, value) => {
-                if (!args.from) throw new Error('/import requires from= to be set.');
-                if (!value) throw new Error('/import requires the unnamed argument to be set.');
+                if (!args.from) throw new Error(uiText('/import requires from= to be set.'));
+                if (!value) throw new Error(uiText('/import requires the unnamed argument to be set.'));
                 let qr = [...this.api.listGlobalSets(), ...this.api.listChatSets()]
                     .map(it => this.api.getSetByName(it)?.qrList ?? [])
                     .flat()
@@ -739,7 +741,7 @@ export class SlashCommandHandler {
                             i += 2;
                         }
                         const pick = candidates.find(it => it.key == srcName);
-                        if (!pick) throw new Error(`No scoped closure named "${srcName}" found in "${args.from}"`);
+                        if (!pick) throw new Error(formatLocaleSlots(uiText('No scoped closure named "${0}" found in "${1}"'), srcName, args.from));
                         if (args._scope.existsVariableInScope(dstName)) {
                             args._scope.setVariable(dstName, pick.value);
                         } else {

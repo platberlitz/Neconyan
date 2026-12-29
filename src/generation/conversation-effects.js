@@ -63,7 +63,7 @@ export function readConversationTarget(request, target) {
     if (!saved.ok) conflict('The Conversation settings could not be read.');
     const store = ensureConversationStore(saved.data, normalizeGroup);
     const branch = store.characters[key]?.branches?.[target.branchId];
-    if (!branch || !Array.isArray(branch.messages)) conflict('The Conversation branch no longer exists.');
+    if (!branch || !Array.isArray(branch.messages)) conflict(uiText('The Conversation branch no longer exists.'));
     const permission = authorizeConversationGroup(request, store, target.avatar, target.groupId, target.personaId, normalizeConversationSettings);
     if (!permission.authorized) conflict('The Conversation group is no longer available to this persona.');
     return { store, branch, group: permission.group, settings: saved.data, version: getSettingsVersion(saved.data) };

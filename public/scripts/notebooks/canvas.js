@@ -503,7 +503,7 @@ export function createCanvasView(app, container) {
             const body = node.type === 'text' ? node.text.slice(0, 1200) : preview?.nodes?.find(data => data.id === node.id)?.excerpt;
             if (body) item.append(h('pre', { class: 'notes-canvas-excerpt', text: body }));
             const metadata = preview?.nodes?.find(data => data.id === node.id);
-            const controls = h('div', { class: 'notes-canvas-card-controls' }, button('Edit card', () => { if (current()) void editNode(node.id); }, { disabled: saving }),
+            const controls = h('div', { class: 'notes-canvas-card-controls' }, button(translate('Edit card', 'scoped.notes.edit_card', { fallbackKey: 'Edit card' }), () => { if (current()) void editNode(node.id); }, { disabled: saving }),
                 button('Remove card', () => { if (current()) change([{ type: 'remove-node', id: node.id }]); }, { disabled: saving }));
             if (node.type === 'file' && metadata?.noteId) controls.append(button('Open note', () => { if (current() && view.canLeave()) void app.openNote(scope.notebookId, metadata.noteId, { pushBack: true, fragment: metadata.fragment }); }));
             if (node.type === 'link' && metadata?.url) controls.append(h('a', { class: 'menu_button notes-button', href: metadata.url, target: '_blank', rel: 'noopener noreferrer nofollow', referrerpolicy: 'no-referrer', text: 'Open web address' }));
@@ -515,7 +515,7 @@ export function createCanvasView(app, container) {
             const connections = h('div', { class: 'notes-canvas-connections' }, h('h3', {
                 text: translate('Connections', 'scoped.links.connections'), 'data-i18n-ignore': '',
             }));
-            for (const edge of document.edges) connections.append(h('div', { class: 'notes-canvas-connection' }, h('span', { text: edge.label || 'Connection', 'data-i18n-ignore': edge.label ? '' : null }),
+            for (const edge of document.edges) connections.append(h('div', { class: 'notes-canvas-connection' }, h('span', { text: edge.label || translate('Connection', 'scoped.notes.connection', { fallbackKey: 'Connection' }), 'data-i18n-ignore': '' }),
                 h('div', { class: 'notes-nav-actions' },
                     button('Edit connection', () => { if (current()) void edgeEditor(edge); }, { disabled: saving }),
                     button('Remove connection', () => { if (current()) change([{ type: 'remove-edge', id: edge.id }]); }, { disabled: saving }))));

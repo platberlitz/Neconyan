@@ -902,8 +902,10 @@ async function downloadOllamaModel() {
             return;
         }
 
-        const html = `Enter a model tag, for example <code>llama2:latest</code>.<br>
-        See <a target="_blank" rel="noopener noreferrer" href="https://ollama.ai/library">Library</a> for available models.`;
+        const library = t`See <a>Library</a> for available models.`
+            .replace('<a>', '<a target="_blank" rel="noopener noreferrer" href="https://ollama.ai/library">');
+        const html = `${t`Enter a model tag, for example <code>llama2:latest</code>.`}<br>
+        ${library}`;
         const name = await callGenericPopup(html, POPUP_TYPE.INPUT, '', { okButton: 'Download' });
 
         if (!name) {

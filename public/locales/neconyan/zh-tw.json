@@ -15433,7 +15433,7 @@
   "Enables system prompt.": "啟用系統提示詞。",
   "Disables system prompt": "停用系統提示詞",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "取得目前的系統提示詞狀態。如果提供參數，則會設定系統提示詞狀態。",
-  "Generic system message. User `text` parameter to override the contents": "通用系統訊息。使用 `text` 參數可覆寫內容",
+  "Generic system message. Use `text` parameter to override the contents": "通用系統訊息。使用 `text` 參數可覆寫內容",
   "Character ${0} not found.": "找不到角色 ${0}。",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "你已有現存的標籤。如果備份中包含這些標籤，是否要讓備份覆蓋其設定（名稱、顏色、資料夾狀態等）？",
   "Tag map for key ${0} is invalid: ${1}.": "鍵值 ${0} 的標籤對應無效：${1}。",

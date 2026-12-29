@@ -16595,7 +16595,7 @@
   "Enables system prompt.": "Вмикає системний промпт.",
   "Disables system prompt": "Вимикає системний промпт",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "Отримує поточний стан системного промпту. Якщо передано аргумент, встановлює стан системного промпту.",
-  "Generic system message. User `text` parameter to override the contents": "Загальне системне повідомлення. Використовуй параметр `text`, щоб замінити вміст",
+  "Generic system message. Use `text` parameter to override the contents": "Загальне системне повідомлення. Використовуй параметр `text`, щоб замінити вміст",
   "Character ${0} not found.": "Персонажа ${0} не знайдено.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "У тебе вже є теги. Якщо резервна копія містить якісь із них, перезаписати їхні налаштування (назву, колір, стан папки тощо) даними з копії?",
   "Tag map for key ${0} is invalid: ${1}.": "Мапа тегів для ключа ${0} недійсна: ${1}.",

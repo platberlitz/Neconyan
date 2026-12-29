@@ -630,14 +630,16 @@ function wireBrowser(popup, health, options, hooks = {}) {
 
     // The search box doubles as the URL-import entry, so its name has to say so.
     if (urlSources.length > 0) {
-        const name = usable.length > 0
+        const name = translate(usable.length > 0
             ? 'Search character cards or paste a card URL'
-            : 'Paste a card URL';
+            : 'Paste a card URL');
         setText(dom.queryLabel, name);
         dom.query.setAttribute('aria-label', name);
+        // Kept in English: applySourceCapabilities() translates it each time it puts it back.
+        if (usable.length > 0) state.queryPlaceholder = 'Search cards, or paste a card URL';
         dom.query.setAttribute('placeholder', usable.length > 0
-            ? 'Search cards, or paste a card URL'
-            : `Paste a card URL (${urlSourceLabels.join(', ')})`);
+            ? translate(state.queryPlaceholder)
+            : hostT`Paste a card URL (${urlSourceLabels.join(', ')})`);
     }
 
     // Use the same input path as typing, including URL-only mode and cancelling
@@ -1102,9 +1104,9 @@ function wireBrowser(popup, health, options, hooks = {}) {
         dom.sort.hidden = sorts.length <= 1;
 
         state.queryPlaceholder ??= dom.query.getAttribute('placeholder') ?? '';
-        dom.query.setAttribute('placeholder', state.source.capabilities?.query === false
+        dom.query.setAttribute('placeholder', translate(state.source.capabilities?.query === false
             ? 'Paste a card URL'
-            : state.queryPlaceholder);
+            : state.queryPlaceholder));
 
         // Never imply filtering that the source cannot actually do.
         const canFilter = state.source.capabilities?.sfwToggle === true;
@@ -1442,7 +1444,7 @@ function wireBrowser(popup, health, options, hooks = {}) {
         setText(dom.filtersBadge, String(active));
         dom.filtersClear.disabled = active === 0;
         // The badge is a bare number; give the toggle itself the full name.
-        dom.filtersToggle.setAttribute('aria-label', active === 0 ? 'Filters' : `Filters, ${active} active`);
+        dom.filtersToggle.setAttribute('aria-label', active === 0 ? translate('Filters') : hostT`Filters, ${active} active`);
     }
 
     function resetSearch() {

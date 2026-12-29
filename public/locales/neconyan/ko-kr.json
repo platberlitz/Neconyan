@@ -16429,7 +16429,7 @@
   "Enables system prompt.": "시스템 프롬프트를 활성화해.",
   "Disables system prompt": "시스템 프롬프트를 비활성화해",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "현재 시스템 프롬프트 상태를 가져와. 인수를 지정하면 시스템 프롬프트 상태를 설정해.",
-  "Generic system message. User `text` parameter to override the contents": "일반 시스템 메시지야. `text` 매개변수로 내용을 재정의할 수 있어",
+  "Generic system message. Use `text` parameter to override the contents": "일반 시스템 메시지야. `text` 매개변수로 내용을 재정의할 수 있어",
   "Character ${0} not found.": "캐릭터 ${0}을(를) 찾을 수 없어.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "기존 태그가 있어요. 백업에 동일한 태그가 포함되어 있다면, 백업 데이터로 해당 태그의 설정(이름, 색상, 폴더 상태 등)을 덮어쓸까요?",
   "Tag map for key ${0} is invalid: ${1}.": "키 ${0}의 태그 맵이 올바르지 않아요: ${1}.",

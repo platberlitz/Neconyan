@@ -15,6 +15,7 @@ import { SlashCommandScope } from '../../slash-commands/SlashCommandScope.js';
 import { cancelDebounce, collapseSpaces, getUniqueName, isFalseBoolean, isTrueBoolean, uuidv4, waitUntilCondition } from '../../utils.js';
 import { t, translate } from '../../i18n.js';
 import { formatLocaleSlots } from '../../localization-format.js';
+import { uiText } from '../../ui-text.js';
 import { getSecretLabelById } from '../../secrets.js';
 import { beginBlankProfileProxy, chat_completion_sources, endBlankProfileProxy, maybeApplyModelSamplingProfile, oai_settings, selectBlankProfileProxy, selected_custom_endpoint_preset, syncCustomEndpointPresetSelectionBySecretId } from '../../openai.js';
 import { performFuzzySearch } from '/scripts/power-user.js';
@@ -1935,7 +1936,7 @@ export async function init() {
 
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'profile',
-        helpString: 'Switch to a connection profile or return the name of the current profile in no argument is provided. Use <code>&lt;None&gt;</code> to switch to no profile.',
+        helpString: t`Switch to a connection profile or return the name of the current profile if no argument is provided. Use <code>&lt;None&gt;</code> to switch to no profile.`,
         returns: 'name of the profile',
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
@@ -2143,7 +2144,7 @@ export async function init() {
                 defaultValue: '3000',
                 enumList: [
                     new SlashCommandEnumValue('infinite', 'Keep the streaming display open until manually closed', 'command', '♾️'),
-                    new SlashCommandEnumValue('any delay in seconds', null, 'number', '⌚', () => true, input => input),
+                    new SlashCommandEnumValue(uiText('any delay in seconds'), null, 'number', '⌚', () => true, input => input),
                 ],
             }),
             SlashCommandNamedArgument.fromProps({

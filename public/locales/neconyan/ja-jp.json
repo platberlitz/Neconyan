@@ -16582,7 +16582,7 @@
   "Enables system prompt.": "システムプロンプトを有効にします。",
   "Disables system prompt": "システムプロンプトを無効にします",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "現在のシステムプロンプトの状態を取得します。引数を指定すると、システムプロンプトの状態を設定します。",
-  "Generic system message. User `text` parameter to override the contents": "汎用システムメッセージ。内容を上書きするには `text` パラメータを使用してください",
+  "Generic system message. Use `text` parameter to override the contents": "汎用システムメッセージ。内容を上書きするには `text` パラメータを使用してください",
   "Character ${0} not found.": "キャラクター ${0} が見つかりません。",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "既存のタグがあります。バックアップにそれらのタグが含まれている場合、その設定（名前、色、フォルダー状態など）を上書きしますか？",
   "Tag map for key ${0} is invalid: ${1}.": "キー ${0} のタグマップが無効です: ${1}。",

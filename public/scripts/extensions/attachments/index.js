@@ -8,6 +8,7 @@ import { enumIcons } from '../../slash-commands/SlashCommandCommonEnumsProvider.
 import { SlashCommandEnumValue, enumTypes } from '../../slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandExecutor } from '../../slash-commands/SlashCommandExecutor.js';
 import { SlashCommandParser } from '../../slash-commands/SlashCommandParser.js';
+import { uiText } from '../../ui-text.js';
 
 /**
  * List of attachment sources
@@ -261,7 +262,7 @@ export async function init() {
          * */
         attachments: (returnField = 'name', fallbackSource = 'chat') => (/** @type {SlashCommandExecutor} */ executor) => {
             const source = executor.namedArgumentList.find(it => it.name == 'source')?.value ?? fallbackSource;
-            if (source instanceof SlashCommandClosure) throw new Error('Argument \'source\' does not support closures');
+            if (source instanceof SlashCommandClosure) throw new Error(uiText('Argument \'source\' does not support closures'));
             const attachments = getAttachments(source);
 
             return attachments.map(attachment => new SlashCommandEnumValue(

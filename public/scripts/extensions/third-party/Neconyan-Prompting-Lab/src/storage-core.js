@@ -13,6 +13,8 @@ import {
     normalizeRun,
     normalizeSuite,
 } from './schema.js';
+import { uiText } from '../../../../ui-text.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
 
 const OLD_LOG_PREFIX = 'ledger:';
 const OLD_LOG_INDEX = 'index:ledger';
@@ -504,7 +506,7 @@ export function createPromptingStorage(initialStore) {
             const value = await target.getItem(`${STORE_PREFIX.SUITE}${id}`);
             const current = value ? migrateSuite(value) : null;
             if (!current) {
-                throw new Error(`Suite "${id}" was not found.`);
+                throw new Error(formatLocaleSlots(uiText('Suite "${0}" was not found.'), String(id)));
             }
             const draft = structuredClone(current);
             const result = await updater(draft);

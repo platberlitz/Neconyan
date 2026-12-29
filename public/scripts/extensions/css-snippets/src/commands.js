@@ -1,5 +1,6 @@
 import { findSnippetByName, isTrueFlag, readBooleanArgument, toSnippetJson } from './store.js';
 import { createSnippet, deleteSnippet, getCtx, getCurrentContext, getSettings, saveSnippet } from './runtime.js';
+import { uiText } from '../../../ui-text.js';
 
 let registered = false;
 
@@ -83,7 +84,7 @@ export function registerCommands({ isActive, openManager }) {
         name: 'csss-on',
         callback: (args, value) => setDisabled(args, value, false, isActive),
         namedArgumentList: [quietArgument()],
-        unnamedArgumentList: [nameArgument('name of the snippet to enable')],
+        unnamedArgumentList: [nameArgument(uiText('name of the snippet to enable'))],
         helpString: 'Enable a CSS snippet.',
     }));
 
@@ -91,7 +92,7 @@ export function registerCommands({ isActive, openManager }) {
         name: 'csss-off',
         callback: (args, value) => setDisabled(args, value, true, isActive),
         namedArgumentList: [quietArgument()],
-        unnamedArgumentList: [nameArgument('name of the snippet to disable')],
+        unnamedArgumentList: [nameArgument(uiText('name of the snippet to disable'))],
         helpString: 'Disable a CSS snippet.',
     }));
 
@@ -147,7 +148,7 @@ export function registerCommands({ isActive, openManager }) {
             return '';
         },
         namedArgumentList: [quietArgument()],
-        unnamedArgumentList: [nameArgument('name of the snippet to delete')],
+        unnamedArgumentList: [nameArgument(uiText('name of the snippet to delete'))],
         helpString: 'Delete a CSS snippet.',
     }));
 
@@ -177,7 +178,7 @@ export function registerCommands({ isActive, openManager }) {
                 defaultValue: 'false',
             }),
         ],
-        unnamedArgumentList: [nameArgument('name of the snippet to get')],
+        unnamedArgumentList: [nameArgument(uiText('name of the snippet to get'))],
         returns: 'CSS content or JSON of the snippet',
         helpString: `
             <div>Get the CSS content of a snippet, or the whole snippet as JSON with <code>all=</code>.</div>
@@ -234,7 +235,7 @@ export function registerCommands({ isActive, openManager }) {
             SlashCommandNamedArgument.fromProps({ name: 'disabled', description: 'whether the snippet is disabled', typeList: [ARGUMENT_TYPE.BOOLEAN], enumList: ['true', 'false'] }),
             SlashCommandNamedArgument.fromProps({ name: 'global', description: 'whether the snippet is applied globally', typeList: [ARGUMENT_TYPE.BOOLEAN], enumList: ['true', 'false'] }),
             SlashCommandNamedArgument.fromProps({ name: 'theme', description: 'whether the snippet is applied to the current theme', typeList: [ARGUMENT_TYPE.BOOLEAN], enumList: ['true', 'false'] }),
-            booleanArgument('create', 'create the snippet if it does not exist', 'false'),
+            booleanArgument('create', uiText('create the snippet if it does not exist'), 'false'),
             quietArgument(),
         ],
         unnamedArgumentList: [

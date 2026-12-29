@@ -1,6 +1,7 @@
 import { chatPatchBaseFor, composeFullBody, composePatchBody, markChatPatchUnsupported, planChatPatch, refuseChatPatchBase, rememberChatPatchBase, savedMessageFingerprints, savedMessagesOf, SavedMessage, snapshotChatMessages } from './chat-patch-save.js';
 import { applySettings, mergeServerWrites, setVisibility } from './chat-server-writes.js';
 import { isNativeAppBackgrounded, onNativeAppLifecycle } from './native-app-lifecycle.js';
+import { uiText } from './ui-text.js';
 
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const HASH = /^[a-f0-9]{64}$/;
@@ -42,7 +43,7 @@ function createAttemptAbortError(reason) {
         ? 'Chat save request was interrupted while the app was in the background.'
         : reason === 'binding'
             ? 'Chat save request was interrupted because the account changed.'
-            : 'Chat save request timed out before the server replied.');
+            : uiText('Chat save request timed out before the server replied.'));
     error.name = 'AbortError';
     error.code = 'ROLEPLAY_SAVE_ABORTED';
     error.reason = reason;

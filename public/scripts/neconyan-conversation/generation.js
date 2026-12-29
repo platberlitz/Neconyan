@@ -11,6 +11,7 @@ import { cancelNativeConversationJob, waitForNativeConversationJob } from './nat
 import { scheduleTimelineRender } from './render-scheduler.js';
 import { conversationState } from './state.js';
 import { syncConversationHistoryButtonsForEditState } from './timeline-window.js';
+import { uiText } from '../ui-text.js';
 
 let activeConversationEditor = null;
 
@@ -82,10 +83,10 @@ export async function submitConversationRewrite(mode, messageId, options, assist
     const response = await requestConversationBinding('rewrite/submit', { ...scope, bindingRequest, options: requestOptions,
         mode, messageId, submissionKey: createConversationSubmissionKey(mode), acknowledgement: bindingRequest.acknowledgement,
         timeZone: getDeviceTimeZone() }, account);
-    if (!response?.job?.id) throw new Error('The server did not accept the rewrite.');
+    if (!response?.job?.id) throw new Error(uiText('The server did not accept the rewrite.'));
     const job = await waitForNativeConversationJob(response.job.id, account);
     if (!job) return null;
-    if (job.state !== 'completed') throw conversationJobError(job, 'The rewrite did not finish.');
+    if (job.state !== 'completed') throw conversationJobError(job, uiText('The rewrite did not finish.'));
     return { messageId, job };
 }
 
@@ -100,7 +101,7 @@ export async function submitConversationSelfie({ avatar, speakerAvatar = avatar,
     const response = await requestConversationBinding('selfie/submit', { ...scope, bindingRequest,
         context: String(context || '').trim(), ...(sourceMessageId ? { sourceMessageId: String(sourceMessageId) } : {}),
         submissionKey: createConversationSubmissionKey('selfie'), acknowledgement: bindingRequest.acknowledgement }, account);
-    if (!response?.job?.id) throw new Error('The server did not accept the selfie.');
+    if (!response?.job?.id) throw new Error(uiText('The server did not accept the selfie.'));
     // The pending image bubble's Stop button cancels the server job; anything
     // already posted stays.
     const pending = { abort: () => cancelNativeConversationJob(response.job.id).catch(() => {}) };
@@ -111,7 +112,7 @@ export async function submitConversationSelfie({ avatar, speakerAvatar = avatar,
         const job = await waitForNativeConversationJob(response.job.id, account);
         if (!job) return null;
         if (job.state === 'cancelled') return job;
-        if (job.state !== 'completed') throw conversationJobError(job, 'The selfie did not finish.');
+        if (job.state !== 'completed') throw conversationJobError(job, uiText('The selfie did not finish.'));
         return job;
     } finally {
         if (conversationState.imageGenerationAbortController === pending) {

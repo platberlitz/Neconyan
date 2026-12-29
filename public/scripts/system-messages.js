@@ -80,11 +80,11 @@ export async function initSystemMessages() {
         }),
         /** @type {ChatMessage} */
         empty: lodash.merge(structuredClone(defaultMessage), {
-            mes: 'No one hears you. <b>Hint&#58;</b> add more members to the group!',
+            mes: t`No one hears you. <b>Hint&#58;</b> add more members to the group!`,
         }),
         /** @type {ChatMessage} */
         generic: lodash.merge(structuredClone(defaultMessage), {
-            mes: 'Generic system message. User `text` parameter to override the contents',
+            mes: 'Generic system message. Use `text` parameter to override the contents',
         }),
         /** @type {ChatMessage} */
         welcome_prompt: lodash.merge(structuredClone(defaultMessage), {

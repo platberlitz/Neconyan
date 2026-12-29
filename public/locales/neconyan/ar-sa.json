@@ -16582,7 +16582,7 @@
   "Enables system prompt.": "تفعيل موجه النظام.",
   "Disables system prompt": "تعطيل موجه النظام",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "يجلب حالة موجه النظام الحالية. إذا تم تقديم وسيطة، فسيقوم بتعيين حالته.",
-  "Generic system message. User `text` parameter to override the contents": "رسالة نظام عامة. استخدم المعامل `text` لتجاوز المحتوى",
+  "Generic system message. Use `text` parameter to override the contents": "رسالة نظام عامة. استخدم المعامل `text` لتجاوز المحتوى",
   "Character ${0} not found.": "لم يتم العثور على الشخصية ${0}.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "لديك وسوم حالية. إذا كانت النسخة الاحتياطية تحتوي على أي من هذه الوسوم، فهل تريد استبدال إعداداتها (الاسم، اللون، حالة المجلد، إلخ)؟",
   "Tag map for key ${0} is invalid: ${1}.": "خريطة الوسم للمفتاح ${0} غير صالحة: ${1}.",

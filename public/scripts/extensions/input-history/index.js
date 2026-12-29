@@ -113,7 +113,7 @@ SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'inputhistory
             isRequired: false,
         }),
     ],
-    helpString: 'Change Input History configuration. Use <code>get=true</code> to retrieve the current value.',
+    helpString: t`Change Input History configuration. Use <code>get=true</code> to retrieve the current value.`,
 }));
 
 SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: 'inputhistory-add',
