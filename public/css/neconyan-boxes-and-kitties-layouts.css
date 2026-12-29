@@ -348,16 +348,18 @@
   .bk-stage-crest span { padding: .125rem .375rem; line-height: 1.2; overflow-wrap: anywhere; }
   .bk-manuscript.bk-manuscript { grid-area: 1 / 2; position: relative; inset: auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; max-height: none; width: auto; margin: 0; padding: .375rem .5rem; overflow: hidden; }
   :is(.bk-story, .bk-pager) { display: flex; flex: 1 1 0; flex-direction: column; min-height: 0; gap: .3125rem; }
+  .bk-manuscript.bk-manuscript > .bk-story.bk-story { min-height: 0; }
   .bk-story-pager .bk-pages { container-type: size; flex: 1 1 0; min-height: 0; align-items: start; }
   .bk-story-pager .bk-page[data-bk-active='true'] { max-height: 100cqh; }
   :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
   .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
   /* Large text: one row of icons, the same on every page, leaves the lines their room. */
   @container (width <= 38rem) {
+   .bk-left.bk-left { grid-template-columns: minmax(0, 31%) minmax(0, 1fr); }
    .bk-scene-title { font-size: 1.25rem; }
    .bk-scene-location { display: none; }
    .bk-stage-crest { font-size: .875rem; }
-   .bk-story-pager { display: grid; grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; column-gap: .25rem; row-gap: 0; }
+   .bk-story-pager.bk-story-pager { display: grid; grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; column-gap: .25rem; row-gap: 0; }
    .bk-story-pager > :is(.bk-pages, .bk-working-dock, .bk-bond-why) { grid-column: 1 / -1; min-width: 0; }
    .bk-story-pager > .bk-pages { grid-row: 1; }
    .bk-story-pager > .bk-working-dock { grid-row: 2; }

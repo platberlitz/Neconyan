@@ -117,7 +117,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 58.75 KiB (60,063 B measured) so notices, names and buttons leave the story its room on small screens.
         // Raised to 60.25 KiB (61,620 B measured) so names and closed notices keep off faces at large text.
         // Raised to 61.375 KiB (62,814 B measured) so page buttons keep their place and names make room for a face at large text.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(61.375 * KIB);
+        // Raised to 61.625 KiB (62,978 B measured) so Casebook Column keeps its page buttons on a sideways phone.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(61.625 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
