@@ -686,7 +686,11 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
             }
             if (kind === 'campaign') {
                 expect(met.buttons, `${layout}: the reroll is met`).toContain(REROLL);
-                expect(met.cards.some(text => text.includes('Battle: Fight')), `${layout}: 'Battle: Fight' stands on one of its pages; pages held ${JSON.stringify(met.cards.map(text => text.slice(0, 80)))}`).toBe(true);
+                const heldNow = await page.locator(`${ROOT} .bk-page[data-bk-active="true"]`).evaluate(slide => JSON.stringify({
+                    text: slide.innerText.slice(0, 400),
+                    kinds: [...slide.querySelectorAll('[class*=plaque], [class*=encounter], [class*=choice], button')].map(node => `${node.tagName.toLowerCase()}.${node.getAttribute('class')}`),
+                }));
+                expect(met.cards.some(text => text.includes('Battle: Fight')), `${layout}: 'Battle: Fight' stands on one of its pages; pages held ${JSON.stringify(met.cards.map(text => text.slice(0, 80)))}; the open page holds ${heldNow}`).toBe(true);
             }
             await screenshot(page, info, `walk-least-room-${kind}-${layout}`);
         }
