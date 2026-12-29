@@ -1049,7 +1049,7 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble { padding-block: .375rem; row-gap: .25rem; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-media { display: none; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-aside-box { width: 100%; max-height: none; }
-#bk-root [data-bk-small-pages] .bk-page--bare :is(.bk-bubble-role, .bk-bubble-expr) { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#bk-root [data-bk-small-pages] :is(.bk-page--bare :is(.bk-bubble-role, .bk-bubble-expr), .bk-page--low .bk-aside-box .bk-bubble-badge) { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-body { grid-column: 1 / -1; }
 #bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble { padding-block: 0 .125rem; row-gap: 0; }
 #bk-root#bk-root [data-bk-small-pages] .bk-page--low .bk-bubble-head { flex-wrap: nowrap; padding: 0 .5rem; line-height: 1.2; }

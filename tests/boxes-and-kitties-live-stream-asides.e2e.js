@@ -497,6 +497,9 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
                     const problems = [];
                     if (slide.scrollHeight > slide.clientHeight + 1) problems.push(`${slide.scrollHeight - slide.clientHeight} px do not fit the page`);
                     if (table.querySelector('.bk-scroll').scrollTop) problems.push('the table is scrolled');
+                    for (const name of slide.querySelectorAll('.bk-bubble-name')) {
+                        if (name.scrollWidth > name.clientWidth + 1) problems.push(`the name ${name.textContent} is cut`);
+                    }
                     for (const text of slide.querySelectorAll('.bk-bubble-text')) {
                         const words = document.createRange();
                         words.selectNodeContents(text);
