@@ -199,6 +199,21 @@ const covered = page => page.evaluate(() => {
     return { faces: faces.length, problems };
 });
 
+/** What the notice host meets now, for a message that names the cause. */
+const meetings = page => page.evaluate(() => {
+    const root = document.querySelector('#bk-root');
+    const host = root.querySelector('.bk-manuscript > .bk-table-notice');
+    const box = host?.getBoundingClientRect();
+    const r = Math.round;
+    const over = b => box && Math.min(box.right, b.right) - Math.max(box.left, b.left) > 0 && Math.min(box.bottom, b.bottom) - Math.max(box.top, b.top) > 0;
+    const show = ({ left, top, right, bottom }) => `${r(left)},${r(top)}-${r(right)},${r(bottom)}`;
+    const met = [...root.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]:not([hidden]), .bk-pip-portrait, .bk-crest, .bk-stage-crest, .bk-party-pips, .bk-pip-tile')]
+        .map(node => ({ node, rect: node.getBoundingClientRect() }))
+        .filter(({ rect }) => over(rect))
+        .map(({ node, rect }) => `${node.className} ${show(rect)}`);
+    return { tight: host?.dataset.bkTight ?? '', side: host?.dataset.bkSide ?? '', host: box && show(box), met };
+});
+
 /** Counts how often a page is measured from here on: each reading makes the browser lay the page out. */
 async function countProbes(page) {
     await page.evaluate(() => {
@@ -339,7 +354,16 @@ for (const kind of ['kamige', 'campaign']) test(`on a small phone at large text 
             if (await previous.isEnabled()) await previous.tap();
             await expect(previous).toBeDisabled({ timeout: 300 });
         }).toPass({ timeout: 30000 });
-        await expect.poll(() => notice.evaluate(node => 'bkTight' in node.dataset), { message: layout }).toBe(true);
+        // Two lines, or whole where it covers nobody: either way every face stays clear and the words stay whole.
+        await expect.poll(() => notice.evaluate(host => {
+            if ('bkTight' in host.dataset) return 'tight';
+            const box = host.getBoundingClientRect();
+            const met = [...host.closest('#bk-root').querySelectorAll('.bk-actor-slot[data-bk-fit="head"]:not([hidden]), .bk-pip-portrait, .bk-crest, .bk-stage-crest, .bk-party-pips, .bk-pip-tile')]
+                .filter(node => { const b = node.getBoundingClientRect(); return Math.min(box.right, b.right) - Math.max(box.left, b.left) > 0 && Math.min(box.bottom, b.bottom) - Math.max(box.top, b.top) > 0; })
+                .map(node => node.className);
+            return `loose ${Math.round(box.left)},${Math.round(box.top)}-${Math.round(box.right)},${Math.round(box.bottom)} over ${met.join(' | ') || 'nobody'}`;
+        }), { message: layout }).toMatch(/^(tight|loose .* over nobody)$/);
+        if (!await notice.evaluate(node => 'bkTight' in node.dataset)) expect((await covered(page)).problems, `${layout}: a whole notice covers nobody`).toEqual([]);
         let turned = 0;
         await walkPages(page, () => ++turned < 4);
         for (const name of ['Storyteller model', 'Connections']) await notice.getByRole('button', { name, exact: true }).tap({ trial: true });
@@ -931,7 +955,7 @@ test('a Storyteller notice keeps its ordinary place until the choices need the r
         await expect(page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`)).not.toHaveClass(/bk-page--full-content/);
         for (const name of ['Storyteller model', 'Connections']) {
             const control = notice.getByRole('button', { name, exact: true });
-            await expect(control).toBeInViewport({ ratio: 0.99 });
+            await expect(control, JSON.stringify(await meetings(page))).toBeInViewport({ ratio: 0.99 });
             await control.tap({ trial: true });
         }
         await expect.poll(async () => (await covered(page)).problems, { message: `${width}x${height} at ${font}` }).toEqual([]);

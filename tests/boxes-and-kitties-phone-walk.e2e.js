@@ -153,7 +153,7 @@ const readPage = page => page.evaluate(() => {
         index: Number(slide.dataset.bkPageIndex), counter: root.querySelector('.bk-story-pager .bk-pager-counter').textContent,
         words: [...slide.querySelectorAll('.bk-bubble:not([data-bk-context]) .bk-bubble-text')].map(node => node.innerText).join(' '),
         choices: [...slide.querySelectorAll('.bk-plaque .bk-plaque-text')].map(node => node.textContent).join(' '),
-        cards: [...slide.querySelectorAll('.bk-plaque')].filter(seen).map(node => node.innerText.replace(/\s+/g, ' ')).join(' '),
+        cards: [...slide.querySelectorAll('.bk-plaque, .bk-encounter')].filter(seen).map(node => node.innerText.replace(/\s+/g, ' ')).join(' '),
         buttons: [...slide.querySelectorAll('button.bk-plaque:enabled, button.bk-reroll:enabled')].map(node => node.getAttribute('aria-label') || node.textContent.trim()),
     };
 });
@@ -672,7 +672,7 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
             }
             if (kind === 'campaign') {
                 expect(met.buttons, `${layout}: the reroll is met`).toContain(REROLL);
-                expect(met.cards.some(text => text.includes('Battle: Fight')), `${layout}: 'Battle: Fight' stands whole on one page`).toBe(true);
+                expect(met.cards.some(text => text.includes('Battle: Fight')), `${layout}: 'Battle: Fight' stands on one of its pages; pages held ${JSON.stringify(met.cards.map(text => text.slice(0, 80)))}`).toBe(true);
             }
             await screenshot(page, info, `walk-least-room-${kind}-${layout}`);
         }
@@ -759,10 +759,15 @@ test('a swipe onto a page that narrows its column rests on whole words, and neve
     await swipeNext(page);
     await rested();
     await swipeNext(page);
-    await expect.poll(async () => (await readPage(page)).index).toBe(choices.index + 1);
-    await settle(page);
+    // The second swipe can still be snapping when its index changes: judge it at rest, then check that it stays.
+    await expect.poll(async () => {
+        await settle(page);
+        const read = await readPage(page);
+        return { index: read.index, problems: read.problems };
+    }, { timeout: 8000, message: 'the second swipe comes to rest in its own slot, on whole words' }).toEqual({ index: choices.index + 1, problems: [] });
+    await page.waitForTimeout(2000);
     const { index, problems } = await readPage(page);
-    expect({ index, problems }).toEqual({ index: choices.index + 1, problems: [] });
+    expect({ index, problems }, 'and never turns by itself').toEqual({ index: choices.index + 1, problems: [] });
 });
 
 for (const kind of ['kamige', 'campaign']) {

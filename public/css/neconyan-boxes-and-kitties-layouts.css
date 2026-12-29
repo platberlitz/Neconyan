@@ -355,6 +355,8 @@
   /* Large text: one row of icons, the same on every page, leaves the lines their room. */
   @container (width <= 38rem) {
    .bk-left.bk-left { grid-template-columns: minmax(0, 31%) minmax(0, 1fr); }
+   /* Large text: while the card says that the reply is being written, the glance strip gives its rows to the words. */
+   &:has(.bk-working-dock:not([hidden])) > .bk-strip { display: none; }
    .bk-scene-title { font-size: 1.25rem; }
    .bk-scene-location { display: none; }
    .bk-stage-crest { font-size: .875rem; }
@@ -590,10 +592,12 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
    #bk-root#bk-root[data-bk-kind='kamige']:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)) {
     :is(.bk-stage-actors, .bk-party-pips, .bk-crest, .bk-caption) { visibility: hidden; }
     .bk-plate { align-items: flex-start; }
-    .bk-stage-plate { padding-inline: .375rem; }
+    /* No figure stands here, so the card takes the width that keeps the names on one line, and the rows below stand closer. */
+    .bk-stage-plate { padding-inline: .375rem; max-width: calc(100% - 1.25rem); }
     .bk-scene-title { font-size: 1.125rem; }
     .bk-stage-cast { font-size: max(12px, .5625rem); gap: .125rem; }
     .bk-stage-cast > span { padding: .0625rem .1875rem; white-space: nowrap; }
+    .bk-story-pager { gap: .25rem; }
    }
   }
  }
