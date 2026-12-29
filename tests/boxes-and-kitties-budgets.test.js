@@ -153,7 +153,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 64.25 KiB (65,660 B measured) so a sideways tight notice keeps no margin and the strip gives way at large text.
         // Then to 65.25 KiB (66,579 B measured) so a short desktop keeps the NVL story, its ruling and its pager inside the first screen.
         // Then to 65.5 KiB (67,029 B measured) so that correction applies only to short, narrow desktops in pages flow, and the Folio notice rule reaches its column.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(65.5 * KIB);
+        // Then to 66.75 KiB (68,173 B measured) so a short desktop gives the NVL page and ruling their room and scrolls the secondary controls below.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(66.75 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -760,7 +761,7 @@ describe('Boxes & Kitties budgets', () => {
         const sheet = allStylesheets.find(entry => entry.name === 'neconyan-boxes-and-kitties-layouts.css');
         const compact = [];
         rules(sheet.ast.stylesheet.rules, (rule, media) => {
-            if ((rule.selectors ?? []).some(selector => selector.includes(":not([data-bk-mode='battle'], [data-bk-flow='scroll'])"))) {
+            if ((rule.selectors ?? []).some(selector => selector.includes(':not([data-bk-mode=\'battle\'], [data-bk-flow=\'scroll\'])'))) {
                 compact.push({ media, selectors: rule.selectors });
             }
         });
@@ -790,7 +791,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(notices).toHaveLength(1);
         expect(notices[0].media).toBe('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
         expect(notices[0].selectors).toEqual([
-            "#bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty)",
+            '#bk-root:not([data-bk-flow=\'scroll\'], [data-bk-mode=\'battle\']) [data-bk-small-pages][data-bk-tab=\'story\'] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty)',
         ]);
     });
 });
