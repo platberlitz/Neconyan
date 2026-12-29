@@ -200,6 +200,33 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(node.querySelectorAll('button')).toEqual(controls);
     });
 
+    test('measures earlier choice pages as continuations and the last page as a button', () => {
+        const doc = installFakeDom();
+        const create = doc.createElement;
+        doc.createElement = tag => {
+            const node = create(tag);
+            node.clientHeight = 140;
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => node.querySelectorAll('.bk-plaque').reduce((height, card) => {
+                    const words = card.textContent.trim().split(/\s+/).length;
+                    return height + words * (card.classList.contains('bk-choice-continuation') ? 90 : 55);
+                }, 0),
+            });
+            return node;
+        };
+        const track = h('div', { class: 'bk-pages' });
+        const element = h('div', { class: 'bk-story-pager' }, [track]);
+        h('div', { class: 'bk-table-view' }, [element]);
+        const choice = h('button', { class: 'bk-plaque' }, [h('span', { class: 'bk-plaque-text', text: 'Ask the dockhands first' })]);
+        const node = h('div', { class: 'bk-page-choices' }, [h('div', { class: 'bk-choices' }, [choice])]);
+        const { pages, restore } = fitControls([{ node, kind: 'choices', className: 'bk-page--choices' }], { track, element, index: () => 0 });
+        expect(pages.map(page => page.node.querySelector('.bk-plaque-text').textContent)).toEqual(['Ask', 'the', 'dockhands first']);
+        expect(pages.map(page => page.node.querySelector('button'))).toEqual([null, null, choice]);
+        expect(pages.every(page => !page.className.includes('bk-page--full-content'))).toBe(true);
+        restore();
+        expect(choice.textContent).toBe('Ask the dockhands first');
+    });
+
     test('splits a fight card that is taller than the page, and keeps its button', () => {
         const doc = installFakeDom();
         const create = doc.createElement;

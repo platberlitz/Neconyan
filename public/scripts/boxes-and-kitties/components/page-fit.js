@@ -4,7 +4,7 @@ import { speechText } from './bubble.js';
 const BREAKS = [/(?<!\b(?:Mrs?|Ms|Dr|St))[.!?…]['’”")]*\s+(?![a-z])|\n+/g, /[,;:]['’”"]?\s+|\s*[\u2013\u2014]\s*|\s-\s/g, /(?<!\b(?:Mrs?|Ms|Dr|St)\.)\s+/g, /./gsu];
 
 /**
- * The fewest parts `fits(part, index)` takes: cut at a sentence end, else a pause or a space, whichever fills the page.
+ * Fit each part with `fits(part, index, last)`, cutting at a sentence end, a pause or a space.
  * `guess()` may tell how many characters of the text just tried have room; every cut is still tested.
  */
 export function splitToFit(text, fits, live = false, wholeWords = false, guess = null) {
@@ -22,7 +22,7 @@ export function splitToFit(text, fits, live = false, wholeWords = false, guess =
             let step = 1;
             let at = near ? Math.max(0, ends.filter(end => end <= near).length - 1) : high >> 1;
             while (low < high) {
-                const room = fits(rest.slice(0, ends[at]).trim(), parts.length);
+                const room = fits(rest.slice(0, ends[at]).trim(), parts.length, false);
                 if (room) low = at + 1;
                 else high = at;
                 at += room ? step : -step;
@@ -32,7 +32,7 @@ export function splitToFit(text, fits, live = false, wholeWords = false, guess =
             return ends[low - 1] || 0;
         };
         let end = rest.length;
-        if (!fits(rest.trim(), parts.length)) {
+        if (!fits(rest.trim(), parts.length, true)) {
             near = guess?.() || near;
             const firstCharacter = rest.match(/^\s*./su)?.[0].length || rest.length;
             const words = furthest(BREAKS[2]);
@@ -53,7 +53,7 @@ export function splitToFit(text, fits, live = false, wholeWords = false, guess =
         const n = parts.length - 2;
         for (const mark of BREAKS.slice(0, 3)) {
             const at = endsOf(words, mark).sort((a, b) => middle(a) - middle(b))
-                .find(end => middle(end) < words.length / 4 && fits(words.slice(0, end).trim(), n) && fits(words.slice(end).trim(), n + 1));
+                .find(end => middle(end) < words.length / 4 && fits(words.slice(0, end).trim(), n, false) && fits(words.slice(end).trim(), n + 1, true));
             if (!at) continue;
             parts.splice(n, 2, { from: before.from, text: words.slice(0, at).trim() }, { from: before.from + at, text: words.slice(at).trim() });
             break;
@@ -540,7 +540,18 @@ export function fitControls(pages, pager) {
             const text = label.textContent;
             const copy = build(group, false);
             const copyLabel = copy.querySelector(selector);
-            const divide = (words = text) => splitToFit(words, part => {
+            const caption = node => h('p', { class: 'bk-plaque bk-choice-continuation' }, [node]);
+            const words = part => plain ? h('p', { class: piece.node.className, text: part })
+                : caption(h('span', { class: 'bk-plaque-text', text: part }));
+            const asPage = node => build([{ node, path: piece.path }], false);
+            const continuationProbe = asPage(words(text));
+            const continuationLabel = continuationProbe.querySelector(plain ? 'p' : '.bk-choice-continuation .bk-plaque-text');
+            const fitsContinuation = part => {
+                continuationLabel.firstChild.nodeValue = part;
+                return fits(continuationProbe);
+            };
+            const divide = () => splitToFit(text, (part, _index, last) => {
+                if (!last) return fitsContinuation(part);
                 copyLabel.firstChild.nodeValue = part;
                 return fits(copy);
             }, false, true, () => roomFor(probe, copyLabel.firstChild));
@@ -567,14 +578,12 @@ export function fitControls(pages, pager) {
                 if (name === null) piece.node.removeAttribute('aria-label');
                 else piece.node.setAttribute('aria-label', name);
             });
-            const caption = node => h('p', { class: 'bk-plaque bk-choice-continuation' }, [node]);
-            const words = part => caption(h('span', { class: 'bk-plaque-text', text: part.text }));
             const before = apart.flatMap(detail => {
                 const whole = caption(detail.cloneNode(true));
-                const split = fits(build([{ node: whole, path: piece.path }], false)) ? [] : divide(detail.textContent);
-                return split.length ? split.map(words) : [whole];
+                const split = fits(asPage(whole)) ? [] : splitToFit(detail.textContent, fitsContinuation, false, true);
+                return split.length ? split.map(part => words(part.text)) : [whole];
             });
-            before.push(...parts.slice(0, -1).map(part => plain ? h('p', { class: piece.node.className, text: part.text }) : words(part)));
+            before.push(...parts.slice(0, -1).map(part => words(part.text)));
             for (const detail of apart) detail.remove();
             for (const node of before) {
                 const continuation = [{ node, path: piece.path }];
