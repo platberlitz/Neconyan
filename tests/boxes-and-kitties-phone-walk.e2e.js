@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerWidth, NodeFilter, requestAnimationFrame, window */
+/* global document, getComputedStyle, innerHeight, innerWidth, NodeFilter, requestAnimationFrame, window */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
@@ -200,10 +200,10 @@ async function walk(page, view, faces, told) {
 }
 
 /** Opens a story with one finished turn, told by somebody with an expression, directly on the smallest screen. `dealt` adds a fight and an unspent reroll. */
-async function openTurn(app, kind, noticed, dealt = false, scene = null) {
+async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop = false) {
     const said = noticed === 'checks' ? `${SAID} ${MORE}` : SAID;
     const told = plain([TOLD, said, ASKED].join(' '));
-    const { page } = await openAccount(app, { phone: true });
+    const { page } = await openAccount(app, desktop ? { contextOptions: { hasTouch: true } } : { phone: true });
     const open = kind === 'kamige' ? () => openKamige(page) : () => openMode(page);
     await open();
     if (kind === 'kamige') {
@@ -808,3 +808,57 @@ for (const kind of ['kamige', 'campaign']) {
         }
     });
 }
+
+// A real pointer lands on the pager, not on the character sheet that goes below the story on a narrow table.
+test('NVL Overlay on a short desktop with the rail keeps its pager above the sheet', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', 'checks', false, null, true);
+    const left = page.locator(`${ROOT} .bk-left`);
+    const next = left.locator('.bk-pager-next');
+    const previous = left.locator('.bk-pager-prev');
+    const active = left.locator('.bk-page[data-bk-active="true"]');
+    const hit = button => button.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        const x = box.left + box.width / 2, y = box.top + box.height / 2;
+        if (y < 0 || y >= innerHeight) return 'off-screen';
+        const found = document.elementFromPoint(x, y);
+        return found === node || node.contains(found) ? '' : `covered by ${found?.className}`;
+    });
+    const centre = async button => button.evaluate(node => {
+        const box = node.getBoundingClientRect();
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+    });
+    for (const zoom of ['100%', '150%']) {
+        await show(800, 600, zoom, 'nvl-overlay');
+        await expect(page.locator('#neconyan-workspace-rail')).toBeVisible();
+        await expect(active).toHaveAttribute('data-bk-page-index', '0');
+        expect(await hit(next), `${zoom}, before scrolling: Next takes the pointer`).toBe('');
+        const view = await left.locator('.bk-stage').boundingBox();
+        for (let step = 1; step <= 2; step++) {
+            await page.mouse.move(view.x + view.width / 2, view.y + view.height / 2);
+            await page.mouse.wheel(0, 160);
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            for (const [name, button] of [['Next', next], ['Previous', previous]]) {
+                const result = await hit(button);
+                expect(result === '' || result === 'off-screen', `${zoom}, scrolled ${step}: ${name} takes the pointer`).toBe(true);
+            }
+        }
+        // The sheet itself stays reachable below the story.
+        await page.mouse.wheel(0, 2000);
+        await expect.poll(() => page.locator(`${ROOT} .bk-side.bk-sheet`).first().evaluate(node => {
+            const box = node.getBoundingClientRect();
+            const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, innerHeight);
+            const found = document.elementFromPoint(box.left + box.width / 2, (top + bottom) / 2);
+            return bottom - top >= 40 && (found === node || node.contains(found));
+        }), `${zoom}, scrolled to the bottom: the character sheet takes the pointer`).toBe(true);
+        await page.locator(`${ROOT} .bk-scroll`).evaluate(node => node.scrollTo(0, 0));
+        await settle(page);
+        expect(await hit(next), `${zoom}, back at the top: Next takes the pointer`).toBe('');
+        await page.mouse.click(Object.values(await centre(next)));
+        await expect(active).toHaveAttribute('data-bk-page-index', '1');
+        expect(await hit(previous), `${zoom}, page 2: Previous takes the pointer`).toBe('');
+        await page.mouse.click(Object.values(await centre(previous)));
+        await expect(active).toHaveAttribute('data-bk-page-index', '0');
+        await screenshot(page, info, `nvl-short-desktop-${parseInt(zoom)}`);
+    }
+});

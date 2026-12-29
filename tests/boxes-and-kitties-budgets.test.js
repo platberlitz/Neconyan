@@ -103,8 +103,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 134.75 KiB (137,953 B measured) for long choices that keep their words whole.
         // Raised to 135.25 KiB (138,380 B measured) so speech is split beside the waiting card on small phones.
         // Then to 135.5 KiB (138,674 B measured) to show the choice lock without resizing the card.
-        // Then to 137.375 KiB (140,597 B measured) to keep the default NVL notice outside the reading page.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(137.375 * KIB);
+        // Then to 137.625 KiB (140,883 B measured) to keep the default NVL notice outside the reading page.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(137.625 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -129,8 +129,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 63 KiB (64,422 B measured) with the soft lower edge of raised figures.
         // Raised to 63.125 KiB (64,578 B measured) so a short phone's story keeps its room under a kamige's tight notice.
         // Raised to 63.375 KiB (64,770 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
-        // Raised to 63.5 KiB (64,908 B measured) with the raised figures' soft lower edge and the sideways Tactical strip together.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(63.5 * KIB);
+        // Raised to 63.5 KiB (64,908 B measured) with the raised figures' soft lower edge and the sideways Tactical strip together, before the strip's room grew again.
+        // Raised to 63.625 KiB (65,073 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(63.625 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);

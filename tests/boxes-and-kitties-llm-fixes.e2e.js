@@ -1,4 +1,4 @@
-/* global document, requestAnimationFrame */
+/* global document, getComputedStyle, requestAnimationFrame */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';

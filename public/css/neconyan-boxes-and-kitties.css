@@ -1116,6 +1116,8 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root .bk-storyteller-notice-more { display: none; }
 /* Too narrow for two columns: the sheet goes below the story */
 @container (width <= 795px) {
+  /* Below the story the sheet has nothing to stick beside, so it never lies over the pager. */
+  #bk-root:is([data-bk-layout='casebook-column'], [data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='nvl-overlay']) .bk-right-inner { position: static; }
   #bk-root:is([data-bk-layout='casebook-column'], [data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='nvl-overlay']) .bk-table { --bk-cols: minmax(0, 1fr); --bk-tall: none; --bk-over: 0; }
   #bk-root[data-bk-layout][data-bk-mode='battle'] .bk-left { contain: none; }
 }
