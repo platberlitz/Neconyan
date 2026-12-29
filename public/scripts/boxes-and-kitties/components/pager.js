@@ -104,6 +104,8 @@ export function createPager({
         hydrateWindow(active);
 
         counter.textContent = total ? `${active + 1} / ${total}` : '0 / 0';
+        // A page number with more digits takes no more room, so the buttons beside it stay where they are.
+        counter.style.marginInline = active > 8 ? `${(1 - String(active + 1).length) / 2}ch` : '';
         const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
         prevBtn.disabled = active <= 0;
         nextBtn.disabled = total <= 1 || active >= total - 1;
@@ -135,8 +137,10 @@ export function createPager({
         return active;
     }
 
+    const pageWidth = () => track.getBoundingClientRect?.().width ?? track.clientWidth;
+
     function scrollToPage(index, instant) {
-        const width = track.clientWidth;
+        const width = pageWidth();
         const behavior = instant || isReducedMotion() ? 'auto' : 'smooth';
         if (width > 0) {
             // A late snap from the previous layout must not reuse an earlier swipe.
@@ -159,9 +163,10 @@ export function createPager({
     let laidWidth = 0;
     let finger = false;
     let restTimer = 0;
-    function realign() {
-        const width = track.clientWidth;
-        if (finger || restTimer || !width || width === laidWidth) return;
+    function realign(checkPosition = false) {
+        if (finger || restTimer) return;
+        const width = pageWidth();
+        if (!width || (!checkPosition && width === laidWidth)) return;
         laidWidth = width;
         if (Math.abs(track.scrollLeft - active * width) > 1) scrollToPage(active, true);
     }
@@ -171,7 +176,9 @@ export function createPager({
         restTimer = 0;
         if (finger) return;
         track.style.width = '';
-        realign();
+        const swiped = Date.now() - touched <= 1500;
+        realign(swiped);
+        if (swiped) touched = -1e9;
     }
     // Safari before 26.2 sends no scrollend.
     const awaitRest = () => { clearTimeout(restTimer); restTimer = setTimeout(rest, 160); };
@@ -180,7 +187,7 @@ export function createPager({
         if (!finger) awaitRest();
     };
     const holds = ['touchstart', 'touchend', 'touchcancel'];
-    const widths = typeof ResizeObserver === 'function' ? new ResizeObserver(realign) : null;
+    const widths = typeof ResizeObserver === 'function' ? new ResizeObserver(() => realign()) : null;
     widths?.observe(track);
 
     function next() {
@@ -193,7 +200,7 @@ export function createPager({
 
     function readScrollIndex() {
         if (programmatic || !slides.length) return;
-        const width = track.clientWidth;
+        const width = pageWidth();
         if (!width) return;
         const nextIndex = Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / width)));
         if (nextIndex === active) return;

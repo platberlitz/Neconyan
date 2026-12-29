@@ -180,7 +180,7 @@
 
  #bk-root[data-bk-layout='classic-adv'] .bk-manuscript { width: min(50rem, 90%); margin-inline: auto; }
 
- #bk-root[data-bk-layout='nvl-overlay'] .bk-left { justify-content: stretch; }
+ #bk-root[data-bk-layout='nvl-overlay'] .bk-left { justify-content: stretch; container: bk-reading / inline-size; }
  #bk-root[data-bk-layout='nvl-overlay'] .bk-manuscript { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: safe flex-end; width: min(40rem, 62%); margin-inline: 1.25rem auto; padding: 1.5rem 1.75rem; background: color-mix(in oklch, var(--bk-page) 90%, transparent); }
 
  #bk-root[data-bk-layout='tactical-minimal'] .bk-strip { display: flex; }
@@ -395,6 +395,13 @@
   }
  }
  #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] > .bk-tabs { display: grid; }
+ /* Where the row below the names is too low for the round frame, it stands at the lower right and rises over the title card. */
+ @media (max-width: 768px) {
+  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] {
+   .bk-stage-actors { container-type: size; overflow: visible; }
+   .bk-actor-slot[data-bk-fit]:not([data-bk-fit='initials']) { top: min(2.75rem, 100cqh - 7.25rem); left: clamp(1rem, (10rem - 100cqh) * 999, 100cqw - 7.25rem); }
+  }
+ }
 }
 
 /* Clipped, not hidden: focus must not scroll the scene under the top bar. */
@@ -423,7 +430,7 @@
 /* A ruling waiting for its first words keeps its place, with its whole tap area inside the page. */
 #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-story-pager {
  .bk-pages:has(> .bk-page[data-bk-active='true'] > .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])) { flex-basis: 10rem; }
- .bk-page[data-bk-active='true']:has(> .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])) { align-content: start; padding-block-end: .625rem; }
+ .bk-page[data-bk-active='true']:has(> .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])) { align-content: var(--bk-ruling-align, start); padding-block-end: .625rem; }
 }
 #bk-root .bk-actor-slot[data-bk-initials]::after {
  content: attr(data-bk-initials); position: absolute; inset: 14% 20% auto; display: grid; place-items: center;
@@ -494,6 +501,9 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
     .bk-scene-location { font-size: max(12px, .625rem); }
    }
   }
+  @media (max-height: 700px) {
+   #bk-root[data-bk-kind='kamige'][data-bk-layout='classic-adv'] .bk-stage:has(.bk-actor-slot img) ~ .bk-manuscript { --bk-ruling-align: end; }
+  }
  }
 }
 /* NVL Overlay, upright: the names, the portrait and the story each keep their own room. */
@@ -549,6 +559,7 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   .bk-storyteller-notice[data-bk-open] { inset: auto 0 0; }
   &[data-bk-tight='button']:not(:has(> :is([data-bk-open], .bk-press-failed))) {
    right: auto; width: max(48px, 2.4rem);
+   &[data-bk-side='end'] { right: 100%; left: auto; }
    .bk-storyteller-notice { grid-template-columns: 1fr; place-items: center; padding: 0; }
    .bk-storyteller-notice-mark { display: block; grid-area: 1 / 1; font-size: 1rem; pointer-events: none; }
    .bk-storyteller-notice-text { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
@@ -571,13 +582,14 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
  /* Under a kamige's status row a short screen has room for the words or for a face, not for both beside a notice: the title and the names keep a line each. */
  @media (max-height: 700px) {
   @container bk-reading (width <= 18rem) {
-   #bk-root#bk-root[data-bk-kind='kamige']:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-act-break)) { max-height: 82%; }
+   #bk-root#bk-root[data-bk-kind='kamige']:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-act-break)) { max-height: min(82%, calc(100% - var(--bk-plate-end, 0px))); }
   }
   #bk-root#bk-root:is([data-bk-layout='cinema-dock'],[data-bk-layout='casebook-column'],[data-bk-layout='storybook-folio'],[data-bk-layout='tactical-minimal']):not([data-bk-kind='kamige'], [data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-act-break)) { grid-template-rows: 28dvh minmax(0, 1fr); }
-  #bk-root#bk-root[data-bk-kind='kamige']:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-act-break)) { grid-template-rows: 18% minmax(0, 1fr); }
+  #bk-root#bk-root[data-bk-kind='kamige']:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-act-break)) { grid-template-rows: max(18%, var(--bk-plate-end, 0px)) minmax(0, 1fr); }
   @container bk-reading (width <= 18rem) {
    #bk-root#bk-root[data-bk-kind='kamige']:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)) {
     :is(.bk-stage-actors, .bk-party-pips, .bk-crest, .bk-caption) { visibility: hidden; }
+    .bk-plate { align-items: flex-start; }
     .bk-stage-plate { padding-inline: .375rem; }
     .bk-scene-title { font-size: 1.125rem; }
     .bk-stage-cast { font-size: max(12px, .5625rem); gap: .125rem; }

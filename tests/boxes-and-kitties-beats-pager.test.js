@@ -357,11 +357,12 @@ describe('components/pager', () => {
             onChange: index => {
                 changed.push([index, pager.track.style.width]);
                 // The first page of choices narrows the column.
-                width = 518;
+                width = 518.5;
             },
         });
         const { track } = pager;
-        Object.defineProperty(track, 'clientWidth', { get: () => parseFloat(track.style.width) || width });
+        track.getBoundingClientRect = () => ({ width: parseFloat(track.style.width) || width });
+        Object.defineProperty(track, 'clientWidth', { get: () => Math.round(track.getBoundingClientRect().width) });
         track.scrollTo = ({ left }) => { track.scrollLeft = left; };
         const fire = type => track.listeners.get(type)?.forEach(listener => listener({ type, target: track }));
         const swipeTo = left => {
@@ -374,12 +375,13 @@ describe('components/pager', () => {
         swipeTo(572);
         expect(changed).toEqual([[1, '572px']]);
         expect(track.style.width).toBe('');
-        expect(track.scrollLeft).toBe(518);
+        expect(track.scrollLeft).toBe(518.5);
         expect(pager.index()).toBe(1);
 
-        swipeTo(1036);
-        expect(changed).toEqual([[1, '572px'], [2, '518px']]);
-        expect(track.scrollLeft).toBe(1036);
+        // The second swipe can stop between pages even though the column kept its width.
+        swipeTo(1045);
+        expect(changed).toEqual([[1, '572px'], [2, '518.5px']]);
+        expect(track.scrollLeft).toBe(1037);
         expect(pager.index()).toBe(2);
         pager.destroy();
     });
