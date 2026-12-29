@@ -130,7 +130,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 63.625 KiB (65,073 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
         // Then to 64 KiB (65,410 B measured) so a sideways notice stays readable in the story column.
         // Then to 64.25 KiB (65,660 B measured) so a sideways tight notice keeps no margin and the strip gives way at large text.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(64.25 * KIB);
+        // Then to 65.25 KiB (66,579 B measured) so a short desktop keeps the NVL story, its ruling and its pager inside the first screen.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(65.25 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
