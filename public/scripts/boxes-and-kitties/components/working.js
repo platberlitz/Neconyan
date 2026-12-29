@@ -59,6 +59,8 @@ export function createWorkingCard({
     const row = h('div', { class: 'bk-working-row' }, [faceUrl ? face : null, dots].filter(Boolean));
     const labelEl = h('strong', { class: 'bk-working-label', text: currentLabel });
     const detailEl = h('span', { class: 'bk-quiet bk-working-detail', text: currentDetail, hidden: !currentDetail });
+    // Where the card has one narrow row, this stands in for the spoken sentence.
+    const againEl = h('span', { class: 'bk-quiet bk-working-again', 'aria-hidden': 'true' });
     const timerEl = h('span', { class: 'bk-quiet bk-working-timer', text: '0s', 'aria-hidden': 'true' });
     const cueEl = h('p', { class: 'bk-quiet bk-working-cue', hidden: true });
 
@@ -74,7 +76,16 @@ export function createWorkingCard({
     }, [
         row, cueEl, actionsRow,
     ]);
-    row.append(h('div', { class: 'bk-working-copy' }, [labelEl, detailEl]), timerEl);
+    row.append(h('div', { class: 'bk-working-copy' }, [labelEl, detailEl, againEl]), timerEl);
+
+    function showDetail(text, retrying = false) {
+        currentDetail = text;
+        detailEl.textContent = text;
+        detailEl.hidden = !text;
+        againEl.textContent = retrying ? text.replace(' with the model', '') : '';
+        if (retrying) element.dataset.bkRetrying = 'true';
+        else delete element.dataset.bkRetrying;
+    }
 
     function setFace(who) {
         const next = faceFor(who);
@@ -126,8 +137,7 @@ export function createWorkingCard({
 
     function setLabel(nextLabel, nextDetail = '') {
         if (nextLabel) { currentLabel = String(nextLabel); labelEl.textContent = currentLabel; }
-        currentDetail = String(nextDetail || '');
-        detailEl.textContent = currentDetail; detailEl.hidden = !currentDetail;
+        showDetail(String(nextDetail || ''));
         tick();
     }
 
@@ -136,8 +146,7 @@ export function createWorkingCard({
         if (progress.startedAt && Number.isFinite(Number(progress.startedAt))) startedAt = Number(progress.startedAt);
         currentPhase = String(progress.phase || 'calling');
         if (progress.label) { currentLabel = String(progress.label); labelEl.textContent = currentLabel; }
-        currentDetail = detailFromProgress(progress);
-        detailEl.textContent = currentDetail; detailEl.hidden = !currentDetail;
+        showDetail(detailFromProgress(progress), currentPhase === 'retrying');
         tick();
     }
 

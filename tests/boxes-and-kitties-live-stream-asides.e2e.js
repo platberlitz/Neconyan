@@ -571,7 +571,6 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
                 }
                 await screenshot(page, info, `waiting-card-${width}-150`);
             }
-            // After five minutes the card also offers another try and a way out.
             await waitedFor(301000);
             await expect(page.locator(`${ROOT} .bk-working-cue`)).toContainText('This is taking too long.');
             for (const [width, height, zoom] of [[360, 640, '150%'], [852, 393, '150%'], [852, 393, '125%']]) {
@@ -611,9 +610,23 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
         if (everyPage) {
             await expect.poll(() => Boolean(releaseChoices), { timeout: 60000 }).toBe(true);
             await expect(page.locator(`${ROOT} .bk-working-detail`)).toHaveText(/^Retrying with the model/);
-            for (const [width, height, zoom, layout] of [[852, 393, '100%', 'phantom-stage'], [852, 393, '100%', 'storybook-folio'], [360, 640, '150%', 'phantom-stage']]) {
+            for (const [width, height, zoom, layout] of [[852, 393, '100%', 'phantom-stage'], [852, 393, '100%', 'storybook-folio'], [852, 393, '125%', 'phantom-stage'], [852, 393, '150%', 'phantom-stage'], [360, 640, '100%', 'phantom-stage'], [360, 640, '125%', 'phantom-stage'], [360, 640, '150%', 'phantom-stage']]) {
+                const view = `trying again, ${width}x${height} at ${zoom}, ${layout}`;
                 await showAs(width, height, zoom, layout);
-                await readBesideCard(`trying again, ${width}x${height} at ${zoom}, ${layout}`);
+                await readBesideCard(view);
+                // The player sees that the model is being tried again, with the time and the way out whole.
+                await expect.poll(() => page.locator(`${ROOT} .bk-working-dock .bk-working`).evaluate(card => {
+                    const frame = card.getBoundingClientRect();
+                    const seen = node => {
+                        const words = document.createRange();
+                        words.selectNodeContents(node);
+                        const lines = [...words.getClientRects()].filter(box => box.width > 1);
+                        return lines.length > 0 && lines.every(box => box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1
+                            && node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)));
+                    };
+                    const told = [...card.querySelectorAll('.bk-working-detail, .bk-working-again')].filter(seen).map(node => node.textContent);
+                    return { told: told.length === 1 && /^Retrying .*\(attempt \d+\)$/.test(told[0]), time: seen(card.querySelector('.bk-working-timer')) };
+                }), { message: view }).toEqual({ told: true, time: true });
             }
             await screenshot(page, info, 'waiting-card-retry');
             await turnTo(slides.locator('.bk-aside-box').first());

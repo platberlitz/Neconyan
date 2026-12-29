@@ -858,11 +858,17 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-working-template, #bk-root .bk-working-cancel, #bk-root .bk-working-retry { min-height: 44px; }
 /* Short of room: the face goes, and the note is only spoken. */
 #bk-root [data-bk-tight] .bk-working-face, #bk-root .bk-pager:has([data-bk-tight]) .bk-page--tight :is(.bk-bubble-role, .bk-bubble-expr) { display: none; }
-#bk-root [data-bk-tight] .bk-working-cue, #bk-root [data-bk-tight='row'] .bk-working-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#bk-root [data-bk-tight] .bk-working-cue, #bk-root [data-bk-tight='row']:not([data-bk-retrying]) .bk-working-detail, #bk-root [data-bk-tight='row'][data-bk-retrying] .bk-working-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#bk-root .bk-working-again { display: none; }
 /* Still short of room: the card takes one row, and its buttons are icons that keep their spoken names. */
 #bk-root .bk-working[data-bk-tight='row'] { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: .125rem .375rem .125rem .5rem; }
 #bk-root [data-bk-tight='row'] .bk-working-row { gap: .375rem; }
-#bk-root [data-bk-tight='row'] .bk-working-label { font-size: .75rem; line-height: 1.2; }
+#bk-root [data-bk-tight='row'] :is(.bk-working-label, .bk-working-detail, .bk-working-again) { font-size: .75rem; line-height: 1.2; }
+#bk-root [data-bk-tight='row'] :is(.bk-working-detail, .bk-working-again) { color: var(--bk-ink); font-weight: 700; }
+@container bk-reading (width <= 18rem) {
+  #bk-root [data-bk-tight='row'][data-bk-retrying] .bk-working-detail { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #bk-root [data-bk-tight='row'][data-bk-retrying] .bk-working-again { display: block; }
+}
 #bk-root [data-bk-tight='row'] .bk-working-actions { flex-wrap: nowrap; gap: .25rem; }
 #bk-root [data-bk-tight='row'] .bk-working-actions > button { gap: 0; min-width: 44px; padding: 0; }
 #bk-root [data-bk-tight='row'] .bk-working-actions > button > span { font-size: 0; }
