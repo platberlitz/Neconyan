@@ -378,7 +378,9 @@
    .bk-reader-speed { font-size: .75rem; line-height: 1.1; }
    .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
   }
-  /* Set by the page fit: a notice that leaves no room for a line or a choice lies on the scene. */
+    /* Beside the scene, a loose notice stays in the story column: above the story it would sit behind the header. */
+  #bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']) .bk-table-view[data-bk-small-pages] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty) { position: static; order: -1; margin: 0 0 .25rem; }
+/* Set by the page fit: a notice that leaves no room for a line or a choice lies on the scene. */
   .bk-manuscript.bk-manuscript:has(> .bk-table-notice:is([data-bk-tight=scene],[data-bk-tight=button]):not(:empty)) { overflow: visible; }
   .bk-manuscript.bk-manuscript > .bk-table-notice.bk-table-notice:is([data-bk-tight=scene],[data-bk-tight=button]) { position: absolute; inset: auto 100% .375rem -44.93%; z-index: 6; margin: 0 .375rem; }
   /* Beside that notice the names stand small and side by side, so the face keeps its room above it. Only text above 100% needs that. */
