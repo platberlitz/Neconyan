@@ -31,6 +31,18 @@ const ASKED = 'Did you bring the lamp, or are we to stand about in the dark unti
 
 const plain = text => text.replace(/["'\u2018\u2019\u201C\u201D]/g, '').replace(/\s+/g, ' ').trim();
 
+/** A notice beside the scene is reached where it is drawn, never behind the header. */
+const noticeReachable = page => page.evaluate(() => {
+    const card = document.querySelector('#bk-root .bk-table-notice .bk-storyteller-notice');
+    if (!card || !card.getClientRects().length) return 'no notice shown';
+    const box = card.getBoundingClientRect();
+    const x = box.left + box.width / 2, y = box.top + box.height / 2;
+    if (x < 0 || y < 0 || y >= innerHeight || x >= innerWidth) return `the notice is off the screen at ${[box.left, box.top, box.right, box.bottom].map(Math.round)}`;
+    const hit = document.elementFromPoint(x, y);
+    return card.contains(hit) ? '' : `the notice is covered at its centre by ${hit?.className}`;
+});
+
+
 /** What is wrong on the open page, measured before anything is scrolled. */
 const readPage = page => page.evaluate(() => {
     const root = document.querySelector('#bk-root');
@@ -367,6 +379,7 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
                 expect(turned, `${view}: the last page is reached`).toBeLessThan(60);
                 await settle(page);
                 await expect.poll(async () => (await readPage(page)).problems, { message: `${view}, page ${turned + 1}` }).toEqual([]);
+                expect(await noticeReachable(page), `${view}, page ${turned + 1}: the notice can be reached`).toBe('');
                 faces += (await readPage(page)).faces;
                 if (w === 852 && ['casebook-column', 'storybook-folio'].includes(layout)) expect((await readPage(page)).small, `${view}: the small portraits were measured`).toBeGreaterThan(0);
                 if (layout === 'nvl-overlay' && w < 852) {

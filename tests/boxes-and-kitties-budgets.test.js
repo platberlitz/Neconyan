@@ -131,7 +131,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 63.375 KiB (64,770 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
         // Raised to 63.5 KiB (64,908 B measured) with the raised figures' soft lower edge and the sideways Tactical strip together, before the strip's room grew again.
         // Raised to 63.625 KiB (65,073 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(63.625 * KIB);
+        // Then to 64 KiB (65,410 B measured) so a sideways notice stays readable in the story column.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(64 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
