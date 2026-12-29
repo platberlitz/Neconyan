@@ -16,6 +16,8 @@ temple terrace theatre theater tomb tower town track train tunnel tunnels vault 
 
 const PLACE_TAGS = new Set(['outdoors', 'indoors', 'light']);
 const TAG_WORDS = Object.freeze({ outdoors: 'outdoors', indoors: 'indoors', light: 'lamplight', water: 'by the water', caves: 'cave' });
+// A location label can also describe an ordinary feature, such as a low harbour wall.
+const PLACE_PHRASES = new Set(['tram stop', 'first tram stop', 'last tram stop', 'harbour wall', 'harbor wall']);
 
 const flat = value => String(value ?? '').replace(/\s+/g, ' ').trim();
 const bareName = value => flat(value).replace(/^(?:the|an?)\s+/i, '');
@@ -55,11 +57,13 @@ export function withoutTitles(text, { places = [], titles = [] } = {}, source = 
         const single = !/[\s_-]/.test(rule.core);
         const lower = rule.core.toLowerCase();
         const generic = rule.place && single && PLACE_NOUNS.has(lower);
+        const genericPhrase = rule.place && PLACE_PHRASES.has(lower);
         const ordinary = !rule.place && single && new RegExp(namePattern(lower), 'u').test(source);
         const pattern = new RegExp(namePattern(rule.core), 'giu');
         result = result.replace(pattern, (match, lead, word) => {
             const asName = word === rule.core || word === word.toUpperCase();
             if (generic) return asName ? `${lead ?? ''}${word.toLowerCase()}` : match;
+            if (genericPhrase && flat(word) === lower) return match;
             if (ordinary && word === lower) return match;
             return rule.place ? `the ${rule.to}` : rule.to;
         });
