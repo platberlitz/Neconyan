@@ -537,6 +537,38 @@ async function checkNarrationPlate(page, info) {
         expect(Math.max(text.over, text.cut), where).toBeLessThanOrEqual(1);
         if (zoom === '125%') await screenshot(page, info, `phone-stage-cast-names-${width}`);
     }
+    // Hold the writing phase on the same stage and with the same cast, without starting another turn.
+    await page.setViewportSize({ width: 360, height: 640 });
+    const original = await row.evaluate(cast => {
+        const table = cast.closest('.bk-table-view');
+        const root = table.closest('#bk-root');
+        const before = [root.dataset.bkLayout, table.dataset.bkPhase];
+        document.documentElement.style.fontSize = '150%';
+        root.dataset.bkLayout = 'phantom-stage';
+        table.dataset.bkPhase = 'narrating';
+        return before;
+    });
+    await steady();
+    await expect(row.locator('span')).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
+    await expect.poll(() => row.evaluate(cast => {
+        const stage = cast.closest('.bk-stage');
+        const actors = [...stage.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]:not([hidden])')];
+        const faces = actors.filter(actor => getComputedStyle(actor).visibility !== 'hidden').map(actor => {
+            const box = actor.getBoundingClientRect();
+            const [x, y, size] = ['x', 'y', 's'].map(name => parseFloat(actor.style.getPropertyValue(`--bk-head-${name}`)));
+            return { x: box.left + x, top: box.top + y, size };
+        });
+        const covered = [...cast.children].some(label => {
+            const { left, right, top, bottom } = label.getBoundingClientRect();
+            return faces.some(face => left < face.x + face.size * 0.3 && right > face.x - face.size * 0.3 && top < face.top + face.size * 0.85 && bottom > face.top);
+        });
+        return { faces: faces.length, covered };
+    }), { message: 'at 150%, writing keeps the cast names off both faces' }).toEqual({ faces: 2, covered: false });
+    await row.evaluate((cast, [layout, phase]) => {
+        const table = cast.closest('.bk-table-view');
+        table.closest('#bk-root').dataset.bkLayout = layout;
+        table.dataset.bkPhase = phase;
+    }, original);
     await page.setViewportSize({ width: 393, height: 852 });
     await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
     await settle(page);

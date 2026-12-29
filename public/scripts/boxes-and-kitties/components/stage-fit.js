@@ -40,6 +40,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     if (!stage) return Object.freeze({ refit() {}, destroy() {} });
     let frame = 0;
     const root = stage.closest('#bk-root');
+    const table = stage.closest('.bk-table-view');
     const phoneQuery = globalThis.matchMedia?.('(max-width: 768px)');
     const sidewaysQuery = globalThis.matchMedia?.('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
     const shortPortrait = globalThis.matchMedia?.('(max-width: 768px) and (max-height: 700px) and (orientation: portrait)');
@@ -144,13 +145,13 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     };
 
     /** Names a figure would cover move clear of the faces and of a Persona's initials; the figures stay where they are. */
-    const clearNames = jobs => {
+    const clearNames = (jobs, writing) => {
         if (!namesEl || !namesHome) return;
-        if (root?.dataset.bkLayout === 'nvl-overlay' || !shown(namesEl) || slots.every(slot => getComputedStyle(slot).visibility === 'hidden')) return;
+        if ((!writing && root?.dataset.bkLayout === 'nvl-overlay') || !shown(namesEl) || slots.every(slot => getComputedStyle(slot).visibility === 'hidden')) return;
         const room = stage.getBoundingClientRect();
         const boxes = () => [...namesEl.children].map(name => name.getBoundingClientRect());
         const names = boxes();
-        const heading = !phoneQuery?.matches && root?.dataset.bkLayout === 'tactical-minimal' ? titleLines() : [];
+        const heading = writing || (!phoneQuery?.matches && root?.dataset.bkLayout === 'tactical-minimal') ? titleLines() : [];
         const faces = [];
         let covered = false;
         let below = 0;
@@ -171,8 +172,13 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             }
             if (!w || !h) continue;
             const face = faceOf(job);
+            if (writing) face.bottom = Math.max(face.bottom, face.chin);
             faces.push(face);
             below = Math.max(below, face.bottom - room.top);
+            if (writing) {
+                covered ||= names.some(name => meet(name, face));
+                continue;
+            }
             const left = box.left + x;
             const cutout = slot.dataset.bkCutout === 'true' && job.rows?.length ? job.rows : [[0, 1]];
             covered ||= names.some(name => {
@@ -193,15 +199,18 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const place = top => { namesEl.style.top = `${Math.round(top)}px`; };
         const wanted = Math.min(below + 8, floorOver([page, party]));
         const blocked = (blocks, by = 0) => boxes().some(name => blocks.some(block => meet({ left: name.left, right: name.right, top: name.top + by, bottom: name.bottom + by }, block)));
-        place(wanted);
-        if (!blocked(jobs[0]?.phone ? faces : [...taken, ...heading])) return;
+        const above = Math.floor(Math.min(room.bottom, ...faces.map(face => face.top)) - room.top) - namesEl.offsetHeight;
+        const start = writing && above >= 0 ? Math.min(above, floorOver([page])) : wanted;
+        const guards = [...taken, ...heading];
+        place(start);
+        if ((!writing || start >= 0) && !blocked(!writing && jobs[0]?.phone ? faces : guards)) return;
         const widest = Math.max(...boxes().map(name => name.width));
         const frame = (left, right) => {
             namesEl.style.left = `${Math.round(left - room.left)}px`;
             namesEl.style.right = `${Math.round(room.right - right)}px`;
         };
         const edges = [room.left + 8, room.right - 8];
-        if (party) {
+        if (party && !writing) {
             // The party's pictures push the row up onto a face: the names stand beside those instead.
             frame(party.right + 6, edges[1]);
             place(Math.min(below + 8, floorOver([page])));
@@ -209,17 +218,18 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         }
         // The nearest clear place: the whole width first, then a column beside the faces.
         const sides = [edges, [edges[0], Math.min(...faces.map(face => face.left)) - 4], [Math.max(...faces.map(face => face.right)) + 4, edges[1]]];
-        const obstacles = [...taken, titleBox(), ...heading].filter(Boolean);
+        const obstacles = writing ? guards : [...guards, titleBox()].filter(Boolean);
         for (const [left, right] of sides) {
             if (right - left < widest) continue;
             frame(left, right);
-            place(wanted);
-            const [low, high] = [4, floorOver([page])];
+            place(start);
+            const [low, high] = [writing ? 0 : 4, floorOver([page])];
             for (let away = 0; away <= stage.clientHeight; away += 4) {
-                const top = [wanted + away, wanted - away].find(at => at >= low && at <= high && !blocked(obstacles, at - wanted));
+                const top = [start + away, start - away].find(at => at >= low && at <= high && !blocked(obstacles, at - start));
                 if (top !== undefined) return void place(top);
             }
         }
+        if (writing) return void bringNamesHome();
         for (const edge of ['left', 'right']) namesEl.style.removeProperty(edge);
         place(wanted);
         if (blocked(heading)) return;
@@ -322,7 +332,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             d.bkFit = 'head';
         });
         for (const slot of slots) if (slot.dataset.bkInitials && shown(slot)) placeInitials(slot, { layout, phone, duo, bias });
-        clearNames(jobs);
+        clearNames(jobs, narrowPortrait && kamige && table?.dataset.bkPhase === 'narrating');
         const moveTiles = narrowPortrait && layout === 'casebook-column';
         clearPartyFaces(moveTiles ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [], moveTiles);
         markFaces(jobs, phone, layout);
@@ -335,6 +345,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     for (const part of [plateEl, namesEl, partyPips, stage.querySelector('.bk-crest')]) if (part) observer?.observe(part);
     const looks = root && typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     looks?.observe(root, { attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-sprite-bias', 'style'] });
+    if (table) looks?.observe(table, { attributes: true, attributeFilter: ['data-bk-phase'] });
     const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     for (const slot of slots) swaps?.observe(slot, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'data-bk-speaker', 'data-bk-solo'] });
     for (const img of imgs) img.addEventListener('load', measure);

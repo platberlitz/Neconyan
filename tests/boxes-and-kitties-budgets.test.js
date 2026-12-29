@@ -207,7 +207,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,876.375 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,877.125 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -395,7 +395,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1873.75 KiB (1,918,711 B measured) to refit the page as the notice is dismissed.
         // Then to 1874.125 KiB (1,919,066 B measured) to keep titles and names whole above a short Kamige page.
         // Then to 1876.375 KiB (1,921,295 B measured) to clear faces of overlapping Casebook tiles.
-        expect(total).toBeLessThanOrEqual(1876.375 * KIB);
+        // Then to 1877.125 KiB (1,922,119 B measured) so the writing view keeps names off faces.
+        expect(total).toBeLessThanOrEqual(1877.125 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
