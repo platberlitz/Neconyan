@@ -237,7 +237,7 @@ export function bindAgentStorageAccount(account, isCurrent = () => true) {
 }
 
 function assertStorageContext(context) {
-    if (context !== storageContext || !context.isCurrent()) throw new Error('The active account changed. Reload the agent library.');
+    if (context !== storageContext || !context.isCurrent()) throw new Error(uiText('The active account changed. Reload the agent library.'));
 }
 
 export function isCompanionPromptExcluded(agentId) {
@@ -320,7 +320,7 @@ async function writeStoredRecord(kind, record, { remove = false, disposal, batch
     if (!response.ok) {
         const detail = await response.json?.().catch(() => null);
         throw Object.assign(new Error(detail?.error || (response.status === 409
-            ? 'This record changed in another tab or account. Reload it before saving.'
+            ? uiText('This record changed in another tab or account. Reload it before saving.')
             : describeStoreFailure(kind, remove, record.name))), { status: response.status, code: detail?.code });
     }
     assertStorageContext(context);
@@ -356,8 +356,8 @@ export function getAgentSetupPresetById(id) {
 }
 
 export function createAgentSetupSnapshot() {
-    if (!areAgentsLoaded()) throw new Error('Wait for the agent library to finish loading.');
-    if (getAgentLibraryErrors().length) throw new Error('Resolve the incomplete agent library before saving a setup.');
+    if (!areAgentsLoaded()) throw new Error(uiText('Wait for the agent library to finish loading.'));
+    if (getAgentLibraryErrors().length) throw new Error(uiText('Resolve the incomplete agent library before saving a setup.'));
     return {
         version: 1,
         agents: getAgents().map(agent => structuredClone(agent)),
@@ -428,15 +428,15 @@ export async function loadAgentSetupPresets({ canPersist = () => true } = {}) {
         headers: getRequestHeaders(),
         body: JSON.stringify({ withDiagnostics: true }),
     });
-    if (!response.ok) throw new Error('Failed to load agent setups.');
+    if (!response.ok) throw new Error(uiText('Failed to load agent setups.'));
 
     const data = await response.json();
     assertStorageContext(context);
     const account = response.headers?.get?.('X-Neconyan-Account');
-    if (account && context.account !== null && account !== context.account) throw new Error('The signed-in account changed. Reload the library.');
+    if (account && context.account !== null && account !== context.account) throw new Error(uiText('The signed-in account changed. Reload the library.'));
     if (!canPersist()) throw new Error('The active account changed.');
     const records = Array.isArray(data) ? data : data?.records;
-    if (!Array.isArray(records)) throw new Error('The server returned an invalid setup list.');
+    if (!Array.isArray(records)) throw new Error(uiText('The server returned an invalid setup list.'));
     setupLoadErrors = data.errors ?? [];
     storedRecords.preset.clear();
     agentSetupPresets = records.map(record => {
@@ -445,7 +445,7 @@ export async function loadAgentSetupPresets({ canPersist = () => true } = {}) {
         else storedRecords.preset.set(record.id, structuredClone(record));
         return normalized;
     }).filter(Boolean);
-    if (setupLoadErrors.length) throw new Error('Some saved setups could not be read. Their files were kept for recovery.');
+    if (setupLoadErrors.length) throw new Error(uiText('Some saved setups could not be read. Their files were kept for recovery.'));
     return getAgentSetupPresets();
 }
 
@@ -459,12 +459,12 @@ export async function saveAgentSetupPreset(name, { id = uuidv4(), snapshot, canP
         id,
         name,
     });
-    if (!preset) throw new Error('Give the agent setup a valid name.');
+    if (!preset) throw new Error(uiText('Give the agent setup a valid name.'));
 
     const response = await writeStoredRecord('preset', preset, { context });
 
     const saved = normalizeAgentSetupPreset(await response.json());
-    if (!saved) throw new Error('The server returned an invalid agent setup.');
+    if (!saved) throw new Error(uiText('The server returned an invalid agent setup.'));
     assertStorageContext(context);
     if (!canPersist()) throw new Error('The active account changed.');
     const index = agentSetupPresets.findIndex(item => item.id === saved.id);
@@ -475,7 +475,7 @@ export async function saveAgentSetupPreset(name, { id = uuidv4(), snapshot, canP
 
 export async function deleteAgentSetupPreset(id, { canPersist = () => true } = {}) {
     const normalizedId = id;
-    if (!isAgentSetupId(normalizedId)) throw new Error('Invalid agent setup.');
+    if (!isAgentSetupId(normalizedId)) throw new Error(uiText('Invalid agent setup.'));
     if (!canPersist()) throw new Error('The active account changed.');
 
     await writeStoredRecord('preset', { id: normalizedId }, { remove: true });
@@ -1939,7 +1939,7 @@ export function loadAgents(data, { account = storageContext.account, isCurrent =
         agents = data.slice(0, AGENT_STORAGE_LIMITS.agentCount).flatMap(raw => {
             try {
                 const error = getAgentRecordError(raw);
-                if (error || seen.has(raw.id)) throw new Error(error || 'Duplicate agent identifier.');
+                if (error || seen.has(raw.id)) throw new Error(error || uiText('Duplicate agent identifier.'));
                 seen.add(raw.id);
                 const agent = normalizeAgent(raw);
                 if (fromServer) storedRecords.agent.set(raw.id, structuredClone(raw));
@@ -2008,7 +2008,7 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
     const operation = agentSaveChain.then(async () => {
         const assertCurrent = () => {
             assertStorageContext(context);
-            if (!canPersist() || !isCurrent()) throw new Error('The active workspace changed. Load the setup again when it is ready.');
+            if (!canPersist() || !isCurrent()) throw new Error(uiText('The active workspace changed. Load the setup again when it is ready.'));
         };
         assertCurrent();
         if (!areAgentsLoaded()) throw new Error('Wait for the agent library to finish loading.');
@@ -2020,14 +2020,14 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
         const written = [];
         const nextAgentsById = new Map();
         try {
-            if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('Save the current settings before loading a setup.');
+            if (await saveSettings(0, { returnResult: true }) !== true) throw new Error(uiText('Save the current settings before loading a setup.'));
             assertCurrent();
             const response = await fetch('/api/settings/get', { method: 'POST', headers: getRequestHeaders(), body: AGENT_LIBRARY_REQUEST_BODY });
-            if (!response.ok) throw new Error('The current agent library could not be read.');
+            if (!response.ok) throw new Error(uiText('The current agent library could not be read.'));
             const data = await response.json();
             assertCurrent();
             if (!Array.isArray(data.inChatAgents) || data.inChatAgentLoadErrors?.length
-                || (context.account !== null && data.inChatAgentAccount !== undefined && data.inChatAgentAccount !== context.account)) throw new Error('The current agent library is incomplete or belongs to another account.');
+                || (context.account !== null && data.inChatAgentAccount !== undefined && data.inChatAgentAccount !== context.account)) throw new Error(uiText('The current agent library is incomplete or belongs to another account.'));
             previousAgents = structuredClone(data.inChatAgents);
             previousGlobals = structuredClone(globalSettings);
             const previousById = new Map(previousAgents.map(agent => [agent.id, agent]));
@@ -2041,7 +2041,7 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
                 ...preset.agents.map(agent => normalizeAgent(mergeSetupAgent(previousById.get(agent.id), agent))),
                 ...extras.map(agent => ({ ...structuredClone(agent), enabled: false })),
             ];
-            if (!normalizeAgentSetupPreset({ ...preset, agents: nextAgents, globalSettings: nextGlobals })) throw new Error('The complete agent change exceeds the setup storage limits or contains invalid references.');
+            if (!normalizeAgentSetupPreset({ ...preset, agents: nextAgents, globalSettings: nextGlobals })) throw new Error(uiText('The complete agent change exceeds the setup storage limits or contains invalid references.'));
             recovery = await saveAgentSetupPreset(`Recovery before ${preset.name}`.slice(0, 120), {
                 snapshot: { agents: previousAgents, globalSettings: previousGlobals, recoveryFor: preset.id },
                 canPersist,
@@ -2066,12 +2066,12 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
                 }
             }
             assertCurrent();
-            if (JSON.stringify(globalSettings) !== JSON.stringify(previousGlobals)) throw new Error('Agent settings changed during the load; the setup was not applied.');
+            if (JSON.stringify(globalSettings) !== JSON.stringify(previousGlobals)) throw new Error(uiText('Agent settings changed during the load; the setup was not applied.'));
             if (!updateAgents || updateSettings) {
                 setGlobalSettings(nextGlobals);
                 appliedGlobals = structuredClone(globalSettings);
                 persistAgentGlobalSettings();
-                if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('The setup settings could not be saved.');
+                if (await saveSettings(0, { returnResult: true }) !== true) throw new Error(uiText('The setup settings could not be saved.'));
             }
             assertCurrent();
             loadAgents(nextAgents, { fromServer: false });
@@ -2135,7 +2135,9 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
             }
             if (recovery && rollbackErrors.length) {
                 error.recoveryPreset = recovery;
-                error.message += ` Recovery needs attention. The saved setup “${recovery.name}” retains the previous configuration.`;
+                const note = formatLocaleSlots(uiText('Recovery needs attention. The saved setup “${0}” retains the previous configuration.'), String(recovery.name));
+                error.messageParts = [...(error.messageParts ?? [error.message]), note];
+                error.message += ` ${note}`;
             }
             throw error;
         } finally {
@@ -2154,7 +2156,7 @@ export function applyAgentSetupPreset(rawPreset, { isCurrent = () => true, canPe
 
 /** A single record is already atomic; reserve setup recovery for multi-record changes. */
 export function saveAgentBatch(snapshots, name = 'Agent changes') {
-    if (getAgentLibraryErrors().length || hasPendingAgentRecovery()) return Promise.reject(new Error('Load a complete agent library or finish setup recovery before making batch changes.'));
+    if (getAgentLibraryErrors().length || hasPendingAgentRecovery()) return Promise.reject(new Error(uiText('Load a complete agent library or finish setup recovery before making batch changes.')));
     const changes = snapshots.map(snapshot => normalizeAgent(structuredClone(snapshot)));
     if (!changes.length) return Promise.resolve(false);
     if (changes.length === 1) {
@@ -2194,7 +2196,7 @@ export function saveAgentEnabledState(ids, enabled, scope = getActiveAgentChatSc
     const selected = new Set(ids);
     if (selected.size === 1 && !globalSettings.separateRecentChats) {
         const agent = getAgentById([...selected][0]);
-        if (!agent) return Promise.reject(new Error('An agent was removed. Reload the list before retrying.'));
+        if (!agent) return Promise.reject(new Error(uiText('An agent was removed. Reload the list before retrying.')));
         return saveAgent({ ...agent, enabled: Boolean(enabled) }, {
             isCurrent: () => areAgentsLoaded() && !globalSettings.separateRecentChats && !getAgentLibraryErrors().length && !hasPendingAgentRecovery(),
         }).then(() => true);
@@ -2203,7 +2205,7 @@ export function saveAgentEnabledState(ids, enabled, scope = getActiveAgentChatSc
     return applyAgentSetupPreset({ id: uuidv4(), name: 'Agent switches', version: 1, agents: [], globalSettings: {} }, {
         isCurrent: captureAgentSaveGuard(),
         updateSettings: (settings, previous) => {
-            if (!unchanged() || ids.some(id => !previous.some(agent => agent.id === id))) throw new Error('An agent changed. Reload the list before retrying.');
+            if (!unchanged() || ids.some(id => !previous.some(agent => agent.id === id))) throw new Error(uiText('An agent changed. Reload the list before retrying.'));
             if (!settings.separateRecentChats) return settings;
             const scopes = normalizeScopedEnabledAgentIds(settings.enabledAgentIdsByChatType);
             const key = normalizeAgentChatScope(scope);
@@ -2243,7 +2245,7 @@ function removeAgents(ids, removal) {
         removal,
         updateAgents: previous => previous.filter(agent => {
             if (!selected.has(agent.id)) return true;
-            if (!isSameStoredAgentRecord(agent, expected.get(agent.id))) throw new Error('An agent changed before deletion. Review it before retrying.');
+            if (!isSameStoredAgentRecord(agent, expected.get(agent.id))) throw new Error(uiText('An agent changed before deletion. Review it before retrying.'));
             return false;
         }),
         updateSettings: settings => ({
@@ -2290,7 +2292,7 @@ export async function saveAgent(agent, { update = null, updateSettings = null, i
     const context = storageContext;
     const submitted = storedRecords.agent.get(id) ?? null;
     const submittedRecord = serializeWithoutObjectives(id);
-    if (!update && agentSetupApplying && submitted) throw new Error('This agent changed while the edit was waiting. Reopen it before saving.');
+    if (!update && agentSetupApplying && submitted) throw new Error(uiText('This agent changed while the edit was waiting. Reopen it before saving.'));
     const snapshot = update ? null : normalizeAgent(structuredClone(agent));
     // Panel and background updates must merge only after earlier saves have committed.
     const save = agentSaveChain.then(async () => {
@@ -2403,7 +2405,7 @@ export async function importAgents(data) {
     let agentsToImport = [];
 
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
-        throw new Error('Unrecognized agent format');
+        throw new Error(uiText('Unrecognized agent format'));
     }
 
     // Packs exported before the rename used the old format name.
@@ -2432,7 +2434,7 @@ function remapAgentReferences(agent, idMap) {
 }
 
 function prepareAgentCopies(snapshots, knownIds = new Map()) {
-    if (snapshots.length > AGENT_STORAGE_LIMITS.agentCount) throw new Error('Too many agents in this pack.');
+    if (snapshots.length > AGENT_STORAGE_LIMITS.agentCount) throw new Error(uiText('Too many agents in this pack.'));
     const idMap = new Map();
     const prepared = snapshots.map((rawAgent, index) => {
         if (!rawAgent || typeof rawAgent !== 'object' || Array.isArray(rawAgent)) {
@@ -2564,7 +2566,7 @@ function normalizeGroupAgentSnapshot(rawAgent = {}) {
 function normalizeGroup(rawGroup = {}, { builtin = false } = {}) {
     const defaults = createDefaultGroup();
     const group = normalizeAgentGroup({ ...rawGroup, id: rawGroup.id ?? defaults.id });
-    if (!group) throw new Error('Invalid kit data.');
+    if (!group) throw new Error(uiText('Invalid kit data.'));
 
     return {
         ...defaults,
@@ -2627,7 +2629,7 @@ export function loadCustomGroups(data) {
             return [];
         }
     }) : [];
-    if (groupLoadErrors.length) throw new Error('Some kits could not be read. Their files were kept for recovery.');
+    if (groupLoadErrors.length) throw new Error(uiText('Some kits could not be read. Their files were kept for recovery.'));
 }
 
 /**

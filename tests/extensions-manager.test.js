@@ -211,3 +211,131 @@ describe('reinstalling a third-party extension', () => {
         expect(context.toastr.success).not.toHaveBeenCalled();
     });
 });
+
+describe('getExtensionType and deleteExtension bare-name resolution', () => {
+    const source = read('public/scripts/extensions.js');
+    const lift = name => source.match(new RegExp(`^(?:export )?((?:async )?function ${name}\\([\\s\\S]*?^})`, 'm'))[1];
+
+    function createHost({ extensionTypes = {}, manifests = {} } = {}) {
+        const requests = [];
+        const context = vm.createContext({
+            manifests,
+            extensionTypes,
+            resolveExtensionName: name => {
+                const candidate = String(name || '');
+                const bare = candidate.startsWith('/') ? candidate.slice(1) : candidate;
+                const lower = candidate.toLowerCase();
+                const lowerThirdParty = `third-party/${bare}`.toLowerCase();
+                return Object.keys(manifests).find(key => {
+                    const keyLower = key.toLowerCase();
+                    return keyLower === lower || keyLower === lowerThirdParty;
+                }) ?? name;
+            },
+            callExtensionHook: jest.fn(async () => {}),
+            getRequestHeaders: () => ({}),
+            saveSettings: jest.fn(async () => {}),
+            toastr: { error: jest.fn(), success: jest.fn() },
+            t: (strings, ...values) => String.raw({ raw: strings }, ...values),
+            delay: () => new Promise(() => {}),
+            location: { reload: jest.fn() },
+            console: { error() {} },
+            fetch: async (url, { body }) => {
+                requests.push([url, JSON.parse(body)]);
+                return { ok: true };
+            },
+        });
+        vm.runInContext(['getFullExtensionName', 'getExtensionType', 'deleteExtension'].map(lift).join('\n'), context);
+        return { context, requests };
+    }
+
+    test('resolves exact, leading-slash, and bare extension keys', () => {
+        const { context } = createHost({
+            extensionTypes: {
+                'third-party/Foo': 'local',
+                memory: 'system',
+                'neconyan-debugger': 'native',
+            },
+        });
+        expect(context.getExtensionType('third-party/Foo')).toBe('local');
+        expect(context.getExtensionType('/Foo')).toBe('local');
+        expect(context.getExtensionType('Foo')).toBe('local');
+        expect(context.getExtensionType('memory')).toBe('system');
+        expect(context.getExtensionType('neconyan-debugger')).toBe('native');
+    });
+
+    test('prefers an exact key over a third-party/<name> key', () => {
+        const { context } = createHost({
+            extensionTypes: {
+                Foo: 'system',
+                'third-party/Foo': 'local',
+            },
+        });
+        expect(context.getExtensionType('Foo')).toBe('system');
+        expect(context.getExtensionType('/Foo')).toBe('local');
+    });
+
+    test('prevents suffix collisions on bare and leading-slash names', () => {
+        const { context: onlySuffix } = createHost({
+            extensionTypes: { 'third-party/BarFoo': 'global' },
+        });
+        expect(onlySuffix.getExtensionType('Foo')).toBe('');
+        expect(onlySuffix.getExtensionType('/Foo')).toBe('');
+
+        const { context: both } = createHost({
+            extensionTypes: {
+                'third-party/BarFoo': 'global',
+                'third-party/Foo': 'local',
+            },
+        });
+        expect(both.getExtensionType('Foo')).toBe('local');
+        expect(both.getExtensionType('/Foo')).toBe('local');
+    });
+
+    test.each(['', '/', '//Foo', 'Foo/', 'third-party/', 'sub/Foo', null, undefined])(
+        'returns empty string for invalid or boundary input %p',
+        input => {
+            const { context } = createHost({
+                extensionTypes: {
+                    'third-party/Foo': 'global',
+                    'third-party/sub/Foo': 'local',
+                },
+            });
+            expect(context.getExtensionType(input)).toBe('');
+        },
+    );
+
+    test('deleteExtension does not inherit global from a suffix-colliding extension', async () => {
+        const { context: withLocal, requests: localRequests } = createHost({
+            extensionTypes: {
+                'third-party/BarFoo': 'global',
+                'third-party/Foo': 'local',
+            },
+        });
+        await expect(withLocal.deleteExtension('Foo')).resolves.toBe(true);
+        expect(localRequests).toEqual([
+            ['/api/extensions/delete', { extensionName: 'Foo', global: false }],
+        ]);
+
+        const { context: withoutFoo, requests: absentRequests } = createHost({
+            extensionTypes: { 'third-party/BarFoo': 'global' },
+        });
+        await expect(withoutFoo.deleteExtension('Foo')).resolves.toBe(true);
+        expect(absentRequests).toEqual([
+            ['/api/extensions/delete', { extensionName: 'Foo', global: false }],
+        ]);
+    });
+
+    test.each(['/Foo', 'third-party/Foo', 'foo'])(
+        'deleteExtension resolves %s to third-party/Foo and preserves global: true',
+        async input => {
+            const { context, requests } = createHost({
+                manifests: { 'third-party/Foo': {} },
+                extensionTypes: { 'third-party/Foo': 'global' },
+            });
+            await expect(context.deleteExtension(input)).resolves.toBe(true);
+            expect(requests).toEqual([
+                ['/api/extensions/delete', { extensionName: 'Foo', global: true }],
+            ]);
+        },
+    );
+});

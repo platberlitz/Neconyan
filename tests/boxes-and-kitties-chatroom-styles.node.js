@@ -131,8 +131,14 @@ async function setRoom(server, id, patch) {
 }
 
 async function play(server, id, { idle = true } = {}) {
-    const view = await viewOf(server, id);
+    let view = await viewOf(server, id);
+    if (view.state.phase === 'awaiting-advance') {
+        await ok(call(server, 'POST', `/campaigns/${id}/advance`, { seq: view.state.seq, advanceId: view.state.advance.offers[0].id, rest: 0 }));
+        await testing.idle();
+        view = await viewOf(server, id);
+    }
     const card = view.state.choices.offered.find(choice => choice.risk !== 'deadly') ?? view.state.choices.offered[0];
+    assert.ok(card, `expected an offered choice (status=${view.state.status}, phase=${view.state.phase})`);
     await ok(call(server, 'POST', `/campaigns/${id}/choose`, { seq: view.state.seq, choiceId: card.id }), 202);
     if (idle) await testing.idle();
 }

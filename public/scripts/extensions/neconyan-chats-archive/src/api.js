@@ -1,11 +1,12 @@
 import { getOperationClient } from '../../../operations-client.js';
+import { uiText } from '../../../ui-text.js';
 
 export const ORGANIZATION_FILE_NAME = '_sbca_organization.json';
 export const ARCHIVE_PAGE_SIZE = 250;
 const revisions = new WeakMap();
 
 function rowsFrom(record) {
-    if (!Array.isArray(record.result?.rows)) throw new Error('The saved archive result is incomplete.');
+    if (!Array.isArray(record.result?.rows)) throw new Error(uiText('The saved archive result is incomplete.'));
     return record.result.rows.map(row => ({ ...row, archive_record: record.key }));
 }
 
@@ -57,7 +58,7 @@ export async function fetchOrganization(ctx, signal) {
 
 export async function saveOrganization(ctx, organization, signal) {
     const revision = revisions.get(ctx);
-    if (typeof revision !== 'string') throw new Error('Load the archive organisation before saving changes.');
+    if (typeof revision !== 'string') throw new Error(uiText('Load the archive organisation before saving changes.'));
     const client = await getOperationClient();
     const record = await client.run('archive-organization', { revision, organization }, { scope: 'archive:organization', signal });
     revisions.set(ctx, record.result.revision);
@@ -70,7 +71,7 @@ export async function fetchArchiveFile(ctx, key, hash, signal) {
     });
     if (!response.ok) {
         const value = await response.json().catch(() => ({}));
-        throw Object.assign(new Error(value.error || 'The saved archive file could not be read.'), { status: response.status });
+        throw Object.assign(new Error(value.error || uiText('The saved archive file could not be read.')), { status: response.status });
     }
     return response.text();
 }

@@ -12,7 +12,7 @@ export async function canvasTextPrompt(message, initial = '', label = 'Create ca
 /** The editor applies only known fields; opaque JSON fields remain on the original node. */
 export async function editCanvasNode(document, node, isCurrent, onApply) {
     const inputs = new Map();
-    const content = h('div', { class: 'notes-dialog notes-canvas-dialog' }, h('h3', { text: 'Edit card' }),
+    const content = h('div', { class: 'notes-dialog notes-canvas-dialog' }, h('h3', { text: translate('Edit card', 'scoped.notes.edit_card', { fallbackKey: 'Edit card' }) }),
         h('p', { class: 'notes-hint', text: 'Changes stay in this canvas draft until you choose Save canvas. Note contents and AI access are not changed.' }));
     const error = h('p', { class: 'notes-notice', role: 'alert' });
     const add = (name, label, value, { multiline = false, optional = false, number = false } = {}) => {

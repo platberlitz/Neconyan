@@ -34,16 +34,16 @@ export function creatorCardV3(card = {}) {
     if (!document.data || typeof document.data !== 'object' || Array.isArray(document.data)) document.data = {};
     for (const field of TEXT_FIELDS) {
         if (document.data[field] === undefined) document.data[field] = String(document[field === 'creator_notes' ? 'creatorcomment' : field] ?? '');
-        if (typeof document.data[field] !== 'string') throw new Error(`The character ${field} must be text.`);
+        if (typeof document.data[field] !== 'string') throw new Error(formatLocaleSlots(uiText('The character ${0} must be text.'), field));
     }
-    if (document.data.nickname !== undefined && typeof document.data.nickname !== 'string') throw new Error('The character nickname must be text.');
+    if (document.data.nickname !== undefined && typeof document.data.nickname !== 'string') throw new Error(uiText('The character nickname must be text.'));
     normalizeCreatorNickname(document);
     for (const field of ['alternate_greetings', 'group_only_greetings', 'tags']) {
         if (document.data[field] === undefined) document.data[field] = copy(document[field] ?? []);
-        if (!Array.isArray(document.data[field]) || document.data[field].some(value => typeof value !== 'string')) throw new Error(`The character ${field} must be a list of text values.`);
+        if (!Array.isArray(document.data[field]) || document.data[field].some(value => typeof value !== 'string')) throw new Error(formatLocaleSlots(uiText('The character ${0} must be a list of text values.'), field));
     }
     if (document.data.extensions === undefined) document.data.extensions = copy(document.extensions ?? {});
-    if (!document.data.extensions || typeof document.data.extensions !== 'object' || Array.isArray(document.data.extensions)) throw new Error('The character extensions must be an object.');
+    if (!document.data.extensions || typeof document.data.extensions !== 'object' || Array.isArray(document.data.extensions)) throw new Error(uiText('The character extensions must be an object.'));
     for (const field of ['name', 'description', 'personality', 'scenario', 'first_mes', 'mes_example', 'tags']) {
         if (Object.hasOwn(document, field)) document[field] = copy(document.data[field]);
     }
@@ -90,31 +90,31 @@ export function createCreatorDraft({ id, card, avatar = null, revision = null, e
 }
 
 export function validateCreatorDraft(draft) {
-    if (!draft || draft.schema !== CREATOR_SCHEMA || !/^[a-zA-Z0-9_-]{1,64}$/.test(draft.id ?? '')) throw new Error('This Catelier draft format is not supported.');
-    if (!draft.card?.data || typeof draft.card.data !== 'object' || Array.isArray(draft.card.data)) throw new Error('The character data is missing.');
+    if (!draft || draft.schema !== CREATOR_SCHEMA || !/^[a-zA-Z0-9_-]{1,64}$/.test(draft.id ?? '')) throw new Error(uiText('This Catelier draft format is not supported.'));
+    if (!draft.card?.data || typeof draft.card.data !== 'object' || Array.isArray(draft.card.data)) throw new Error(uiText('The character data is missing.'));
     for (const key of ['facts', 'locks', 'books', 'media', 'proposals', 'history', 'future']) {
-        if (!Array.isArray(draft[key])) throw new Error(`The draft ${key} must be a list.`);
+        if (!Array.isArray(draft[key])) throw new Error(formatLocaleSlots(uiText('The draft ${0} must be a list.'), key));
     }
-    if (draft.history.length > 50 || draft.future.length > 50) throw new Error('The draft undo history is too large.');
+    if (draft.history.length > 50 || draft.future.length > 50) throw new Error(uiText('The draft undo history is too large.'));
     if (draft.dossier !== undefined && (typeof draft.dossier !== 'string' || draft.dossier.length > 100000)) throw new Error('Keep the dossier within 100,000 characters.');
     // Older drafts may lack a style; they keep behaving as Natural description.
-    if (draft.style !== undefined && draft.style !== '' && !STYLES.includes(draft.style)) throw new Error('This draft uses an unsupported writing format.');
-    if (!draft.source || typeof draft.source !== 'object' || !draft.view || typeof draft.view.section !== 'string') throw new Error('The draft source or workspace settings are missing.');
+    if (draft.style !== undefined && draft.style !== '' && !STYLES.includes(draft.style)) throw new Error(uiText('This draft uses an unsupported writing format.'));
+    if (!draft.source || typeof draft.source !== 'object' || !draft.view || typeof draft.view.section !== 'string') throw new Error(uiText('The draft source or workspace settings are missing.'));
     for (const field of TEXT_FIELDS) {
-        if (typeof draft.card.data[field] !== 'string' || draft.card.data[field].length > 100000) throw new Error(`The character ${field} must be text within 100,000 characters.`);
+        if (typeof draft.card.data[field] !== 'string' || draft.card.data[field].length > 100000) throw new Error(formatLocaleSlots(uiText('The character ${0} must be text within 100,000 characters.'), field));
     }
     if (draft.card.data.nickname !== undefined && (typeof draft.card.data.nickname !== 'string' || draft.card.data.nickname.length > 200)) {
         throw new Error(uiText('Keep Character name ({{char}}) within 200 characters.'));
     }
-    if (typeof draft.privateNotes !== 'string' || !draft.locks.every(field => PROPOSAL_FIELDS.includes(field))) throw new Error('The draft notes or field locks are invalid.');
-    if (!draft.facts.every(fact => fact && typeof fact.id === 'string' && FACT_SECTIONS.includes(fact.section) && typeof fact.text === 'string' && ['decided', 'tentative', 'open'].includes(fact.status))) throw new Error('The guided facts are invalid.');
-    if (!draft.books.every(book => book && typeof book.id === 'string' && typeof book.name === 'string' && ['linked', 'copy', 'embedded'].includes(book.mode) && book.data?.entries && typeof book.data.entries === 'object' && !Array.isArray(book.data.entries))) throw new Error('The draft lorebooks are invalid.');
-    if (!draft.media.every(item => item && typeof item === 'object' && !Array.isArray(item) && isAcceptableCreatorMediaValue(item.dataUrl))) throw new Error('The draft portraits are invalid.');
-    if (draft.additionalBooks !== undefined && (!Array.isArray(draft.additionalBooks) || !draft.additionalBooks.every(name => typeof name === 'string'))) throw new Error('The additional lorebook names are invalid.');
+    if (typeof draft.privateNotes !== 'string' || !draft.locks.every(field => PROPOSAL_FIELDS.includes(field))) throw new Error(uiText('The draft notes or field locks are invalid.'));
+    if (!draft.facts.every(fact => fact && typeof fact.id === 'string' && FACT_SECTIONS.includes(fact.section) && typeof fact.text === 'string' && ['decided', 'tentative', 'open'].includes(fact.status))) throw new Error(uiText('The guided facts are invalid.'));
+    if (!draft.books.every(book => book && typeof book.id === 'string' && typeof book.name === 'string' && ['linked', 'copy', 'embedded'].includes(book.mode) && book.data?.entries && typeof book.data.entries === 'object' && !Array.isArray(book.data.entries))) throw new Error(uiText('The draft lorebooks are invalid.'));
+    if (!draft.media.every(item => item && typeof item === 'object' && !Array.isArray(item) && isAcceptableCreatorMediaValue(item.dataUrl))) throw new Error(uiText('The draft portraits are invalid.'));
+    if (draft.additionalBooks !== undefined && (!Array.isArray(draft.additionalBooks) || !draft.additionalBooks.every(name => typeof name === 'string'))) throw new Error(uiText('The additional lorebook names are invalid.'));
     // Reference lorebooks and web search are draft settings; older drafts simply lack them.
-    if (draft.referenceBooks !== undefined && (!Array.isArray(draft.referenceBooks) || draft.referenceBooks.length > 50 || !draft.referenceBooks.every(name => typeof name === 'string' && name.length <= 200))) throw new Error('The reference lorebook names are invalid.');
-    if (draft.includeGlobalLorebooks !== undefined && typeof draft.includeGlobalLorebooks !== 'boolean') throw new Error('The global lorebook setting is invalid.');
-    if (draft.webSearch !== undefined && typeof draft.webSearch !== 'boolean') throw new Error('The web search setting is invalid.');
+    if (draft.referenceBooks !== undefined && (!Array.isArray(draft.referenceBooks) || draft.referenceBooks.length > 50 || !draft.referenceBooks.every(name => typeof name === 'string' && name.length <= 200))) throw new Error(uiText('The reference lorebook names are invalid.'));
+    if (draft.includeGlobalLorebooks !== undefined && typeof draft.includeGlobalLorebooks !== 'boolean') throw new Error(uiText('The global lorebook setting is invalid.'));
+    if (draft.webSearch !== undefined && typeof draft.webSearch !== 'boolean') throw new Error(uiText('The web search setting is invalid.'));
     return draft;
 }
 
@@ -240,7 +240,7 @@ function diffValue(from, to) {
 }
 
 function mismatch() {
-    throw new Error('This undo step no longer matches the draft.');
+    throw new Error(uiText('This undo step no longer matches the draft.'));
 }
 
 function applyPatch(value, patch) {

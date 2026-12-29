@@ -7,6 +7,7 @@ import { translate } from '../host-translate.js';
 import { setSummaryMemoryCreated } from '../summary-memory-store.js';
 import { markAutoSummaryComplete } from '../auto-summary.js';
 import { escapeRegex } from '../../../../util/escape-regex.js';
+import { uiText } from '../../../../ui-text.js';
 
 const COMPACT_DESCRIPTION = 'Create a scene or event summary with significance level and optional narrative arc.';
 const GENERIC_SUMMARY_TITLE_PATTERN = /^(recent scene summary|scene summary|memory summary|summary|untitled summary)$/i;
@@ -131,7 +132,7 @@ export async function createSeparateSummaryMemoryEntry(args = {}) {
     if (argumentError) throw new Error(argumentError);
     const content = String(args.content || '').trim();
     if (!content) {
-        throw new Error('No summary text is available to save as a lorebook entry.');
+        throw new Error(uiText('No summary text is available to save as a lorebook entry.'));
     }
 
     return await createSummaryMemoryEntry({

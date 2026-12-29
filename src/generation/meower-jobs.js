@@ -350,7 +350,7 @@ export function createMeowerJobHandler({ generate = runChatProfile, image = rend
                 const store = await source(context, plan);
                 const session = store.settings.sessions[plan.input.sessionId];
                 const accounts = accountsForPlan(plan, store.settings.profiles, session.strangers);
-                await context.progress({ stage: 'Writing Meower activity', completed: index, total: waves.length });
+                await context.progress({ stage: uiText('Writing Meower activity'), completed: index, total: waves.length });
                 const inputs = cached(context, `wave:${index}:input`, () => turns.map(turn => {
                     const active = accounts.filter(account => activeKeys.has(account.key));
                     const settings = turnSettings(plan.settings, turn);

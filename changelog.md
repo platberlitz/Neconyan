@@ -248,6 +248,12 @@
 - A streamed reply starting on a new browser connection is no longer mistaken for disconnected and cut short empty when the server checks a moments-old list of open connections.
 - In all 17 languages, **Share**, **Usage**, bookmarks in **BotSearcher**, the Quest Log card and the notice on an expired share link now appear translated.
 - Miso, Taro and Nori can now tell you how to switch between main and staging with **Git branch** in **Server**, and what to do instead if you installed from a ZIP.
+- Error messages, slash command help, tooltips and questions such as **Import lorebook** are now single, complete captions, so they can appear in your language instead of staying in English.
+- Hundreds of error messages, slash command explanations and other texts that were still in English now appear in all 17 languages. The **Light** filter and label for themes now mean bright instead of "not heavy", and command help keeps the words you have to type, such as `on`, `off` and `toggle`, in English.
+- Regenerating or sending a **Conversation** reply with Miso, Taro or Nori on connections with 8,192 or 16,384 token contexts no longer fails with a message saying the help reference does not fit.
+- Deleting a third-party extension by its bare name no longer looks up the wrong extension's global or local type when another installed extension ends with the same name.
+- Running `/import from=...` for a Quick Reply that does not exist now names the missing target in the error message instead of showing blank quotes.
+- Regex scripts in group chats now expand `{{char}}` using the message speaker in replacement text and pattern matching, matching trim strings and **Agents**.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -530,6 +536,14 @@
 - PR #1405 (2026-12-28) `feat(i18n): translate Share, Usage and other new captions in 17 languages`
 - PR #1406 (2026-12-28) `chore(i18n): remove translations that nothing shows any more`
 - PR #1407 (2026-12-28) `docs(help): explain switching between main and staging`
+- PR #1408 (2026-12-29) `fix(i18n): make hidden texts translatable`
+- PR #1409 (2026-12-29) `feat(i18n): translate the hidden texts`
+- PR #1410 (2026-12-29) `fix(quick-reply): show requested target in missing import error`
+- PR #1411 (2026-12-29) `fix(extensions): avoid suffix collisions in bare extension type lookup`
+- PR #1412 (2026-12-29) `fix(regex): apply speaker override across all regex macro passes`
+- PR #1413 (2026-12-29) `fix(conversation): size assistant help budget from context window`
+- PR #1414 (2026-12-29) `test(boxes-and-kitties): handle sealed battles and act breaks in campaign tests`
+- PR #1415 (2026-12-29) `fix(i18n): cache damaged server page dictionary reads briefly`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

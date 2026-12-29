@@ -26,6 +26,7 @@ import { getCurrentLocale, t, translate } from './i18n.js';
 import { shownError } from './shown-error.js';
 import { createTimestampCache } from './util/timestamp-cache.js';
 import { importWorldInfo } from './world-info.js';
+import { uiText } from './ui-text.js';
 
 export const shiftUpByOne = (e, i, a) => a[i] = e + 1;
 export const shiftDownByOne = (e, i, a) => a[i] = e - 1;
@@ -1774,7 +1775,7 @@ export function createThumbnail(dataUrl, maxWidth = null, maxHeight = null, type
         };
 
         img.onerror = () => {
-            reject(new Error('Failed to load the image.'));
+            reject(new Error(uiText('Failed to load the image.')));
         };
     });
 }
@@ -1973,7 +1974,7 @@ export async function extractTextFromOffice(blob) {
     const isPluginAvailable = await checkPluginAvailability();
 
     if (!isPluginAvailable) {
-        throw new Error('Importing Office documents requires a server plugin. Please refer to the documentation for more information.');
+        throw new Error(uiText('Importing Office documents requires a server plugin. Please refer to the documentation for more information.'));
     }
 
     const base64 = await getBase64Async(blob);
@@ -2355,9 +2356,10 @@ export function highlightRegex(regexStr) {
  * @param {boolean} [options.interactive=false] - Whether to show a confirmation dialog when needing to overwrite an existing data object
  * @param {string} [options.actionName='overwrite'] - The action name to display in the confirmation dialog
  * @param {(existingName:string)=>void|Promise<void>} [options.deleteAction=null] - Optional action to execute when deleting an existing data object on overwrite
+ * @param {{title: string, exists: string, question: string, cancelled: string, overwriting: string}} [options.captions=null] - Whole translated captions for this type and action, used in place of the English ones built from both
  * @returns {Promise<boolean>} True if the user confirmed the overwrite or there is no overwrite needed, false otherwise
  */
-export async function checkOverwriteExistingData(type, existingNames, name, { interactive = false, actionName = 'Overwrite', deleteAction = null } = {}) {
+export async function checkOverwriteExistingData(type, existingNames, name, { interactive = false, actionName = 'Overwrite', deleteAction = null, captions = null } = {}) {
     const existing = existingNames.find(x => x === name)
         ?? existingNames.find(x => equalsIgnoreCaseAndAccents(x, name));
     if (!existing) {
@@ -2368,13 +2370,20 @@ export async function checkOverwriteExistingData(type, existingNames, name, { in
     const safeType = escapeHtml(type);
     const safeAction = escapeHtml(actionName);
     const safeExisting = escapeHtml(existing);
-    const overwrite = interactive && await Popup.show.confirm(`${safeType} ${safeAction}`, `<p>A ${escapeHtml(type.toLowerCase())} with the same name already exists:<br />${safeExisting}</p>Do you want to overwrite it?`);
+    const title = captions ? escapeHtml(captions.title) : `${safeType} ${safeAction}`;
+    const overwrite = interactive && await Popup.show.confirm(title, captions
+        ? `<p>${escapeHtml(captions.exists)}<br />${safeExisting}</p>${escapeHtml(captions.question)}`
+        : `<p>A ${escapeHtml(type.toLowerCase())} with the same name already exists:<br />${safeExisting}</p>Do you want to overwrite it?`);
     if (!overwrite) {
-        toastr.warning(`${safeType} ${escapeHtml(actionName.toLowerCase())} cancelled. A ${escapeHtml(type.toLowerCase())} with the same name already exists:<br />${safeExisting}`, `${safeType} ${safeAction}`, { escapeHtml: false });
+        toastr.warning(captions
+            ? `${escapeHtml(captions.cancelled)}<br />${safeExisting}`
+            : `${safeType} ${escapeHtml(actionName.toLowerCase())} cancelled. A ${escapeHtml(type.toLowerCase())} with the same name already exists:<br />${safeExisting}`, title, { escapeHtml: false });
         return false;
     }
 
-    toastr.info(`Overwriting Existing ${safeType}:<br />${safeExisting}`, `${safeType} ${safeAction}`, { escapeHtml: false });
+    toastr.info(captions
+        ? `${escapeHtml(captions.overwriting)}<br />${safeExisting}`
+        : `Overwriting Existing ${safeType}:<br />${safeExisting}`, title, { escapeHtml: false });
 
     // If there is an action to delete the existing data, do it, as the name might be slightly different so file name would not be the same
     if (deleteAction) {

@@ -4,6 +4,7 @@ import { getCurrentUserHandle } from '../../user.js';
 import { getOperationClient, mountOperationRecovery } from '../../operations-client.js';
 import { generateWebLlmChatPrompt, isWebLlmSupported } from '../shared.js';
 import { WebLlmVectorProvider } from './webllm.js';
+import { uiText } from '../../ui-text.js';
 
 const active = new Map();
 const localResults = new Map();
@@ -23,14 +24,14 @@ async function handleBrowserWork(client, key, signal) {
     const work = record.browserWork;
     if (!work) return;
     signal?.throwIfAborted();
-    if (!isWebLlmSupported()) throw new Error('Open this saved vector operation in a browser with WebLLM support to finish its local model step.');
+    if (!isWebLlmSupported()) throw new Error(uiText('Open this saved vector operation in a browser with WebLLM support to finish its local model step.'));
     const cacheKey = `${getCurrentUserHandle()}:${work.id}`;
     let computation = localResults.get(cacheKey);
     if (!computation) {
         computation = (async () => {
             if (work.kind === 'webllm.embedding') return webllm.embedTexts(work.input.texts, work.input.model);
             if (work.kind === 'webllm.summary') return generateWebLlmChatPrompt(work.input.messages);
-            throw new Error('The saved browser computation is unsupported.');
+            throw new Error(uiText('The saved browser computation is unsupported.'));
         })();
         localResults.set(cacheKey, computation);
         computation.catch(() => localResults.delete(cacheKey));
@@ -67,9 +68,9 @@ export async function runVectorWork(action, input = {}, { signal, onProgress, au
     const promise = client.run(purging ? 'vector-purge' : 'vectors', purging ? input : { ...input, action }, {
         scope, signal, prepareInput: async value => {
             const moved = () => owner !== getCurrentUserHandle() || !purging && JSON.stringify(selected) !== JSON.stringify(locator());
-            if (moved()) throw new Error('The account or chat changed before vector work was accepted.');
-            if (isBusy?.()) throw Object.assign(new Error('The chat is still being written, so vector work waits for it.'), { deferred: true });
-            if (!automatic && !await saveSettings(0, { returnResult: true })) throw new Error('Save the vector settings before starting this work.');
+            if (moved()) throw new Error(uiText('The account or chat changed before vector work was accepted.'));
+            if (isBusy?.()) throw Object.assign(new Error(uiText('The chat is still being written, so vector work waits for it.')), { deferred: true });
+            if (!automatic && !await saveSettings(0, { returnResult: true })) throw new Error(uiText('Save the vector settings before starting this work.'));
             if (selected && !purging) await saveChatConditional({ throwOnError: true, throwOnPromptError: true });
             if (moved()) throw new Error('The account or chat changed before vector work was accepted.');
             const settings = getContext().extensionSettings.vectors || {};

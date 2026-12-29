@@ -946,26 +946,27 @@ export class VariableNameAutoCompleteOption extends AutoCompleteOption {
 
         const usageList = document.createElement('ul');
         const examples = [
-            `{{${prefix}${this.#varName}}} - Get value`,
-            `{{${prefix}${this.#varName} = value}} - Set value`,
-            `{{${prefix}${this.#varName}++}} - Increment`,
-            `{{${prefix}${this.#varName}--}} - Decrement`,
-            `{{${prefix}${this.#varName} += text}} - Append/add`,
-            `{{${prefix}${this.#varName} -= 5}} - Subtract`,
-            `{{${prefix}${this.#varName} || default}} - Get with fallback if falsy`,
-            `{{${prefix}${this.#varName} ?? default}} - Get with fallback if undefined`,
-            `{{${prefix}${this.#varName} ||= value}} - Set if falsy, get value`,
-            `{{${prefix}${this.#varName} ??= value}} - Set if undefined, get value`,
-            `{{${prefix}${this.#varName} == test}} - Compare (returns true/false)`,
-            `{{${prefix}${this.#varName} != test}} - Compare not equal (returns true/false)`,
-            `{{${prefix}${this.#varName} > 10}} - Greater than (numeric)`,
-            `{{${prefix}${this.#varName} >= 10}} - Greater than or equal (numeric)`,
-            `{{${prefix}${this.#varName} < 10}} - Less than (numeric)`,
-            `{{${prefix}${this.#varName} <= 10}} - Less than or equal (numeric)`,
+            [`{{${prefix}${this.#varName}}}`, t`Get value`],
+            [`{{${prefix}${this.#varName} = value}}`, t`Set value`],
+            [`{{${prefix}${this.#varName}++}}`, t`Increment`],
+            [`{{${prefix}${this.#varName}--}}`, t`Decrement`],
+            [`{{${prefix}${this.#varName} += text}}`, t`Append/add`],
+            [`{{${prefix}${this.#varName} -= 5}}`, t`Subtract`],
+            [`{{${prefix}${this.#varName} || default}}`, t`Get with fallback if falsy`],
+            [`{{${prefix}${this.#varName} ?? default}}`, t`Get with fallback if undefined`],
+            [`{{${prefix}${this.#varName} ||= value}}`, t`Set if falsy, get value`],
+            [`{{${prefix}${this.#varName} ??= value}}`, t`Set if undefined, get value`],
+            [`{{${prefix}${this.#varName} == test}}`, t`Compare (returns true/false)`],
+            [`{{${prefix}${this.#varName} != test}}`, t`Compare not equal (returns true/false)`],
+            [`{{${prefix}${this.#varName} > 10}}`, t`Greater than (numeric)`],
+            [`{{${prefix}${this.#varName} >= 10}}`, t`Greater than or equal (numeric)`],
+            [`{{${prefix}${this.#varName} < 10}}`, t`Less than (numeric)`],
+            [`{{${prefix}${this.#varName} <= 10}}`, t`Less than or equal (numeric)`],
         ];
-        for (const ex of examples) {
+        for (const [code, explanation] of examples) {
             const li = document.createElement('li');
-            appendUsageExample(li, ex);
+            // The explanation is a caption of its own; the code beside it stays as it is.
+            li.append(createCodeElement(code), ' - ', explanation);
             usageList.append(li);
         }
         details.append(usageList);

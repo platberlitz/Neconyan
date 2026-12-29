@@ -19,6 +19,7 @@ const { cancelAutoSaves } = await import('../src/endpoints/settings.js');
 const { readArtifact } = await import('../src/jobs/artifacts.js');
 const { prepareSettingsSave } = await import('../src/settings-version.js');
 const { write: writeCard } = await import('../src/character-card-parser.js');
+const { initialiseRoleplayAccount } = await import('../src/roleplay-store.js');
 const { getConversationMessageRevision } = await import('../public/scripts/neconyan-conversation/message-identity-utils.js');
 const { readConversationPreview } = await import('../src/generation/conversation-preview.js');
 
@@ -415,4 +416,28 @@ test('a paused rewrite without its saved request fails for a deliberate retry af
     const job = await finalizeConversationRewriteSubmission(request, getJob(directories, accepted.job.id));
     assert.equal(job.state, 'failed');
     assert.equal(job.recoverability, 'needs-retry');
+});
+
+test('marked assistant rewrite uses declared context limit without subtracting responseLength', async () => {
+    const directories = makeDirectories();
+    initialiseRoleplayAccount({ owner: path.basename(directories.root), directories });
+    const card = fs.readFileSync(new URL('../default/content/assistants/miso-neutral/card.json', import.meta.url), 'utf8');
+    fs.writeFileSync(path.join(directories.characters, 'nova.png'), writeCard(png, card));
+    registerConversationRewriteJobs({ generate: async () => ({ text: 'Updated assistant reply' }) });
+    const setMaxContext = maxContext => {
+        const current = JSON.parse(fs.readFileSync(file(directories), 'utf8'));
+        current._version += 1;
+        current.oai_settings = { ...current.oai_settings, openai_max_context: maxContext };
+        fs.writeFileSync(file(directories), JSON.stringify(current));
+    };
+    const rewriteOptions = { prompt: [{ role: 'user', content: 'Rewrite it' }], systemPrompt: 'Be Miso.', responseLength: 16000 };
+    for (const maxContext of [8192, 16384]) {
+        setMaxContext(maxContext);
+        const { request, body } = await submission(directories, { key: `assistant-${maxContext}`, extra: { options: rewriteOptions } });
+        const accepted = await acceptConversationRewrite(request, body);
+        assert.equal(accepted.created, true);
+    }
+    setMaxContext(50);
+    const tiny = await submission(directories, { key: 'assistant-50', extra: { options: rewriteOptions } });
+    await assert.rejects(acceptConversationRewrite(tiny.request, tiny.body), /does not fit/);
 });

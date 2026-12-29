@@ -1,11 +1,14 @@
+import { uiText } from '../../../ui-text.js';
+
 /**
  * Shared companion constants and helpers.
  *
- * This module has ZERO imports and no side effects on import: it is the single
- * source of truth for the template IDs, value sets and small helpers that
- * the companion runner, UI, panel and dashboard all need. Keeping it dependency
- * free means every consumer (and every test) can import it as the real module
- * without dragging in script.js or other heavy runtime singletons.
+ * This module has no side effects on import, and its only import is ui-text.js,
+ * which imports nothing: it is the single source of truth for the template IDs,
+ * value sets and small helpers that the companion runner, UI, panel and
+ * dashboard all need. Keeping it this light means every consumer (and every
+ * test) can import it as the real module without dragging in script.js or other
+ * heavy runtime singletons.
  */
 
 export const CHATROOM_TEMPLATE_ID = 'tpl-chatroom-companion';
@@ -203,7 +206,7 @@ export function getPlotCompassObjective(settings = {}, identity = {}, scope = 'g
 export function setPlotCompassObjective(settings = {}, identity = {}, scope, objective) {
     scope = normalizePlotCompassScope(scope);
     const key = getPlotCompassScopeKey(scope, identity);
-    if (!key) throw new Error('Choose an active chat before using this objective scope.');
+    if (!key) throw new Error(uiText('Choose an active chat before using this objective scope.'));
     const next = { ...settings };
     if (key === 'global') next.plotCompassObjective = normalizePlotCompassObjective(objective);
     else {
@@ -477,7 +480,7 @@ export function getTropeGuardList(settings = {}, identity = {}, scope = 'global'
 export function setTropeGuardList(settings = {}, identity = {}, scope, tropes) {
     scope = normalizePlotCompassScope(scope);
     const key = getPlotCompassScopeKey(scope, identity);
-    if (!key) throw new Error('Choose an active chat before using this trope scope.');
+    if (!key) throw new Error(uiText('Choose an active chat before using this trope scope.'));
     const next = { ...settings };
     const value = normalizeTropeGuardList(tropes);
     if (key === 'global') next.tropeGuardTropes = value;

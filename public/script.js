@@ -24612,9 +24612,9 @@ jQuery(async function () {
                     onAccepted: (accepted, applied) => { if (applied) acceptedGroupSource = accepted.roleplay?.group?.source ?? null; } });
                 importedFileNames.push(...result);
                 if (target.groupId && index < files.length - 1) {
-                    if (!acceptedGroupSource) throw new Error('The first group import needs a fresh group read before another file.');
+                    if (!acceptedGroupSource) throw new Error(uiText('The first group import needs a fresh group read before another file.'));
                     const next = await captureGroupImportTarget(target.groupId);
-                    if (JSON.stringify(next.source) !== JSON.stringify(acceptedGroupSource)) throw new Error('The group changed between imported files.');
+                    if (JSON.stringify(next.source) !== JSON.stringify(acceptedGroupSource)) throw new Error(uiText('The group changed between imported files.'));
                     target = next;
                 }
             } catch (error) {

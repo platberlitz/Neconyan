@@ -396,14 +396,19 @@ export function runRegexScript(regexScript, rawString, { characterOverride } = {
         return newString;
     }
 
+    const macroOptions = characterOverride ? { name2Override: characterOverride } : {};
     const getRegexString = () => {
         switch (Number(regexScript.substituteRegex)) {
             case substitute_find_regex.NONE:
                 return regexScript.findRegex;
             case substitute_find_regex.RAW:
-                return substituteParamsExtended(regexScript.findRegex);
+                return characterOverride
+                    ? substituteParams(regexScript.findRegex, macroOptions)
+                    : substituteParamsExtended(regexScript.findRegex);
             case substitute_find_regex.ESCAPED:
-                return substituteParamsExtended(regexScript.findRegex, {}, sanitizeRegexMacro);
+                return characterOverride
+                    ? substituteParams(regexScript.findRegex, { ...macroOptions, postProcessFn: sanitizeRegexMacro })
+                    : substituteParamsExtended(regexScript.findRegex, {}, sanitizeRegexMacro);
             default:
                 console.warn(`runRegexScript: Unknown substituteRegex value ${regexScript.substituteRegex}. Using raw regex.`);
                 return regexScript.findRegex;
@@ -448,7 +453,7 @@ export function runRegexScript(regexScript, rawString, { characterOverride } = {
         });
 
         // Substitute at the end
-        return substituteParams(replaceWithGroups);
+        return substituteParams(replaceWithGroups, macroOptions);
     });
 
     return newString;
@@ -463,8 +468,9 @@ export function runRegexScript(regexScript, rawString, { characterOverride } = {
  */
 function filterString(rawString, trimStrings, { characterOverride } = {}) {
     let finalString = rawString;
+    const macroOptions = characterOverride ? { name2Override: characterOverride } : {};
     trimStrings.forEach((trimString) => {
-        const subTrimString = substituteParams(trimString, { name2Override: characterOverride });
+        const subTrimString = substituteParams(trimString, macroOptions);
         finalString = finalString.replaceAll(subTrimString, '');
     });
 

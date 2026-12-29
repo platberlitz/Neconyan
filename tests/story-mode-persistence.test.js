@@ -10,6 +10,8 @@ import { getDebouncedChatSaveAbortReason, getQueuedChatSaveAbortReason } from '.
 import { beginRoleplaySave, bindRoleplayAccount, confirmRoleplayOverwrite, finishRoleplaySave, parseRoleplayRead, rememberRoleplayRead, roleplayAccountStamp, sendRoleplaySave } from '../public/scripts/roleplay-save-chain.js';
 import { digestMessageFingerprints, fingerprintMessages } from '../public/scripts/chat-patch-save.js';
 import { chatSaveNoticeKey, groupChatSaveNoticeKey } from '../public/scripts/save-failure-notices.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 import { loadSaveFailureWording } from './save-failure-wording-vm.js';
 
 const sources = Object.fromEntries(['script.js', 'scripts/extensions.js', 'scripts/group-chats.js', 'scripts/utils.js'].map(file => {
@@ -361,6 +363,7 @@ describe('strict host chat saves', () => {
         Object.assign(context, {
             structuredClone,
             groupChatSaveQueue: Promise.resolve(),
+            formatLocaleSlots, uiText,
             groupMetadataSaveQueue: Promise.resolve(),
             pendingGroupMetadataSaves: new Map(),
             groupSaveStates: new Map(),

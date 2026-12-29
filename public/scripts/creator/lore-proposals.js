@@ -9,7 +9,7 @@ export function buildCreatorLoreRequest(draft, bookId, instruction, sourceMode =
     const book = draft.books.find(item => item.id === bookId && !item.detached);
     if (!book || !String(instruction).trim()) throw new Error(uiText('Choose an attached book and describe the change.'));
     if (!['keep', 'summarise', 'remove'].includes(sourceMode)) throw new Error(uiText('Choose how to keep the source background.'));
-    if (!['card', 'dossier'].includes(source)) throw new Error('Choose a supported source.');
+    if (!['card', 'dossier'].includes(source)) throw new Error(uiText('Choose a supported source.'));
     if (source === 'dossier' && (!draft.dossier?.trim() || sourceMode !== 'keep')) throw new Error(uiText('Add Dossier text first. Dossier extraction keeps the original text.'));
     if (sourceMode !== 'keep' && draft.locks.includes('description')) throw new Error(uiText('Unlock the description before changing the source background.'));
     return [
@@ -24,7 +24,7 @@ export function parseCreatorLoreProposal(draft, bookId, output, sourceMode = 'ke
     const parsed = parseCreatorJson(output);
     if (!Array.isArray(parsed.entries) || !parsed.entries.length || parsed.entries.length > 40) throw new Error(uiText('The reply had no entry changes, or more than 40. Try again and ask for 1 to 40.'));
     if (!Array.isArray(parsed.coverage) || parsed.coverage.length > 100 || parsed.coverage.some(text => typeof text !== 'string' || text.length > 10000)) throw new Error(uiText('The proposal needs a readable change summary.'));
-    if (sourceMode === 'keep' ? parsed.description !== null : typeof parsed.description !== 'string' || parsed.description.length > 100000) throw new Error('The proposal did not respect your source-background choice.');
+    if (sourceMode === 'keep' ? parsed.description !== null : typeof parsed.description !== 'string' || parsed.description.length > 100000) throw new Error(uiText('The proposal did not respect your source-background choice.'));
     const data = structuredClone(book.data);
     const seen = new Set();
     const known = loreNames(Object.values(book.data.entries));

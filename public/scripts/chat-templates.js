@@ -1,4 +1,5 @@
-import { t } from './i18n.js';
+import { t, translate } from './i18n.js';
+import { formatLocaleSlots } from './localization-format.js';
 
 // the hash can be obtained from command line e.g. via: MODEL=path_to_model; python -c "import json, hashlib, sys; print(hashlib.sha256(json.load(open('"$MODEL"/tokenizer_config.json'))['chat_template'].encode()).hexdigest())"
 // note that chat templates must be trimmed to match the llama.cpp metadata value
@@ -161,7 +162,7 @@ export async function bindModelTemplates(power_user, online_status) {
     } else {
         if (power_user.context_derived) {
             if (power_user.context.preset !== bindModelTemplates.context) {
-                bound.push(`${power_user.context.preset} context preset`);
+                bound.push(formatLocaleSlots(translate('${0} context preset', 'scoped.model_templates.context_preset', { fallbackKey: '${0} context preset' }), String(power_user.context.preset)));
                 // toastr.info(`Bound ${power_user.context.preset} preset to currently loaded model and all models that share its chat template.`);
 
                 // map current preset to current chat template hash
@@ -173,7 +174,7 @@ export async function bindModelTemplates(power_user, online_status) {
         if (power_user.instruct.enabled) {
             if (power_user.instruct_derived) {
                 if (power_user.instruct.preset !== bindModelTemplates.instruct) {
-                    bound.push(`${power_user.instruct.preset} instruct preset`);
+                    bound.push(formatLocaleSlots(translate('${0} instruct preset', 'scoped.model_templates.instruct_preset', { fallbackKey: '${0} instruct preset' }), String(power_user.instruct.preset)));
                     bindModelTemplates.instruct = power_user.instruct.preset;
                 }
             } else {

@@ -329,4 +329,15 @@ test('browser Conversation adds request-local help after capturing the binding',
     await runtime.addAssistantKnowledge(partner, { ...scope, speakerAvatar: 'partner.png' },
         { contextLimits: { 'char.png': 256, 'partner.png': 16000 } }, colour);
     assert.match(partner.systemPrompt, /appearance.dialogue/);
+    for (const contextLimit of [8192, 16384, null]) {
+        const request = { ...base, responseLength: 16000 };
+        await runtime.addAssistantKnowledge(request, scope, { contextLimits: { 'char.png': contextLimit } }, colour);
+        assert.match(request.systemPrompt, /appearance\.dialogue/);
+    }
+    for (const tinyLimit of [50, 256]) {
+        await assert.rejects(
+            runtime.addAssistantKnowledge({ ...base, responseLength: 16000 }, scope, { contextLimits: { 'char.png': tinyLimit } }, colour),
+            /does not fit/,
+        );
+    }
 });

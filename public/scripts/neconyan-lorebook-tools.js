@@ -207,9 +207,9 @@ export async function mountLorebookTools(root) {
         saved.addEventListener('change', () => void run(async () => {
             if (!saved.value) return;
             const record = await client.observe(await client.read(saved.value));
-            if (record.result.target.name !== state.name) throw new Error('This preview belongs to another lorebook.');
+            if (record.result.target.name !== state.name) throw new Error(uiText('This preview belongs to another lorebook.'));
             const toolMode = { replace: 'search', delimit: 'delimiters', merge: 'merge' }[record.result.operation];
-            if (!toolMode) throw new Error('The saved preview operation is unavailable.');
+            if (!toolMode) throw new Error(uiText('The saved preview operation is unavailable.'));
             showMode(toolMode);
             preview(toolMode, { ...record.result, record });
         }));

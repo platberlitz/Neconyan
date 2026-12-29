@@ -23,6 +23,7 @@ import {
 import { BIAS_CACHE, createNewLogitBiasEntry, displayLogitBias, getLogitBiasListResult } from './logit-bias.js';
 import { SECRET_KEYS, secret_state, writeSecret } from './secrets.js';
 import { attachModelListSearch, syncModelListSearchValue } from './model-list-search.js';
+import { t } from './i18n.js';
 
 const default_preamble = '[ Style: chat, complex, sensory, visceral ]';
 const default_order = [1, 5, 0, 2, 3, 4];
@@ -77,8 +78,8 @@ function initNovelSamplerOrderLock() {
         button.classList.toggle('fa-lock', locked);
         button.classList.toggle('fa-lock-open', !locked);
         button.setAttribute('aria-pressed', String(locked));
-        button.setAttribute('aria-label', locked ? 'Sampler reordering locked' : 'Sampler reordering unlocked');
-        button.title = locked ? 'Unlock sampler reordering' : 'Lock sampler reordering';
+        button.setAttribute('aria-label', locked ? t`Sampler reordering locked` : t`Sampler reordering unlocked`);
+        button.title = locked ? t`Unlock sampler reordering` : t`Lock sampler reordering`;
         $sortable.sortable(locked ? 'disable' : 'enable');
         $sortable.toggleClass('is-sampler-order-locked', locked);
     };

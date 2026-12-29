@@ -15,6 +15,8 @@ import { router as groupRouter } from '../src/endpoints/groups.js';
 import { beginRoleplaySave, bindRoleplayAccount, finishRoleplaySave, rememberRoleplayRead, roleplayAccountStamp, sendRoleplaySave, setRoleplaySaveRetryDelays } from '../public/scripts/roleplay-save-chain.js';
 import { fetchWithCsrfRetry } from '../public/scripts/csrf-token-refresh.js';
 import { renameGroupMemberFields, renameGroupSceneRecords } from '../public/scripts/group-member-rename.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 
 const sourceOf = saved => ({ instanceId: saved.instanceId, revision: saved.revision, rawHash: saved.rawHash });
 const groupSource = fs.readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
@@ -46,7 +48,7 @@ async function groupHttpRuntime(t, owner) {
         groups: [], characters: [{ name: 'Nova', avatar: 'Nova.png' }], groupReadEvidence: new WeakMap(),
         openingGroupChats: new Map(), selected_group: 'group',
         groupBackgroundState: new WeakMap(), queuedGroupMetadataById: new Map(), groupListReadGeneration: 0,
-        groupSaveStates: new Map(), groupMetadataSaveQueue: Promise.resolve(), pendingGroupMetadataSaves: new Map(),
+        formatLocaleSlots, uiText, groupSaveStates: new Map(), groupMetadataSaveQueue: Promise.resolve(), pendingGroupMetadataSaves: new Map(),
         startupGroupListPromise: null,
         debounce_timeout: { relaxed: 1 }, console, structuredClone, uuidv4: randomUUID, renameGroupMemberFields,
         onlyUnique: (value, index, values) => values.indexOf(value) === index,

@@ -279,7 +279,7 @@ function organizeSavedConnections(api, page) {
     if (owner.parentElement !== library) library.append(owner);
     const title = owner.querySelector('h3 [data-i18n="Connection Profile"]');
     if (title) { title.textContent = 'Saved connections'; title.removeAttribute('data-i18n'); }
-    select.setAttribute('aria-label', 'Saved connection');
+    select.setAttribute('aria-label', t`Saved connection`);
     mountModelRotationPanel(library);
     const actions = owner.querySelector('.connection-profile-actions');
     if (!actions || owner.querySelector('.neconyan-connection-management')) return;
@@ -298,7 +298,7 @@ function organizeProviderFields(form) {
     form.dataset.neconyanFields = 'true';
     for (const input of form.querySelectorAll('input[id^="api_key"], select[id*="model"], input[id*="model"]')) {
         if (!input.labels?.length && !input.hasAttribute('aria-label')) {
-            input.setAttribute('aria-label', input.id.startsWith('api_key') ? 'API key' : input.tagName === 'SELECT' ? 'Available models' : 'Model ID');
+            input.setAttribute('aria-label', input.id.startsWith('api_key') ? t`API key` : input.tagName === 'SELECT' ? t`Available models` : t`Model ID`);
         }
     }
     const children = [...form.children];
