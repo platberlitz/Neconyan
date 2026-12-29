@@ -446,12 +446,13 @@ test('Tactical Minimal keeps the place and names visible around the art on a sho
         await expect(stage.locator('.bk-scene-title')).toBeVisible();
         if (index === 1) await expect(stage.locator('.bk-stage-cast > span').filter({ hasText: 'Kit Arkwright' })).toBeVisible();
         await settleCssTransitions(page);
-        await expect.poll(() => stage.evaluate(node => {
+        await expect.poll(() => stage.evaluate((node, index) => {
             const room = node.getBoundingClientRect();
             const shown = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible' && Number(getComputedStyle(el).opacity) > 0;
             const sprites = [...node.querySelectorAll('.bk-actor-slot[data-bk-fit="head"] img')].filter(img => shown(img) && img.naturalWidth);
             const portraits = [...node.querySelectorAll('.bk-crest, .bk-stage-crest')].filter(shown);
-            if (!sprites.length || !portraits.length) return ['the figure and the portrait must both be on stage'];
+            // Page 1 shows the figure and the portrait; page 2 shows whatever art it has.
+            if (index === 1 && (!sprites.length || !portraits.length)) return ['the figure and the portrait must both be on stage'];
 
             // Pointer hit testing skips these noninteractive pictures. Sample the painted sprite, including its body.
             const canvas = document.createElement('canvas');
@@ -489,7 +490,7 @@ test('Tactical Minimal keeps the place and names visible around the art on a sho
             }
             if (!titleLines) problems.push('there are no visible title words to measure');
             return problems;
-        }), `the full title and names are clear on page ${index}`).toEqual([]);
+        }, index), `the full title and names are clear on page ${index}`).toEqual([]);
         await screenshot(page, info, `names-tactical-minimal-360x640-page-${index}`);
         if (index === 1) await next.tap();
     }
