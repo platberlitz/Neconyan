@@ -102,7 +102,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 134.25 KiB (137,342 B measured) for the retry line in the one-row card.
         // Raised to 134.75 KiB (137,953 B measured) for long choices that keep their words whole.
         // Raised to 135.25 KiB (138,380 B measured) so speech is split beside the waiting card on small phones.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(135.25 * KIB);
+        // Then to 135.5 KiB (138,674 B measured) to show the choice lock without resizing the card.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(135.5 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -150,7 +151,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 205.875 KiB', () => {
+    test('keeps the table view and its components under 206.125 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -186,7 +187,8 @@ describe('Boxes & Kitties budgets', () => {
             // Then to 205 KiB (209,887 B measured) so a closed notice leaves the small portraits clear.
             // Then to 205.375 KiB (210,222 B measured) so the original choice controls lock on tap.
             // Then to 205.875 KiB (210,752 B measured) to fit each choice continuation as it is displayed.
-            .toBeLessThanOrEqual(205.875 * KIB);
+            // Then to 206.125 KiB (211,052 B measured) for the lock label on the original buttons.
+            .toBeLessThanOrEqual(206.125 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -204,7 +206,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,873.25 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,873.625 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -388,7 +390,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1872.125 KiB (1,917,012 B measured) so the original choice controls lock on tap.
         // Then to 1872.625 KiB (1,917,542 B measured) to fit each choice continuation as it is displayed.
         // Then to 1873.25 KiB (1,918,117 B measured) so names stand clear of the place title on a wide screen.
-        expect(total).toBeLessThanOrEqual(1873.25 * KIB);
+        // Then to 1873.625 KiB (1,918,497 B measured) for the lock label on the original buttons.
+        expect(total).toBeLessThanOrEqual(1873.625 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

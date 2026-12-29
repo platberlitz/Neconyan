@@ -554,7 +554,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         chosenId = choice.id;
         // The pager can move the original buttons out of choicesBox.
         for (const node of manuscript.querySelectorAll('button.bk-plaque, .bk-talk-chip, .bk-shop-chip, .bk-reroll, .bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-free-action-submit')) {
-            if (node.dataset.choiceId) node.dataset.bkState = node.dataset.choiceId === chosenId ? 'chosen' : 'locked';
+            if (node.dataset.choiceId) {
+                node.dataset.bkState = node.dataset.choiceId === chosenId ? 'chosen' : 'locked';
+                // Keep the odds in the layout so locked cards don't change size.
+                if (node.dataset.bkState === 'locked') {
+                    node.querySelector('.bk-odds')?.append(h('span', { class: 'bk-locked', text: 'Locked' }));
+                }
+            }
             node.disabled = true;
         }
         cue('choose');

@@ -209,6 +209,10 @@ describe('Boxes & Kitties choices while one is being sent', () => {
         for (const words of ['Open the door', 'Talk to', 'the stall', 'Reroll']) expect(before.join('|')).toContain(words);
         expect(originals.every(node => node.disabled)).toBe(true);
         expect(chosen.dataset.bkState).toBe('chosen');
+        const other = originals.find(node => node.dataset.choiceId === 'b');
+        expect(other.dataset.bkState).toBe('locked');
+        expect(other.querySelector('.bk-odds .bk-locked')?.textContent).toBe('Locked');
+        expect(other.querySelector('.bk-odds-exact')?.textContent).toBeTruthy();
         expect(open()).toEqual([]);
         show(offer({ seq: 5 }));
         expect(open()).toEqual([]);
