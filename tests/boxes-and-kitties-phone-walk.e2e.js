@@ -405,6 +405,42 @@ test('on a wide screen the names stand clear of the place title in Tactical Mini
     await screenshot(page, info, 'names-tactical-minimal-1280x900');
 });
 
+test('NVL Overlay keeps the cast readable with large text on a short desktop', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', false);
+    await show(800, 600, '150%', 'nvl-overlay');
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    const active = page.locator(`${ROOT} .bk-page[data-bk-active="true"]`);
+    await expect(async () => {
+        if (await previous.isEnabled()) await previous.tap();
+        await expect(previous).toBeDisabled({ timeout: 200 });
+    }).toPass({ timeout: 60000, intervals: [50] });
+    await expect(active.locator('.bk-roll-strip')).toBeVisible();
+
+    async function expectCastClear() {
+        const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
+        await expect(names.first()).toBeVisible();
+        await expect.poll(() => names.evaluateAll(nodes => nodes.length > 0 && nodes.every(node => {
+            const stage = node.closest('.bk-stage').getBoundingClientRect();
+            const story = node.closest('.bk-left').querySelector('.bk-manuscript').getBoundingClientRect();
+            const words = document.createRange();
+            words.selectNodeContents(node);
+            const lines = [...words.getClientRects()];
+            return lines.length > 0 && lines.every(box => box.left >= stage.left - 1
+                && box.right <= stage.right + 1 && box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1
+                && (box.bottom <= story.top + 1 || box.left >= story.right - 1 || box.right <= story.left + 1));
+        })), 'the names fit on the stage and stand clear of the story').toBe(true);
+    }
+
+    await expectCastClear();
+    await screenshot(page, info, 'names-nvl-overlay-800x600-ruling');
+    await next.tap();
+    await expect(active.locator('.bk-roll-strip')).toHaveCount(0);
+    await expectCastClear();
+    await screenshot(page, info, 'names-nvl-overlay-800x600-story');
+});
+
 test('a notice that would still cover a face closes to one button, and a tap opens it whole', async ({ app }, info) => {
     test.setTimeout(300000);
     const { page, show } = await openTurn(app, 'kamige', true);

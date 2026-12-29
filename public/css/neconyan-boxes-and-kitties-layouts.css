@@ -180,7 +180,7 @@
 
  #bk-root[data-bk-layout='classic-adv'] .bk-manuscript { width: min(50rem, 90%); margin-inline: auto; }
 
- #bk-root[data-bk-layout='nvl-overlay'] .bk-left { justify-content: stretch; }
+ #bk-root[data-bk-layout='nvl-overlay'] .bk-left { justify-content: stretch; container: bk-reading / inline-size; }
  #bk-root[data-bk-layout='nvl-overlay'] .bk-manuscript { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: safe flex-end; width: min(40rem, 62%); margin-inline: 1.25rem auto; padding: 1.5rem 1.75rem; background: color-mix(in oklch, var(--bk-page) 90%, transparent); }
 
  #bk-root[data-bk-layout='tactical-minimal'] .bk-strip { display: flex; }
