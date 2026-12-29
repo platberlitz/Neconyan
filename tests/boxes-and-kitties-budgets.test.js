@@ -129,7 +129,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 63.125 KiB (64,578 B measured) so a short phone's story keeps its room under a kamige's tight notice.
         // Raised to 63.625 KiB (65,073 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
         // Then to 64 KiB (65,410 B measured) so a sideways notice stays readable in the story column.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(64 * KIB);
+        // Then to 64.25 KiB (65,660 B measured) so a sideways tight notice keeps no margin and the strip gives way at large text.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(64.25 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -156,7 +157,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 208.625 KiB', () => {
+    test('keeps the table view and its components under 208.75 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -195,7 +196,8 @@ describe('Boxes & Kitties budgets', () => {
             // Then to 206.125 KiB (211,052 B measured) for the lock label on the original buttons.
             // Then to 206.375 KiB (211,285 B measured) so a swipe settles in the correct slot.
             // Then to 208.375 KiB (213,508 B measured) so a strip that wrapped gives its rows to the words while the card shows.
-            .toBeLessThanOrEqual(208.625 * KIB);
+            // Then to 208.75 KiB (213,655 B measured) so the strip gives way at large text too.
+            .toBeLessThanOrEqual(208.75 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -213,7 +215,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,897.75 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,898 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -407,8 +409,9 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1881.375 KiB (1,926,428 B measured) to keep short Phantom cast names clear during writing.
         // Then to 1882.5 KiB (1,927,540 B measured) to wrap blocked Tactical titles without moving the art.
         // Then to 1884.375 KiB (1,929,763 B measured) so a strip that wrapped gives its rows to the words while the card shows.
-        // Raised to 1897.75 KiB (1,943,227 B measured) with Kamige Maker parity, image prompts and the lazy My party conversation.
-        expect(total).toBeLessThanOrEqual(1897.75 * KIB);
+        // Then to 1884.75 KiB (1,929,910 B measured) so the strip gives way at large text too.
+        // Raised to 1898 KiB (1,943,374 B measured) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
+        expect(total).toBeLessThanOrEqual(1898 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {
