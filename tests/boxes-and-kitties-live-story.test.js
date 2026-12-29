@@ -885,6 +885,16 @@ describe('P1-19, P1-21 and P2-23 the pending ruling and the roll strip', () => {
         expect(called.querySelector('summary').textContent).toBe('Ruling');
     });
 
+    test('the opened ruling shows a typed move whole, and an older save the text it has', async () => {
+        const { tray } = await import('../public/scripts/boxes-and-kitties/components/tray.js');
+        const rolled = { n: 11, roll: 12, target: 10, skill: 'wits', outcome: 'success' };
+        const text = 'I lean on the gate...';
+        const rawText = 'I lean on the gate just enough to hear whether anybody moves behind it.';
+        const shown = freeAction => tray({ ...rolled, freeAction }).querySelector('.bk-free-action-text').textContent;
+        expect(shown({ text, rawText })).toBe(rawText);
+        expect(shown({ text })).toBe(text);
+    });
+
     test('campaign length control edits between turns, locks mid-turn or sealed, and warns past turn cap', async () => {
         const saved = [];
         const panel = controls.createStoryControls({
