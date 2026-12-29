@@ -200,7 +200,7 @@ async function walk(page, view, faces, told) {
 }
 
 /** Opens a story with one finished turn, told by somebody with an expression, directly on the smallest screen. `dealt` adds a fight and an unspent reroll. */
-async function openTurn(app, kind, noticed, dealt = false) {
+async function openTurn(app, kind, noticed, dealt = false, scene = null) {
     const said = noticed === 'checks' ? `${SAID} ${MORE}` : SAID;
     const told = plain([TOLD, said, ASKED].join(' '));
     const { page } = await openAccount(app, { phone: true });
@@ -249,6 +249,7 @@ async function openTurn(app, kind, noticed, dealt = false) {
             ];
         }
         if (!noticed && json.storyteller) json.storyteller.notice = null;
+        if (turn && scene) Object.assign(json.state.scene, scene);
         if (turn && noticed === 'checks') {
             json.storyteller = { ...json.storyteller, notice: { step: 'action', reason: 'checks_failed', detail: '', route: { attempts: [{ label: 'Current chat connection', reason: 'checks_failed' }] } } };
             Object.assign(json.state.scene, { title: 'The thirteenth fork', locationName: 'Bus Stop Shop' });
@@ -403,6 +404,69 @@ test('on a wide screen the names stand clear of the place title in Tactical Mini
     await expect(page.locator(`${ROOT} .bk-scene-title`)).toBeVisible();
     await expect.poll(async () => (await readPage(page)).problems.filter(problem => problem.startsWith('a name covers'))).toEqual([]);
     await screenshot(page, info, 'names-tactical-minimal-1280x900');
+});
+
+test('Tactical Minimal keeps the place and names visible around the art on a short phone', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', false, false, { title: 'Bus Stop Shop', locationName: '' });
+    await show(360, 640, '150%', 'tactical-minimal');
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    await expect(async () => {
+        if (await previous.isEnabled()) await previous.tap();
+        await expect(previous).toBeDisabled({ timeout: 200 });
+    }).toPass({ timeout: 60000, intervals: [50] });
+    const stage = page.locator(`${ROOT} .bk-stage`);
+    const active = page.locator(`${ROOT} .bk-page[data-bk-active="true"]`);
+    for (let index = 1; index <= 2; index++) {
+        await expect(active).toHaveAttribute('data-bk-page-index', String(index - 1));
+        await expect(stage.locator('.bk-scene-title')).toHaveText('Bus Stop Shop');
+        await expect(stage.locator('.bk-stage-cast > span').filter({ hasText: 'Kit Arkwright' })).toBeVisible();
+        await settleCssTransitions(page);
+        await expect.poll(() => stage.evaluate(node => {
+            const room = node.getBoundingClientRect();
+            const shown = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible' && Number(getComputedStyle(el).opacity) > 0;
+            const sprites = [...node.querySelectorAll('.bk-actor-slot[data-bk-fit="head"] img')].filter(img => shown(img) && img.naturalWidth);
+            const portraits = [...node.querySelectorAll('.bk-crest, .bk-stage-crest')].filter(shown);
+            if (!sprites.length || !portraits.length) return ['the figure and the portrait must both be on stage'];
+
+            // Pointer hit testing skips these noninteractive pictures. Sample the painted sprite, including its body.
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.ceil(room.width);
+            canvas.height = Math.ceil(room.height);
+            const paint = canvas.getContext('2d');
+            for (const img of sprites) {
+                const box = img.getBoundingClientRect();
+                if (img.closest('.bk-actor-slot').dataset.bkCutout === 'true') paint.drawImage(img, box.left - room.left, box.top - room.top, box.width, box.height);
+                else paint.fillRect(box.left - room.left, box.top - room.top, box.width, box.height);
+            }
+            for (const portrait of portraits) {
+                const box = portrait.getBoundingClientRect();
+                paint.fillRect(box.left - room.left, box.top - room.top, box.width, box.height);
+            }
+            const problems = [];
+            for (const label of node.querySelectorAll('.bk-scene-title, .bk-scene-location, .bk-stage-cast > span')) {
+                if (!label.textContent.trim() || !shown(label)) continue;
+                const text = document.createRange();
+                text.selectNodeContents(label);
+                for (const box of text.getClientRects()) {
+                    if (!box.width || !box.height) continue;
+                    if (box.left < room.left - 1 || box.right > room.right + 1 || box.top < room.top - 1 || box.bottom > room.bottom + 1) {
+                        problems.push(`cut: ${label.textContent}`);
+                        continue;
+                    }
+                    const x = Math.ceil(box.left - room.left), y = Math.ceil(box.top - room.top);
+                    const w = Math.floor(box.right - room.left) - x, h = Math.floor(box.bottom - room.top) - y;
+                    if (w > 0 && h > 0 && paint.getImageData(x, y, w, h).data.some((value, i) => i % 4 === 3 && value > 100)) {
+                        problems.push(`art over ${label.textContent}`);
+                    }
+                }
+            }
+            return problems;
+        }), `the full title and names are clear on page ${index}`).toEqual([]);
+        await screenshot(page, info, `names-tactical-minimal-360x640-page-${index}`);
+        if (index === 1) await next.tap();
+    }
 });
 
 test('NVL Overlay keeps the cast readable with large text on a short desktop', async ({ app }, info) => {

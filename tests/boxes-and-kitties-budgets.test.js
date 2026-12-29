@@ -398,7 +398,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1876.375 KiB (1,921,295 B measured) to clear faces of overlapping Casebook tiles.
         // Then to 1877.125 KiB (1,922,119 B measured) so the writing view keeps names off faces.
         // Then to 1877.375 KiB (1,922,352 B measured) to settle the page after a swipe.
-        expect(total).toBeLessThanOrEqual(1877.375 * KIB);
+        // Then to 1880.75 KiB (1,925,804 B measured) to keep short Tactical labels clear of the art.
+        expect(total).toBeLessThanOrEqual(1880.75 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
