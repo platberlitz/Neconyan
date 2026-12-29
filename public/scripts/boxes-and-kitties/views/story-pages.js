@@ -79,6 +79,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     let deferredTalk = null;
     let choiceAnchor;
     let facesEnd = '';
+    let tightFor = '';
     let turned = null;
     let statusPage = -1;
     let toldRefusal = null;
@@ -197,7 +198,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     /** The one button stands at the left, or at the right where only that is clear. Tells whether anything changed. */
     function toButton(notice, covers) {
         const { dataset } = notice;
-        const first = dataset.bkTight === '';
+        const first = dataset.bkTight === '' || dataset.bkTight === 'scene';
         if (first) delete dataset.bkSide;
         else if (dataset.bkSide) return false;
         dataset.bkTight = 'button';
@@ -217,9 +218,24 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const tight = Boolean(notice?.textContent) && 'bkTight' in notice.dataset;
         const over = Boolean(notice?.textContent) && !notice.querySelector('[data-bk-open]') && covers(notice);
         const shrinks = over && !tight;
-        if (shrinks) notice.dataset.bkTight = '';
-        // A strip that still lies on a face beside a sideways page shrinks to one button for the rest of the turn.
-        else if (!(over && shortLandscape.matches && toButton(notice, covers)) && (end === facesEnd || !(tight || recovering))) return false;
+        // In the story column a tight notice covers no face; at a new size it takes its ordinary place again before anything else gives way.
+        if (tight && !over && tightFor && tightFor !== boxOf() && !notice.querySelector('[data-bk-open]')) {
+            delete notice.dataset.bkTight;
+            delete notice.dataset.bkSide;
+            tightFor = '';
+            facesEnd = end;
+            render(lastRenderArgs);
+            return false;
+        }
+        if (shrinks) {
+            notice.dataset.bkTight = '';
+            tightFor = boxOf();
+        }
+        // A notice on the scene that still lies on a face beside a sideways page shrinks to one button for the rest of the turn.
+        else if (!(over && shortLandscape.matches && toButton(notice, covers)) && (end === facesEnd || !(tight || recovering))) {
+            if (tight) tightFor = boxOf();
+            return false;
+        }
         facesEnd = end;
         render(lastRenderArgs);
         return shrinks;
@@ -506,6 +522,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const giveWay = box => {
             if (!canGive(box)) return false;
             box.dataset.bkTight = '';
+            tightFor = boxOf();
             return true;
         };
         // The card gives way twice: last of all it shrinks to a single row.
@@ -514,8 +531,15 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             workingNode.dataset.bkTight = 'row';
             return true;
         };
+        // Last of all on a sideways screen the notice lies on the scene, where it may still give way to one button.
+        const lieOnScene = () => {
+            if (!noticeText || !shortLandscape.matches || notice.dataset.bkTight !== '') return false;
+            notice.dataset.bkTight = 'scene';
+            tightFor = boxOf();
+            return true;
+        };
         recovering = cramped();
-        if (recovering && (giveWay(dockWorking && workingNode) || giveWay(noticeText && notice) || giveRow())) {
+        if (recovering && (giveWay(dockWorking && workingNode) || giveWay(noticeText && notice) || giveRow() || lieOnScene())) {
             return render(args, limit && pager.track.clientHeight, { focus });
         }
         // A combined ruling and first line may become two pages as the reply grows or seals.
@@ -531,7 +555,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
                 restoreControls = fitted.restore;
                 pages.push(...fitted.pages);
                 recovering = cramped();
-                if (recovering && giveWay(noticeText && notice)) {
+                if (recovering && (giveWay(noticeText && notice) || lieOnScene())) {
                     choicesPageIndex = drawnChoiceIndex;
                     return render(args, limit && pager.track.clientHeight, { focus });
                 }
