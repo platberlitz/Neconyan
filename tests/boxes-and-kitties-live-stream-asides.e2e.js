@@ -532,6 +532,15 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
                         const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
                         if (box.height < 43 || box.width < 43 || box.left < 0 || box.right > window.innerWidth || box.bottom > tabs + 1 || !control.contains(hit) || !control.textContent.trim()) problems.push(`${control.className} is out of reach`);
                     }
+                    if (problems.length) {
+                        // Say what the words had to share the lane with.
+                        const open = table.querySelector('.bk-page[data-bk-active="true"]');
+                        const track = table.querySelector('.bk-pages');
+                        const bar = table.querySelector('.bk-pager-bar');
+                        const strip = document.querySelector('#bk-root .bk-strip');
+                        const more = table.querySelector('.bk-more-below');
+                        problems.push(`lane: page ${open?.className} ${open?.scrollHeight}/${open?.clientHeight}, track ${track?.clientHeight}, dock ${card ? Math.round(card.getBoundingClientRect().height) : 0}, bar ${Math.round(bar?.getBoundingClientRect().height ?? 0)}, more ${more ? (more.hidden ? 'hidden' : 'shown') : 'none'}, strip ${strip ? `${getComputedStyle(strip).display}/${strip.dataset.bkRows || '-'}/${Math.round(strip.getBoundingClientRect().height)}` : 'none'}`);
+                    }
                     return problems;
                 }, writing), { message: `${view}, page ${turned + 1}` }).toEqual([]);
                 read.push(...await activeSlide.locator('.bk-bubble:not([data-bk-context]) .bk-bubble-text').allInnerTexts());
