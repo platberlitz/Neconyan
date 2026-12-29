@@ -116,6 +116,9 @@ export function createTableSide({
     let emotesLoading = null;
     let stageFit = null;
     let stageFitLoading = null;
+    // A notice that changes its shape is held against the faces again.
+    const noticeShape = typeof MutationObserver === 'function' ? new MutationObserver(() => stageFit?.refit()) : null;
+    noticeShape?.observe(noticeHost, { attributes: true, attributeFilter: ['data-bk-tight'] });
     let stagePropMod = null;
     let stagePropLoading = null;
     const dismissedPropIds = new Set();
@@ -258,7 +261,8 @@ export function createTableSide({
             offFaces = true;
             placeNotice();
         }
-        storyPages.clearFaces(covers);
+        // The figures may move beside the smaller notice, so look at them once more.
+        if (storyPages.clearFaces(covers)) stageFit?.refit();
     }
 
     /** A notice that can be put away lies over the stage. Where it would also cover the story, it takes its own room. */
@@ -926,6 +930,7 @@ export function createTableSide({
     function destroyStageMotion() {
         stageMotion?.destroy();
         emotes?.destroy();
+        noticeShape?.disconnect();
         stageFit?.destroy();
         workingCard?.destroy();
         bag?.destroy();

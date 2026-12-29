@@ -41,6 +41,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     let frame = 0;
     const root = stage.closest('#bk-root');
     const phoneQuery = globalThis.matchMedia?.('(max-width: 768px)');
+    const sidewaysQuery = globalThis.matchMedia?.('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
     const imgs = slots.map(slot => slot.querySelector('img')).filter(Boolean);
     const plateEl = stage.querySelector('.bk-stage-plate');
     const namesEl = stage.querySelector('.bk-stage-cast');
@@ -91,9 +92,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const key = active ? [layout, stage.clientWidth, stage.clientHeight, getComputedStyle(document.documentElement).fontSize, plateEl?.querySelector('.bk-scene-title')?.textContent].join('|') : '';
         if (key !== facesFor) faceEnd = 0;
         facesFor = key;
-        const faces = active ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [];
+        const faces = active || sidewaysQuery?.matches ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [];
         const top = stage.getBoundingClientRect().top;
-        faceEnd = Math.min(stage.clientHeight / 2, Math.max(faceEnd, ...faces.map(face => Math.ceil(Math.max(face.bottom, face.chin) - top))));
+        if (active) faceEnd = Math.min(stage.clientHeight / 2, Math.max(faceEnd, ...faces.map(face => Math.ceil(Math.max(face.bottom, face.chin) - top))));
         const value = faceEnd > 0 ? `${faceEnd}px` : '';
         if (style.getPropertyValue('--bk-face-end') !== value) {
             if (value) style.setProperty('--bk-face-end', value);

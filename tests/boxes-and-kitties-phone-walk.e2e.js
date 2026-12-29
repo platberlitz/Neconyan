@@ -312,6 +312,77 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
     });
 }
 
+for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
+    test(`a closed notice leaves every face clear on a short sideways phone at ordinary text: ${layouts.join(', ')}`, async ({ app }, info) => {
+        test.setTimeout(600000);
+        const { page, show } = await openTurn(app, 'kamige', true);
+        const [previous, next] = ['prev', 'next'].map(name => page.locator(`${ROOT} .bk-story-pager .bk-pager-${name}`));
+        for (const layout of layouts) for (const [w, h] of [[667, 375], [740, 360]]) {
+            const view = `${layout} at ${w}x${h}`;
+            await show(w, h, '100%', layout);
+            await expect(async () => {
+                if (await previous.isEnabled()) await previous.tap();
+                await expect(previous).toBeDisabled({ timeout: 200 });
+            }).toPass({ timeout: 60000 });
+            let faces = 0;
+            for (let turned = 0; ; turned++) {
+                expect(turned, `${view}: the last page is reached`).toBeLessThan(60);
+                await settle(page);
+                await expect.poll(async () => (await readPage(page)).problems, { message: `${view}, page ${turned + 1}` }).toEqual([]);
+                faces += (await readPage(page)).faces;
+                if (!await next.isEnabled()) break;
+                await next.tap();
+            }
+            expect(faces, `${view}: faces were measured`).toBeGreaterThan(0);
+            await screenshot(page, info, `notice-${layout}-${w}x${h}`);
+        }
+    });
+}
+
+test('a notice that would still cover a face closes to one button, and a tap opens it whole', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', true);
+    const host = page.locator(`${ROOT} .bk-table-notice:has(> .bk-storyteller-notice)`);
+    const more = host.getByRole('button', { name: 'Read the whole notice', exact: true });
+    const actions = host.locator('.bk-storyteller-notice-actions button');
+
+    // The strip leaves the face clear here, so it stays a strip.
+    await show(852, 393, '100%', 'tactical-minimal');
+    await expect(host).toHaveAttribute('data-bk-tight', '');
+    await expect(actions.first()).toBeVisible();
+
+    await show(852, 393, '150%', 'tactical-minimal');
+    await expect(host).toHaveAttribute('data-bk-tight', 'button');
+    await expect(actions.first()).toBeHidden();
+    const closed = await more.boundingBox();
+    expect(Math.min(closed.width, closed.height)).toBeGreaterThanOrEqual(43.5);
+    const before = await readPage(page);
+    expect(before.problems).toEqual([]);
+    await screenshot(page, info, 'notice-button-closed');
+
+    await more.tap();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await expect(actions).toHaveText(['Storyteller model', 'Connections']);
+    for (const button of await actions.all()) await button.tap({ trial: true, timeout: 5000 });
+    expect(await host.evaluate(node => {
+        const card = node.querySelector('.bk-storyteller-notice').getBoundingClientRect();
+        const text = node.querySelector('.bk-storyteller-notice-text');
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const words = range.getBoundingClientRect();
+        const tabs = node.closest('.bk-table-view').querySelector('.bk-tabs').getBoundingClientRect();
+        return words.height > 0 && words.top >= card.top - 1 && words.bottom <= card.bottom + 1 && card.top >= 0 && card.bottom <= tabs.top + 1;
+    }), 'the whole message stands above the tabs').toBe(true);
+    await screenshot(page, info, 'notice-button-open');
+
+    await more.tap();
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect(host).toHaveAttribute('data-bk-tight', 'button');
+    await settle(page);
+    const { counter, words } = await readPage(page);
+    expect({ counter, words }).toEqual({ counter: before.counter, words: before.words });
+});
+
 for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
     test(`a small phone shows a long speech whole under the action check notice: ${kind}, ${layouts.join(', ')}`, async ({ app }, info) => {
         test.setTimeout(600000);

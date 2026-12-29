@@ -198,14 +198,19 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     /** A notice over a face takes less room, and the pages follow when the room below the faces changes. */
     function clearFaces(covers) {
         const notice = lastRenderArgs?.notice;
-        if (!drawnFor || editingChoices()) return;
+        if (!drawnFor || editingChoices()) return false;
         const style = pager.element.closest('.bk-left')?.style;
         const end = ['--bk-face-end', '--bk-plate-end', '--bk-names-end'].map(name => style?.getPropertyValue(name) || '').join('|');
         const tight = Boolean(notice?.textContent) && 'bkTight' in notice.dataset;
-        if (notice?.textContent && !tight && covers(notice)) notice.dataset.bkTight = '';
-        else if (end === facesEnd || !(tight || recovering)) return;
+        const over = Boolean(notice?.textContent) && !notice.querySelector('[data-bk-open]') && covers(notice);
+        const shrinks = over && !tight;
+        if (shrinks) notice.dataset.bkTight = '';
+        // A strip that still lies on a face beside a sideways page shrinks to one button for the rest of the turn.
+        else if (over && shortLandscape.matches && notice.dataset.bkTight === '') notice.dataset.bkTight = 'button';
+        else if (end === facesEnd || !(tight || recovering)) return false;
         facesEnd = end;
         render(lastRenderArgs);
+        return shrinks;
     }
 
     /** After a new text size the passages are measured one at a time, so the page answers in between; then they are laid out. */
