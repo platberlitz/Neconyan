@@ -504,16 +504,23 @@ test('NVL Overlay keeps the cast readable with large text on a short desktop', a
     async function expectCastClear(withNames = true) {
         const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
         if (withNames) await expect(names.first()).toBeVisible();
-        await expect.poll(() => names.evaluateAll(nodes => nodes.length > 0 && nodes.every(node => {
-            const stage = node.closest('.bk-stage').getBoundingClientRect();
-            const story = node.closest('.bk-left').querySelector('.bk-manuscript').getBoundingClientRect();
-            const words = document.createRange();
-            words.selectNodeContents(node);
-            const lines = [...words.getClientRects()];
-            return lines.length > 0 && lines.every(box => box.left >= stage.left - 1
-                && box.right <= stage.right + 1 && box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1
-                && (box.bottom <= story.top + 1 || box.left >= story.right - 1 || box.right <= story.left + 1));
-        })), 'the names fit on the stage and stand clear of the story').toBe(true);
+        await expect.poll(() => names.evaluateAll((nodes, withNames) => {
+            // A page without the cast is clear too; a name that meets the story says where.
+            if (!nodes.length) return withNames ? 'no names' : '';
+            for (const node of nodes) {
+                const stage = node.closest('.bk-stage').getBoundingClientRect();
+                const story = node.closest('.bk-left').querySelector('.bk-manuscript').getBoundingClientRect();
+                const words = document.createRange();
+                words.selectNodeContents(node);
+                const lines = [...words.getClientRects()];
+                if (!lines.length) return `${node.textContent}: no lines`;
+                const box = lines.find(box => !(box.left >= stage.left - 1
+                    && box.right <= stage.right + 1 && box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1
+                    && (box.bottom <= story.top + 1 || box.left >= story.right - 1 || box.right <= story.left + 1)));
+                if (box) return `${node.textContent} at ${[box.left, box.top, box.right, box.bottom].map(Math.round)} meets the story at ${[story.left, story.top, story.right, story.bottom].map(Math.round)} (stage ${[stage.left, stage.top, stage.right, stage.bottom].map(Math.round)})`;
+            }
+            return '';
+        }, withNames), 'the names fit on the stage and stand clear of the story').toBe('');
     }
 
     await expectCastClear();
