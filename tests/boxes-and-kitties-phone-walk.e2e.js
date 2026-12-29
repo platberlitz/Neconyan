@@ -505,6 +505,79 @@ test('NVL Overlay keeps the cast readable with large text on a short desktop', a
     await screenshot(page, info, 'names-nvl-overlay-800x600-story');
 });
 
+test('NVL Overlay leaves the ruling, story and pager clear of a default action notice with the desktop rail open', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', 'checks');
+    const left = page.locator(`${ROOT} .bk-left`);
+    const notice = left.locator(':scope > .bk-table-notice > .bk-storyteller-notice');
+    const more = notice.getByRole('button', { name: 'Read the whole notice' });
+    const active = left.locator('.bk-page[data-bk-active="true"]');
+    const next = left.locator('.bk-pager-next');
+    const previous = left.locator('.bk-pager-prev');
+
+    async function turn(button) {
+        // A normal wheel scroll must reach the button; clicking a locator would scroll it into view for us.
+        const paper = left.locator('.bk-manuscript');
+        const box = await paper.boundingBox();
+        const viewport = page.viewportSize();
+        await page.mouse.move(box.x + box.width / 2, Math.max(1, Math.min(viewport.height - 12, box.y + box.height / 2)));
+        let point;
+        for (let attempt = 0; attempt < 6; attempt++) {
+            point = await button.evaluate(element => {
+                const box = element.getBoundingClientRect();
+                const x = box.left + box.width / 2, y = box.top + box.height / 2;
+                return { x, y, hit: element.contains(document.elementFromPoint(x, y)) };
+            });
+            if (point.hit) break;
+            await page.mouse.wheel(0, point.y < 0 ? -160 : 160);
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        }
+        expect(point?.hit, 'the pager is reachable by normal scrolling').toBe(true);
+        await page.mouse.click(point.x, point.y);
+        await settleCssTransitions(page);
+    }
+
+    async function clear() {
+        await expect(more).toHaveAttribute('aria-expanded', 'false');
+        await expect(notice.locator('.bk-storyteller-notice-step')).toHaveText('This action check');
+        await expect.poll(() => notice.evaluate(card => {
+            const left = card.closest('.bk-left');
+            const box = card.getBoundingClientRect();
+            const page = left.querySelector('.bk-page[data-bk-active="true"]');
+            return [...left.querySelectorAll('.bk-scene-title, .bk-scene-location, .bk-stage-cast > span, .bk-pager-bar button'), ...page.querySelectorAll('.bk-roll-strip, .bk-page-inner p, .bk-bubble-text')]
+                .filter(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible')
+                .filter(node => {
+                    const part = node.getBoundingClientRect();
+                    return box.left < part.right - 1 && box.right > part.left + 1 && box.top < part.bottom - 1 && box.bottom > part.top + 1;
+                })
+                .map(node => node.textContent);
+        }), 'the notice stays clear of the stage labels, reading page and controls').toEqual([]);
+    }
+
+    for (const zoom of ['100%', '150%']) {
+        await show(800, 600, zoom, 'nvl-overlay');
+        await expect(page.locator('#neconyan-workspace-rail')).toBeVisible();
+        await expect(left.locator('.bk-scene-title')).toHaveText('The thirteenth fork');
+        await expect(active).toHaveAttribute('data-bk-page-index', '0');
+        await expect(active.locator('.bk-roll-strip')).toBeVisible();
+        await clear();
+        await more.click();
+        await expect(more).toHaveAttribute('aria-expanded', 'true');
+        for (const label of ['Storyteller model', 'Connections', 'Dismiss']) await expect(notice.getByRole('button', { name: label })).toBeVisible();
+        await more.click();
+        await clear();
+        const first = await active.innerText();
+        await turn(next);
+        await expect(active).toHaveAttribute('data-bk-page-index', '1');
+        await clear();
+        expect(plain(`${first} ${await active.innerText()}`)).toContain(plain(TOLD).slice(0, 25));
+        await screenshot(page, info, `nvl-action-notice-800x600-${parseInt(zoom)}`);
+        await turn(previous);
+        await expect(active).toHaveAttribute('data-bk-page-index', '0');
+        await expect(active.locator('.bk-roll-strip')).toBeVisible();
+    }
+});
+
 test('a notice that would still cover a face closes to one button, and a tap opens it whole', async ({ app }, info) => {
     test.setTimeout(300000);
     const { page, show } = await openTurn(app, 'kamige', true);
