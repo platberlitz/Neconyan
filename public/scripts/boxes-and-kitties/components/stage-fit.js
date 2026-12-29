@@ -137,8 +137,8 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
 
     const headings = [...plateEl?.querySelectorAll('.bk-scene-title, .bk-scene-location') ?? []];
     const labelTranslations = new Set();
-    /** On the shortest Tactical scene, move covered labels around the art, keeping its size and layer. */
-    const clearTacticalLabels = () => {
+    /** Move only covered labels around the painted art, keeping its size and layer. */
+    const clearPaintedLabels = (writing) => {
         const visible = node => shown(node) && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0;
         const art = [...stage.querySelectorAll('.bk-crest, .bk-stage-crest')].filter(visible).map(node => node.getBoundingClientRect());
         for (const slot of slots.filter(visible)) {
@@ -157,8 +157,14 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         }
         if (!art.length) return false;
 
-        const room = stage.querySelector('.bk-plate').getBoundingClientRect();
-        const labels = [...headings, ...namesEl?.children ?? []].filter(visible).map(node => {
+        const plate = stage.querySelector('.bk-plate').getBoundingClientRect();
+        const story = writing && stage.parentElement?.querySelector('.bk-manuscript')?.getBoundingClientRect();
+        const room = {
+            left: plate.left, right: plate.right, top: plate.top,
+            bottom: story && story.top > plate.top ? Math.min(plate.bottom, story.top) : plate.bottom,
+        };
+        if (writing) art.push(...titleLines());
+        const labels = [...(writing ? [] : headings), ...namesEl?.children ?? []].filter(visible).map(node => {
             const range = document.createRange();
             range.selectNodeContents(node);
             const box = headings.includes(node) ? range.getBoundingClientRect() : node.getBoundingClientRect();
@@ -389,7 +395,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         });
         for (const slot of slots) if (slot.dataset.bkInitials && shown(slot)) placeInitials(slot, { layout, phone, duo, bias });
         const shortTactical = narrowPortrait && kamige && layout === 'tactical-minimal' && root?.dataset.bkMode !== 'battle';
-        if (!shortTactical || !clearTacticalLabels()) clearNames(jobs, narrowPortrait && kamige && table?.dataset.bkPhase === 'narrating');
+        const writing = narrowPortrait && kamige && table?.dataset.bkPhase === 'narrating';
+        const phantomWriting = writing && layout === 'phantom-stage';
+        if ((!shortTactical && !phantomWriting) || !clearPaintedLabels(phantomWriting)) clearNames(jobs, writing);
         const moveTiles = narrowPortrait && layout === 'casebook-column';
         clearPartyFaces(moveTiles ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [], moveTiles);
         markFaces(jobs, phone, layout);
@@ -406,7 +414,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     for (const slot of slots) swaps?.observe(slot, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'data-bk-speaker', 'data-bk-solo'] });
     const finishFit = event => {
-        if (shortPortrait?.matches && root?.dataset.bkLayout === 'tactical-minimal' && /^(top|left|width|height|scale)$/.test(event.propertyName)) schedule();
+        const layout = root?.dataset.bkLayout;
+        if (shortPortrait?.matches && (layout === 'tactical-minimal' || (layout === 'phantom-stage' && table?.dataset.bkPhase === 'narrating'))
+            && /^(top|left|width|height|scale)$/.test(event.propertyName)) schedule();
     };
     for (const img of imgs) {
         img.addEventListener('load', measure);
