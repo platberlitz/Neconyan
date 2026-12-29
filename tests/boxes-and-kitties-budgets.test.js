@@ -119,7 +119,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 61.375 KiB (62,814 B measured) so page buttons keep their place and names make room for a face at large text.
         // Raised to 61.625 KiB (62,978 B measured) so Casebook Column keeps its page buttons on a sideways phone.
         // Raised to 62 KiB (63,460 B measured) for a closed notice that leaves a face clear.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(62 * KIB);
+        // Raised to 62.5 KiB (63,968 B measured) for a whole round portrait on short sideways phones.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(62.5 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);

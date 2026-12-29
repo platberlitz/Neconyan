@@ -330,6 +330,18 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
                 await settle(page);
                 await expect.poll(async () => (await readPage(page)).problems, { message: `${view}, page ${turned + 1}` }).toEqual([]);
                 faces += (await readPage(page)).faces;
+                if (layout === 'nvl-overlay') {
+                    expect(await page.evaluate(() => {
+                        const stage = document.querySelector('#bk-root .bk-stage').getBoundingClientRect();
+                        const title = document.createRange();
+                        title.selectNodeContents(document.querySelector('#bk-root .bk-stage .bk-scene-title'));
+                        const words = [...title.getClientRects()];
+                        return [...document.querySelectorAll('#bk-root .bk-actor-slot[data-bk-fit="head"]')].filter(slot => slot.getClientRects().length && getComputedStyle(slot).visibility !== 'hidden').map(slot => {
+                            const { left, top, right, bottom, width, height } = slot.getBoundingClientRect();
+                            return { size: [Math.round(width), Math.round(height)], whole: left >= stage.left && right <= stage.right + 0.5 && top >= stage.top && bottom <= stage.bottom + 0.5, onTitle: words.some(box => box.right > left + 1 && box.left < right - 1 && box.bottom > top + 1 && box.top < bottom - 1) };
+                        }).filter(frame => String(frame.size) !== '112,112' || !frame.whole || frame.onTitle);
+                    }), `${view}, page ${turned + 1}: the round portrait keeps its size, above the tabs and clear of the title`).toEqual([]);
+                }
                 if (!await next.isEnabled()) break;
                 await next.tap();
             }
