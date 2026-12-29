@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerWidth, NodeFilter, window */
+/* global document, getComputedStyle, innerWidth, NodeFilter, requestAnimationFrame, window */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
@@ -43,6 +43,7 @@ const readPage = page => page.evaluate(() => {
 
     if (slide.scrollHeight > slide.clientHeight + 1) problems.push(`${slide.scrollHeight - slide.clientHeight} px do not fit the page`);
     if (table.querySelector('.bk-scroll').scrollTop) problems.push('the table is scrolled');
+    if (Math.abs(slide.getBoundingClientRect().left - slide.parentElement.getBoundingClientRect().left) > 1) problems.push('the page stands beside its place');
     const lane = slide.parentElement.getBoundingClientRect();
     for (const node of slide.querySelectorAll('.bk-bubble-text, .bk-plaque-text, .bk-plaque .bk-odds-exact, .bk-plaque .bk-stakes, button')) {
         if (!seen(node)) continue;
@@ -362,3 +363,89 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
         }
     });
 }
+
+/** One finger draws the open page aside, as far as a page turn takes. */
+async function swipeNext(page) {
+    const touch = await page.context().newCDPSession(page);
+    const { x, y, width, height } = await page.locator(`${ROOT} .bk-story-pager .bk-pages`).boundingBox();
+    const send = (type, fraction) => touch.send('Input.dispatchTouchEvent', {
+        type, touchPoints: fraction === undefined ? [] : [{ x: x + width * fraction, y: y + height / 2, id: 1 }],
+    });
+    try {
+        await send('touchStart', 0.85);
+        for (let step = 1; step <= 10; step++) {
+            await send('touchMove', 0.85 - step * 0.063);
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+        }
+        await send('touchEnd');
+    } finally {
+        await touch.detach();
+    }
+}
+
+test('a swipe onto a page that narrows its column rests on whole words, and never turns by itself', async ({ app }, info) => {
+    test.setTimeout(240000);
+    const { page, show } = await openTurn(app, 'kamige', false);
+    await show(852, 393, '100%', 'casebook-column');
+    const pager = page.locator(`${ROOT} .bk-story-pager`);
+    const next = pager.locator('.bk-pager-next');
+    const track = pager.locator('.bk-pages');
+    const width = () => track.evaluate(node => node.clientWidth);
+    for (let turned = 0; turned < 60 && (await readPage(page)).kind !== 'choices'; turned++) {
+        await next.tap();
+        await settle(page);
+    }
+    const choices = await readPage(page);
+    expect(choices.kind).toBe('choices');
+    const narrow = await width();
+
+    const back = async () => {
+        while ((await readPage(page)).index >= choices.index) {
+            await pager.locator('.bk-pager-prev').tap();
+            await settle(page);
+        }
+        expect((await readPage(page)).index).toBe(choices.index - 1);
+        expect(await width(), 'this page changes the width of the column').toBeGreaterThan(narrow + 1);
+    };
+    const record = () => track.evaluate(node => {
+        const seen = window.bkSwipe = { rested: 0, frames: [] };
+        node.addEventListener('scrollend', () => { seen.rested ||= performance.now(); }, { once: true });
+        const look = () => {
+            if (window.bkSwipe !== seen) return;
+            const place = node.getBoundingClientRect();
+            const index = [...node.children].findIndex(slide => slide.dataset.bkActive === 'true');
+            const open = node.children[index].getBoundingClientRect();
+            seen.frames.push({ rested: Boolean(seen.rested), index, off: Math.max(Math.abs(open.left - place.left), Math.abs(open.right - place.right)) });
+            requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+    });
+    const rested = () => page.waitForFunction(() => window.bkSwipe.rested > 0);
+
+    await back();
+    await record();
+    await swipeNext(page);
+    await rested();
+    await page.waitForFunction(() => performance.now() - window.bkSwipe.rested > 2000);
+    const frames = await page.evaluate(() => {
+        const seen = window.bkSwipe.frames.filter(frame => frame.rested);
+        window.bkSwipe = null;
+        return seen;
+    });
+    await info.attach('swipe-frames', { contentType: 'application/json', body: JSON.stringify(frames) });
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames.filter(frame => frame.off > 1), 'words are cut after the swipe has come to rest').toEqual([]);
+    expect([...new Set(frames.map(frame => frame.index))], 'the page stays open').toEqual([choices.index]);
+    expect((await readPage(page)).problems).toEqual([]);
+    await screenshot(page, info, 'walk-swipe-casebook-column');
+
+    await back();
+    await record();
+    await swipeNext(page);
+    await rested();
+    await swipeNext(page);
+    await expect.poll(async () => (await readPage(page)).index).toBe(choices.index + 1);
+    await settle(page);
+    const { index, problems } = await readPage(page);
+    expect({ index, problems }).toEqual({ index: choices.index + 1, problems: [] });
+});
