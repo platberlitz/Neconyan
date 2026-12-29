@@ -3,6 +3,7 @@ import { powerUsable } from './battle-ai.js';
 import { FRAME_SKILLS, hasBattleStatus, standingFoes, standingParty } from './battle-math.js';
 import { CALLOUT_CATEGORIES, CALLOUT_SEVERITIES, guardFreeActionDeterministic } from './free-action-guard.js';
 import { BANDS, REWARDS, RISKS, SKILLS, STAKES } from './tables/v1.js';
+import { shortText } from './short-text.js';
 
 // Free-action adjudication: validates LLM classifications against real server state,
 // provides a deterministic offline fallback, and merges Tier 1 / Tier 2 (J13) / Tier 3
@@ -208,7 +209,7 @@ export function adjudicateFreeActionDeterministic(rawText, ctx = {}) {
     if (SAFE_FLAVOUR_RE.test(text) && tier1.verdict === 'clean') {
         return {
             classification: 'safe',
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -222,7 +223,7 @@ export function adjudicateFreeActionDeterministic(rawText, ctx = {}) {
 
     return {
         classification: 'check',
-        text: text.slice(0, 140),
+        text: shortText(text),
         skill,
         band: 'standard',
         risk: 'medium',
@@ -254,7 +255,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
             powerId: matchedPower.power.id,
             targetId: foeKind ? (foe?.id ?? null) : (matchedPower.power.target === 'self' ? 'pc' : (ally?.id ?? 'pc')),
             skill: matchedPower.power.skill,
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -267,7 +268,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
             archetype: 'retreat',
             skill: FRAME_SKILLS[frame].retreat[0],
             band: battle.escape,
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -280,7 +281,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
             archetype: 'stabilise',
             targetId: target.id,
             skill: FRAME_SKILLS[frame].stabilise,
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -292,7 +293,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
             classification: 'battle',
             archetype: 'item',
             itemKey: usableItem.key,
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -305,7 +306,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
             archetype: 'objective',
             skill: battle.objective.skill || pickSkillFromText(text, 'tinker'),
             band: battle.objective.band || 'standard',
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -317,7 +318,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
             classification: 'battle',
             archetype: 'defend',
             skill: FRAME_SKILLS[frame].defend,
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -332,7 +333,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
             archetype: 'reposition',
             to,
             skill: FRAME_SKILLS[frame].reposition,
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -345,7 +346,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
             archetype: 'coordinate',
             memberId: partner.id,
             skill: FRAME_SKILLS[frame].coordinate,
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -366,7 +367,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
             status: effect.status,
             statusOn: effect.on,
             band: 'standard',
-            text: text.slice(0, 140),
+            text: shortText(text),
             source: 'fallback',
         };
     }
@@ -382,7 +383,7 @@ function adjudicateBattleDeterministic(text, { battle, sheet }) {
         skill: style,
         targetId: foe.id,
         harmBand: 'solid',
-        text: text.slice(0, 140),
+        text: shortText(text),
         source: 'fallback',
     };
 }
@@ -400,7 +401,7 @@ export function validateAndNormalizeAdjudication(raw, rawTextOrCtx = '', maybeCt
     const battle = ctx.mode === 'exploration' ? null : (ctx.battle || ctx.state?.battle || null);
     const sheet = ctx.sheet || ctx.state?.sheet || {};
     const state = ctx.state || {};
-    const fallbackText = cleanText(raw.text || raw.actionSummary || rawText, 140);
+    const fallbackText = shortText(raw.text || raw.actionSummary || rawText);
 
     if (cls === 'callout') {
         // Flat model fields, or the nested form this function returns (so a ruling survives a second pass).

@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, requestAnimationFrame, window */
+/* global createImageBitmap, document, getComputedStyle, OffscreenCanvas, requestAnimationFrame, window */
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
@@ -10,7 +10,7 @@ import { write as writeCard } from '../src/character-card-parser.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, PART_VALUES, openBuild, openTab } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, STAGE_BASELINE, beginCampaign, goToChoice, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STAGE_BASELINE, beginCampaign, goToChoice, goToChoicesPage, goToSetupStep, openAccount, openMode, openSetupExtra, openStudioTab, openWebKitAccount, press, screenshot, settle, showStudioPreview, useOriginalStage } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { applyIOSOnlyCss } from './ios-safari-emulation.js';
 
@@ -116,6 +116,8 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
 
     const fitOf = text => text.evaluate(line => {
         const slide = line.closest('.bk-page');
+        // The pages were laid out again since the line was found.
+        if (!slide?.parentElement) return null;
         const track = slide.parentElement.getBoundingClientRect();
         const range = document.createRange();
         range.selectNodeContents(line);
@@ -180,22 +182,24 @@ test('keeps the first Twelve for Supper narration visible when a large-text phon
         await readOpening(`twelve-for-supper-opened-sideways-${parseInt(zoom)}`);
     }
 
-    // A card that cannot be split grows the page, and the player can scroll to its end.
-    const reach = await active.evaluate(async slide => {
+    // A card that cannot be split scrolls inside its page, and the page buttons stay on the screen.
+    const tallCard = await page.addStyleTag({ content: '#bk-root .bk-story-pager .bk-bubble { min-height: 400px !important; }' });
+    await page.evaluate(() => { document.documentElement.style.fontSize = '100%'; });
+    await expect(active).toHaveClass(/bk-page--full-content/);
+    await settle(page);
+    const reach = await active.evaluate(slide => {
         const scroller = slide.closest('.bk-scroll');
-        slide.classList.add('bk-page--full-content');
-        slide.firstElementChild.style.minHeight = '400px';
-        for (let frame = 0; frame < 4; frame++) await new Promise(resolve => requestAnimationFrame(resolve));
-        scroller.scrollTop = scroller.scrollHeight;
-        const [card, track, view, next] = [slide.firstElementChild, slide.parentElement, scroller, slide.closest('.bk-story-pager').querySelector('.bk-pager-next')]
+        slide.scrollTop = slide.scrollHeight;
+        const [card, track, view, next] = [slide.querySelector('.bk-bubble'), slide.parentElement, scroller, slide.closest('.bk-story-pager').querySelector('.bk-pager-next')]
             .map(node => node.getBoundingClientRect());
-        const result = { whole: track.height >= card.height - 1, end: card.bottom <= view.bottom + 1, next: next.bottom <= view.bottom + 1, scrolled: scroller.scrollTop > 0 };
-        slide.classList.remove('bk-page--full-content');
-        slide.firstElementChild.style.minHeight = '';
-        scroller.scrollTop = 0;
+        const result = { tall: card.height >= 399, end: card.bottom <= track.bottom + 1, next: next.top >= track.bottom - 1 && next.bottom <= view.bottom + 1, scrolled: slide.scrollTop > 0, still: scroller.scrollTop === 0 };
+        slide.scrollTop = 0;
         return result;
     });
-    expect(reach).toEqual({ whole: true, end: true, next: true, scrolled: true });
+    expect(reach).toEqual({ tall: true, end: true, next: true, scrolled: true, still: true });
+    await tallCard.evaluate(style => style.remove());
+    await page.evaluate(() => { document.documentElement.style.fontSize = '125%'; });
+    await expect(active).not.toHaveClass(/bk-page--full-content/);
     await turnTo(page, true, 'Oh! You came on the bus.');
     for (const zoom of ['100%', '125%']) {
         await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
@@ -308,7 +312,7 @@ async function begin(app, phone, { openPage = openAccount, afterReload, cast = [
     const speaker = cast[0].name;
     const member = [...state.party.active, ...state.party.reserve].find(person => person.name === speaker).id;
     const sprites = {};
-    for (const [who, slot, colour, portrait] of [[persona, 'pc:neutral', '#207040', artwork.persona], ['Beau', 'gm:neutral', '#d08020'], [speaker, `party:${member}`, '#106080', artwork.speaker], [speaker, `party:${member}:thinking`, '#1070a0']]) {
+    for (const [who, slot, colour, portrait] of [[persona, 'pc:neutral', '#207040', artwork.persona], ['Beau', 'gm:neutral', '#d08020', artwork.gm], [speaker, `party:${member}`, '#106080', artwork.speaker], [speaker, `party:${member}:thinking`, '#1070a0']]) {
         const mime = portrait ? 'image/webp' : 'image/png';
         const data = portrait ? `data:${mime};base64,${fs.readFileSync(new URL(portrait, import.meta.url)).toString('base64')}` : await figure(page, colour);
         const made = await send(page, 'POST', `/campaigns/${id}/assets/upload`, { kind: 'sprite', slot, label: slot, mime, data, cutout: false });
@@ -329,6 +333,28 @@ async function comeBack(page, phone, afterReload) {
     await settled(page);
     await closeStageCard(page, phone);
     await settle(page);
+}
+
+/** An ordinary story on its first choices page, with the given drawings uploaded for the GM and the Persona. */
+async function ordinaryStory(app, phone, drawings) {
+    const { page } = await openAccount(app, { phone });
+    await openMode(page);
+    await beginCampaign(page, { phone, name: 'Wren Ashdown', gm: 'beau' });
+    const id = await page.evaluate(async () => (await (await import('/scripts/boxes-and-kitties/api.js')).createApi().overview()).active[0].id);
+    const made = {};
+    for (const [who, drawing] of Object.entries(drawings)) {
+        const data = `data:image/webp;base64,${fs.readFileSync(new URL(DRAWINGS[drawing], import.meta.url)).toString('base64')}`;
+        made[who] = JSON.stringify(await send(page, 'POST', `/campaigns/${id}/assets/upload`, { kind: 'sprite', slot: `${who}:neutral`, label: `${who}:neutral`, mime: 'image/webp', data, cutout: false })).match(/upl-[a-z0-9-]+/)[0];
+    }
+    await page.reload();
+    await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+    await openMode(page);
+    await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
+    await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+    await goToChoicesPage(page, phone);
+    await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(made.gm));
+    if (made.pc) await expect(slot(page, 'secondary')).toHaveAttribute('src', new RegExp(made.pc));
+    return page;
 }
 
 const slot = (page, which) => page.locator(`${ROOT} .bk-actor-${which} img`);
@@ -412,6 +438,35 @@ async function rightPeople(page, { who, kind, tag }, sprites, phone) {
 }
 
 /** The names beside the title: whole, readable, off every face, and no figure stands or measures differently for them. */
+/** The share of each name on stage that a figure hides. */
+async function coveredNames(page) {
+    const names = await page.locator(`${ROOT} .bk-stage-cast > span`).evaluateAll(labels => labels.map(label => {
+        const words = document.createRange();
+        words.selectNodeContents(label);
+        const { left, top, right, bottom } = words.getBoundingClientRect();
+        return { text: label.textContent, left, top, right, bottom };
+    }));
+    const left = Math.max(0, Math.min(...names.map(name => name.left)));
+    const top = Math.min(...names.map(name => name.top));
+    const clip = { x: left, y: top, width: Math.max(...names.map(name => name.right)) - left, height: Math.max(...names.map(name => name.bottom)) - top };
+    const shot = async () => PNG.sync.read(await page.screenshot({ clip, scale: 'css', animations: 'disabled' }));
+    const figures = page.locator(`${ROOT} .bk-stage-actors`);
+    const shown = await shot();
+    await figures.evaluate(node => { node.style.visibility = 'hidden'; });
+    const bare = await shot();
+    await figures.evaluate(node => { node.style.visibility = ''; });
+    return names.map(name => {
+        let covered = 0;
+        for (let y = Math.max(0, Math.floor(name.top - top)); y < Math.min(shown.height, name.bottom - top); y++) {
+            for (let x = Math.max(0, Math.floor(name.left - left)); x < Math.min(shown.width, name.right - left); x++) {
+                const at = (y * shown.width + x) * 4;
+                if (Math.abs(shown.data[at] - bare.data[at]) + Math.abs(shown.data[at + 1] - bare.data[at + 1]) + Math.abs(shown.data[at + 2] - bare.data[at + 2]) > 24) covered++;
+            }
+        }
+        return [name.text, covered / ((name.right - name.left) * (name.bottom - name.top))];
+    });
+}
+
 async function checkNarrationPlate(page, info) {
     const row = page.locator(`${ROOT} .bk-stage-cast`);
     const sprites = () => page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:not([hidden]) img`).evaluateAll(images => images.map(image => {
@@ -442,7 +497,7 @@ async function checkNarrationPlate(page, info) {
                 const { top, height } = table.querySelector('.bk-story-pager .bk-pages').getBoundingClientRect();
                 return { top, height };
             };
-            const wrap = cast.parentElement;
+            const wrap = table.querySelector('.bk-stage-cast-wrap');
             const withNames = track();
             wrap.hidden = true;
             const withoutNames = track();
@@ -472,25 +527,7 @@ async function checkNarrationPlate(page, info) {
         expect(measured.withNames, `${where}: the story keeps its room`).toEqual(measured.withoutNames);
 
         // The figures are drawn over the plate, so taking them away must not uncover any of the names.
-        const left = Math.max(0, Math.min(...names.map(name => name.left)));
-        const top = Math.min(...names.map(name => name.top));
-        const clip = { x: left, y: top, width: Math.max(...names.map(name => name.right)) - left, height: Math.max(...names.map(name => name.bottom)) - top };
-        const shot = async () => PNG.sync.read(await page.screenshot({ clip, scale: 'css', animations: 'disabled' }));
-        const figures = page.locator(`${ROOT} .bk-stage-actors`);
-        const shown = await shot();
-        await figures.evaluate(node => { node.style.visibility = 'hidden'; });
-        const bare = await shot();
-        await figures.evaluate(node => { node.style.visibility = ''; });
-        for (const [i, name] of names.entries()) {
-            let covered = 0;
-            for (let y = Math.max(0, Math.floor(name.top - top)); y < Math.min(shown.height, name.bottom - top); y++) {
-                for (let x = Math.max(0, Math.floor(name.left - left)); x < Math.min(shown.width, name.right - left); x++) {
-                    const at = (y * shown.width + x) * 4;
-                    if (Math.abs(shown.data[at] - bare.data[at]) + Math.abs(shown.data[at + 1] - bare.data[at + 1]) + Math.abs(shown.data[at + 2] - bare.data[at + 2]) > 24) covered++;
-                }
-            }
-            expect(covered / (name.width * name.height), `${where}: name ${i + 1} can be read`).toBeLessThan(0.02);
-        }
+        for (const [name, covered] of await coveredNames(page)) expect(covered, `${where}: ${name} can be read`).toBeLessThan(0.02);
 
         // The row as it was: only the names without a picture, in the plate itself.
         await row.evaluate(cast => {
@@ -503,8 +540,10 @@ async function checkNarrationPlate(page, info) {
                 label.style.padding = '.25rem .5rem';
                 return label;
             }));
-            cast.parentElement.hidden = true;
-            cast.parentElement.after(old);
+            // The names may have moved onto the stage itself, so take their place in the plate.
+            const wrap = cast.closest('.bk-table-view').querySelector('.bk-stage-cast-wrap');
+            wrap.hidden = true;
+            wrap.after(old);
         });
         const before = await steady();
         await page.evaluate(() => {
@@ -520,6 +559,38 @@ async function checkNarrationPlate(page, info) {
         expect(Math.max(text.over, text.cut), where).toBeLessThanOrEqual(1);
         if (zoom === '125%') await screenshot(page, info, `phone-stage-cast-names-${width}`);
     }
+    // Hold the writing phase on the same stage and with the same cast, without starting another turn.
+    await page.setViewportSize({ width: 360, height: 640 });
+    const original = await row.evaluate(cast => {
+        const table = cast.closest('.bk-table-view');
+        const root = table.closest('#bk-root');
+        const before = [root.dataset.bkLayout, table.dataset.bkPhase];
+        document.documentElement.style.fontSize = '150%';
+        root.dataset.bkLayout = 'phantom-stage';
+        table.dataset.bkPhase = 'narrating';
+        return before;
+    });
+    await steady();
+    await expect(row.locator('span')).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
+    await expect.poll(() => row.evaluate(cast => {
+        const stage = cast.closest('.bk-stage');
+        const actors = [...stage.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]:not([hidden])')];
+        const faces = actors.filter(actor => getComputedStyle(actor).visibility !== 'hidden').map(actor => {
+            const box = actor.getBoundingClientRect();
+            const [x, y, size] = ['x', 'y', 's'].map(name => parseFloat(actor.style.getPropertyValue(`--bk-head-${name}`)));
+            return { x: box.left + x, top: box.top + y, size };
+        });
+        const covered = [...cast.children].some(label => {
+            const { left, right, top, bottom } = label.getBoundingClientRect();
+            return faces.some(face => left < face.x + face.size * 0.3 && right > face.x - face.size * 0.3 && top < face.top + face.size * 0.85 && bottom > face.top);
+        });
+        return { faces: faces.length, covered };
+    }), { message: 'at 150%, writing keeps the cast names off both faces' }).toEqual({ faces: 2, covered: false });
+    await row.evaluate((cast, [layout, phase]) => {
+        const table = cast.closest('.bk-table-view');
+        table.closest('#bk-root').dataset.bkLayout = layout;
+        table.dataset.bkPhase = phase;
+    }, original);
     await page.setViewportSize({ width: 393, height: 852 });
     await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
     await settle(page);
@@ -567,6 +638,8 @@ async function largeText(page, phone) {
 async function openTalk(page, phone) {
     await goToChoicesPage(page, phone);
     await press(page, page.locator(ACTIVE).getByRole('button', { name: 'Talk to Beau' }), phone);
+    // The ordinary choices stay on screen until the conversation has its own pages.
+    await expect(page.locator(`${ROOT} .bk-story-pager .bk-talk-line`).first()).toBeAttached();
     await settled(page);
     await goToChoicesPage(page, phone);
 }
@@ -588,20 +661,108 @@ async function sidewaysTalk(page, phone, info) {
     await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
     await settle(page);
     let controls = 0;
+    let last;
+    const places = new Set();
     while ((await open(page)).kind === 'choices') {
+        await expect.poll(async () => Math.max((await open(page)).over, (await open(page)).cut)).toBeLessThanOrEqual(1);
+        places.add(await page.locator(`${ROOT} .bk-story-pager`).evaluate(host => JSON.stringify(['.bk-pager-prev', '.bk-pager-next']
+            .map(name => host.querySelector(name).getBoundingClientRect()).map(({ x, y, width, height }) => [x, y, width, height].map(Math.round)))));
         const slide = await open(page);
         expect(slide.fullContent).toBe(false);
         expect(Math.max(slide.over, slide.cut)).toBeLessThanOrEqual(1);
         for (const choice of await page.locator(`${ACTIVE} .bk-choices button:enabled`).all()) {
             await choice.tap({ trial: true });
+            last = choice;
             controls++;
         }
         if (!await pager(page, 'next').isEnabled()) break;
         await press(page, pager(page, 'next'), phone);
     }
     expect(controls).toBeGreaterThan(0);
+    expect([...places], 'Previous and Next stay where they are').toHaveLength(1);
+    await expect(last).toBeInViewport({ ratio: 0.99 });
     await screenshot(page, info, 'talk-sideways-controls');
+    // One tap on Own action is enough: the field, Cancel and Send are there at once.
+    const own = page.locator(`${ROOT} .bk-story-pager .bk-talk-own button`).first();
+    const sheet = page.locator(`${ROOT} dialog.bk-action-sheet[open]`);
+    for (const size of ['24px', '16px']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
+        await settle(page);
+        await goToChoice(page, own, phone);
+        await press(page, own, phone);
+        const field = sheet.getByRole('textbox', { name: 'Write your own action' });
+        await expect(field).toBeFocused();
+        await field.pressSequentially('I listen.');
+        for (const control of [field, sheet.locator('.bk-free-action-cancel'), sheet.locator('.bk-free-action-submit')]) {
+            await expect(control).toBeInViewport({ ratio: 1 });
+            await control.tap({ trial: true });
+        }
+        expect(await sheet.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+        await screenshot(page, info, `talk-sideways-own-action-${parseInt(size)}`);
+        await press(page, sheet.locator('.bk-free-action-cancel'), phone);
+        await expect(sheet).toHaveCount(0);
+        await expect(own).toBeInViewport({ ratio: 0.99 });
+
+        // Sending puts the sheet away and shows who is thinking; a refused line brings the sheet and its words back.
+        const held = Promise.withResolvers();
+        const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+        await page.route(move, async route => {
+            await held.promise;
+            await route.fulfill({ status: 500, json: { error: 'The line was not taken.' } });
+        });
+        await press(page, own, phone);
+        await field.fill('I listen at the door.');
+        await press(page, sheet.locator('.bk-free-action-submit'), phone);
+        const thinking = page.locator(`${ACTIVE} .bk-talk-wait`);
+        await expect(thinking).toBeInViewport({ ratio: 0.99 });
+        await expect(page.locator(`${ROOT} dialog.bk-action-sheet`)).toBeHidden();
+        expect(await thinking.evaluate(node => {
+            const { left, top, width, height } = node.getBoundingClientRect();
+            return node.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        }), 'nothing covers the waiting line').toBe(true);
+        const waiting = await open(page);
+        expect(waiting.fullContent).toBe(false);
+        expect(Math.max(waiting.over, waiting.cut)).toBeLessThanOrEqual(1);
+        await screenshot(page, info, `talk-sideways-thinking-${parseInt(size)}`);
+        held.resolve();
+        await expect(field).toHaveValue('I listen at the door.');
+        await expect(field).toBeEnabled();
+        await expect(sheet.getByText('Could not send right now')).toBeVisible();
+        await page.unroute(move);
+        await field.fill('');
+        await press(page, sheet.locator('.bk-free-action-cancel'), phone);
+        await expect(sheet).toHaveCount(0);
+        await goToChoice(page, own, phone);
+    }
     await page.setViewportSize({ width: 393, height: 852 });
+
+    // Upright the sheet stays open while a line is answered, and says who is thinking.
+    const upright = page.locator(`${ROOT} .bk-story-pager .bk-act-speak-pill`).first();
+    const name = (await page.locator(`${ROOT} .bk-story-pager .bk-talk-head strong`).first().textContent()).trim();
+    for (const size of ['16px', '24px']) {
+        await page.evaluate(value => { document.documentElement.style.fontSize = value; }, size);
+        await settle(page);
+        const held = Promise.withResolvers();
+        const move = url => /\/campaigns\/[^/]+\/choose$/.test(url.pathname);
+        await page.route(move, async route => {
+            await held.promise;
+            await route.fulfill({ status: 500, json: { error: 'The line was not taken.' } });
+        });
+        await goToChoice(page, upright, phone);
+        await press(page, upright, phone);
+        await sheet.getByRole('textbox', { name: 'Write your own action' }).fill('I listen at the door.');
+        await press(page, sheet.locator('.bk-free-action-submit'), phone);
+        const note = sheet.getByRole('alert').filter({ visible: true });
+        await expect(note).toHaveText(`${name} Thinking`);
+        for (const node of [note, sheet.locator('.bk-free-action-cancel'), sheet.locator('.bk-free-action-submit')]) await expect(node).toBeInViewport({ ratio: 1 });
+        await screenshot(page, info, `talk-upright-thinking-${parseInt(size)}`);
+        held.resolve();
+        await expect(note).toHaveText(/^Could not send right now/);
+        await page.unroute(move);
+        await sheet.getByRole('textbox', { name: 'Write your own action' }).fill('');
+        await press(page, sheet.locator('.bk-free-action-cancel'), phone);
+        await expect(sheet).toHaveCount(0);
+    }
 }
 
 async function keepTypingInTalk(page, sheet) {
@@ -794,6 +955,12 @@ async function personaAcrossLayouts(page, initials) {
     for (const layout of LAYOUTS) {
         await page.evaluate(value => { document.querySelector('#bk-root').dataset.bkLayout = value; }, layout);
         await settle(page);
+        await expect(page.locator('#bk-root'), 'the layout under test is the one in use').toHaveAttribute('data-bk-layout', layout);
+        // NVL Overlay shows one person during narration, and it may be the other one.
+        if (layout === 'nvl-overlay' && await page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:visible:not([data-bk-actor-id="pc"])`).count()) {
+            await expect(actor).toBeHidden();
+            continue;
+        }
         await expect(actor, layout).toBeVisible();
         await expect(actor).toHaveAttribute('data-bk-speaking', 'false');
         await expect(page.locator(`${ACTIVE} .bk-bubble-head`)).toHaveCount(0);
@@ -805,6 +972,22 @@ async function personaAcrossLayouts(page, initials) {
             });
             expect(badge.text).toBe(`"${initials}"`);
             expect(badge.size).toBeGreaterThan(0);
+            await expect.poll(() => actor.evaluate(slot => {
+                const style = getComputedStyle(slot, '::after');
+                const { left, top } = slot.getBoundingClientRect();
+                const x = left + slot.clientLeft + parseFloat(style.left);
+                const y = top + slot.clientTop + parseFloat(style.top);
+                const size = parseFloat(style.width);
+                const stage = slot.closest('.bk-stage').getBoundingClientRect();
+                const other = [...slot.parentElement.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]')].find(node => node.getClientRects().length);
+                const at = name => parseFloat(other.style.getPropertyValue(`--bk-head-${name}`));
+                const face = other && { x: other.getBoundingClientRect().left + at('x'), y: other.getBoundingClientRect().top + at('y'), size: at('s') };
+                return {
+                    opacity: getComputedStyle(slot).opacity,
+                    onStage: x >= stage.left - 1 && x + size <= stage.right + 1 && y >= stage.top - 1 && y + size <= stage.bottom + 1,
+                    clearOfFace: !face || x >= face.x + 0.4 * face.size || x + size <= face.x - 0.4 * face.size || y >= face.y + face.size || y + size <= face.y,
+                };
+            }), { message: `${layout}: the initials are seen beside the other face` }).toEqual({ opacity: '1', onStage: true, clearOfFace: true });
         } else {
             await expect(actor.locator('img')).toBeVisible();
             await expect.poll(() => actor.locator('img').evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
@@ -812,6 +995,261 @@ async function personaAcrossLayouts(page, initials) {
     }
     await page.evaluate(() => { document.querySelector('#bk-root').dataset.bkLayout = 'classic-adv'; });
 }
+
+/** The share of the smaller face area that the two people on stage have in common. */
+const sharedFace = page => page.evaluate(() => {
+    const faces = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')]
+        .filter(slot => slot.getClientRects().length && slot.dataset.bkFit === 'head' && slot.querySelector('img'))
+        .map(slot => {
+            const at = name => parseFloat(slot.style.getPropertyValue(`--bk-head-${name}`));
+            const { left, top } = slot.getBoundingClientRect();
+            const size = at('s');
+            return { left: left + at('x') - 0.4 * size, top: top + at('y'), width: 0.8 * size, height: size };
+        });
+    if (faces.length !== 2) return `${faces.length} faces`;
+    const [a, b] = faces;
+    const wide = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+    const high = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
+    return Math.max(0, wide) * Math.max(0, high) / Math.min(a.width * a.height, b.width * b.height);
+});
+
+// Where the lower lids and the chin sit in each drawing, as shares of its height.
+const EYES = { 'mecha-kris': 0.164, beau: 0.101 };
+const CHINS = { 'mecha-kris': 0.222, beau: 0.158 };
+const DRAWINGS = { 'mecha-kris': 'fixtures/bk-stage/mecha-kris-neutral.webp', beau: '../public/img/boxes-and-kitties/core/gm-beau-neutral.webp' };
+
+/** Everybody on the stage of a choices page against the box with the question. `people` names the drawing in each place. */
+const facesOverChoices = (page, people) => page.evaluate(([people, chins, eyes]) => {
+    const box = document.querySelector('#bk-root .bk-manuscript').getBoundingClientRect();
+    const list = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
+    return [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')].filter(slot => slot.getClientRects().length && ['head', 'initials'].includes(slot.dataset.bkFit)).map(slot => {
+        const at = name => parseFloat(slot.style.getPropertyValue(`--bk-head-${name}`));
+        const stage = slot.getBoundingClientRect();
+        const who = slot.dataset.bkFit === 'head' ? people[slot.classList.contains('bk-actor-secondary') ? 1 : 0] : 'initials';
+        const art = slot.querySelector('img').getBoundingClientRect();
+        const top = stage.top + at('y');
+        const chin = who === 'initials' ? top + at('s') : art.top + chins[who] * art.height;
+        const middle = stage.left + at('x');
+        const over = box.top < stage.bottom - 1 && box.left < middle + 0.4 * at('s') && box.right > middle - 0.4 * at('s');
+        return {
+            who, place: slot.classList.contains('bk-actor-secondary') ? 'secondary' : 'primary', over, room: Math.round(box.top - stage.top), face: Math.round(chin - top), top: Math.round(top - stage.top),
+            covered: over ? Math.max(0, Math.round(chin - box.top)) : 0,
+            eyes: over ? Math.max(0, Math.round((who === 'initials' ? top + 0.65 * at('s') : art.top + eyes[who] * art.height) - box.top)) : 0,
+            list: [list?.clientHeight, list?.scrollHeight],
+            foot: over && who !== 'initials' ? Math.round(Math.min(art.bottom, stage.bottom) - box.top) : null,
+        };
+    });
+}, [people, CHINS, EYES]);
+
+// Each eye in the drawings: left, top, right and bottom, as shares of its width and height.
+const EYE_BOXES = {
+    'mecha-kris': [[0.44, 0.138, 0.49, 0.158], [0.54, 0.133, 0.59, 0.153]],
+    beau: [[0.53, 0.093, 0.557, 0.102], [0.577, 0.088, 0.612, 0.098]],
+};
+
+/** How much of each eye shows through the box with the question: 1 is bare, 0 is behind a button. The box's own top is see-through, so its edge cannot tell. */
+async function eyesShowing(page, place, who) {
+    const art = await slot(page, place).evaluate(img => { const { left, top, width, height } = img.getBoundingClientRect(); return { left, top, width, height }; });
+    const clips = EYE_BOXES[who].map(([left, top, right, bottom]) => ({
+        x: Math.round(art.left + left * art.width), y: Math.round(art.top + top * art.height),
+        width: Math.round((right - left) * art.width), height: Math.round((bottom - top) * art.height),
+    }));
+    const take = async () => {
+        const shots = [];
+        for (const clip of clips) shots.push((await page.screenshot({ clip, animations: 'disabled', scale: 'css' })).toString('base64'));
+        return shots;
+    };
+    const box = page.locator(`${ROOT} .bk-manuscript`);
+    const covered = await take();
+    await box.evaluate(node => node.style.setProperty('opacity', '0', 'important'));
+    const bare = await take();
+    await box.evaluate(node => node.style.removeProperty('opacity'));
+    return page.evaluate(async ([covered, bare]) => {
+        const greys = async shot => {
+            const image = await createImageBitmap(new Blob([Uint8Array.from(atob(shot), char => char.charCodeAt(0))], { type: 'image/png' }));
+            const context = new OffscreenCanvas(image.width, image.height).getContext('2d');
+            context.drawImage(image, 0, 0);
+            const { data } = context.getImageData(0, 0, image.width, image.height);
+            return Array.from({ length: data.length / 4 }, (_, at) => 0.3 * data[at * 4] + 0.59 * data[at * 4 + 1] + 0.11 * data[at * 4 + 2]);
+        };
+        const mean = list => list.reduce((sum, value) => sum + value, 0) / list.length;
+        const shares = [];
+        for (const [at, shot] of covered.entries()) {
+            const [over, under] = [await greys(shot), await greys(bare[at])];
+            const [a, b] = [mean(over), mean(under)];
+            const together = mean(over.map((value, i) => (value - a) * (under[i] - b)));
+            shares.push(Math.round(100 * together / mean(under.map(value => (value - b) ** 2))) / 100);
+        }
+        return shares;
+    }, [covered, bare]);
+}
+
+/** The layout as a player picks it, with its own character side; `scale` is the player's own Character size. */
+const setLook = (page, phone, layout, zoom, scale = null) => page.evaluate(async ([layout, zoom, device, scale]) => {
+    const { defaultUi, resolveUi, safeUi, spriteSize } = await import('/scripts/boxes-and-kitties/shared/ui-schema.js');
+    const { applyLook } = await import('/scripts/boxes-and-kitties/look-css.js');
+    const root = document.querySelector('#bk-root');
+    const values = resolveUi(safeUi({ ...defaultUi(), preset: layout, desktopPreset: layout, phonePreset: layout }), { device });
+    applyLook(root, values, layout);
+    if (scale) root.dataset.bkSpriteSize = spriteSize({ ...values, stage: { ...values.stage, spriteScale: scale } }, layout);
+    document.documentElement.style.fontSize = zoom;
+}, [layout, zoom, phone ? 'phone' : 'desktop', scale]);
+
+/**
+ * On a choices page every face ends above the question: always on phones, and on desktop wherever there is room for it.
+ * A desktop face taller than its room stands at the top of the stage with both eyes visible; its lower part may be covered.
+ */
+async function choicesClearFaces(page, info, phone, label, people, { layouts = LAYOUTS, zooms = ['100%', '125%'], both = false, scale = null } = {}) {
+    const table = page.locator(`${ROOT} .bk-table-view`);
+    for (const layout of layouts) {
+        for (const zoom of zooms) {
+            const where = `${label}, ${layout} at ${zoom} text`;
+            await setLook(page, phone, layout, zoom, scale);
+            await settle(page);
+            await goToChoicesPage(page, phone);
+            await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', layout);
+            if (both) await page.evaluate(() => { for (const slot of document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')) slot.dataset.bkSolo = 'keep'; });
+            await expect(table).toHaveAttribute('data-bk-page-kind', 'choices');
+            await expect.poll(async () => (await facesOverChoices(page, people)).filter(face => face.covered > 1 && (phone || face.room >= face.face + 8 || face.top > 2)), { message: `${where}: the question lies over a face`, timeout: 10000 }).toEqual([]);
+            const faces = await facesOverChoices(page, people);
+            expect(faces.length, where).toBeGreaterThan(both ? 1 : 0);
+            // Only a face too tall for its room moves the dark top of Standing Stage's box, and only on desktop.
+            const shaded = await page.locator(`${ROOT} .bk-manuscript`).evaluate(node => parseFloat(node.style.getPropertyValue('--bk-shade')) || 0);
+            const tall = !phone && layout === 'standing-stage' ? faces.filter(face => face.covered > 1) : [];
+            if (!tall.length) expect(shaded, `${where}: the box keeps its own shading`).toBe(0);
+            else expect(shaded, `${where}: the box is dark below the eyes`).toBeGreaterThanOrEqual(Math.max(...tall.map(face => face.eyes)));
+            for (const face of faces) if (face.foot !== null) expect(face.foot, `${where}: the drawing ends behind the box`).toBeGreaterThan(20);
+            console.log(`Faces over choices: ${where}: ${JSON.stringify(faces)}`);
+            await screenshot(page, info, `choices-faces-${label}-${phone ? 'phone' : 'desktop'}-${layout}-${zoom.slice(0, -1)}`);
+            for (const face of faces.filter(face => face.covered > 1 && face.who !== 'initials')) {
+                const eyes = await eyesShowing(page, face.place, face.who);
+                console.log(`Eyes over choices: ${where}: ${face.who} ${JSON.stringify(eyes)}`);
+                expect.soft(Math.min(...eyes), `${where}: both of ${face.who}'s eyes are visible`).toBeGreaterThanOrEqual(0.5);
+            }
+        }
+    }
+}
+
+const SIZES = [[80, 0.7, 0.95], [120, 1.02, 1.6]];
+for (const [size, phone] of [['phone', true], ['desktop', false]]) {
+    test(`Character size in Table Studio makes the Game Master smaller and larger on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const page = await ordinaryStory(app, phone, { gm: 'mecha-kris' });
+        const range = page.locator(`${ROOT} [data-bk-field="stage.spriteScale"] input[type="range"]`);
+        const head = () => page.locator(`${ROOT} .bk-actor-primary`).evaluate(node => parseFloat(node.style.getPropertyValue('--bk-head-s')));
+        const preview = () => page.locator(`${ROOT} .bk-studio-preview [data-bk-fit="head"] img`).evaluate(img => img.getBoundingClientRect().width);
+        const toStudio = async () => {
+            await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
+            await press(page, page.locator(`${ROOT} .bk-menu .bk-studio-open`), phone);
+            await openStudioTab(page, 'stage-type', phone);
+            await showStudioPreview(page, phone);
+            await expect.poll(preview).toBeGreaterThan(0);
+        };
+        const toChoices = async () => {
+            await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+            await goToChoicesPage(page, phone);
+            await settle(page);
+        };
+        await settle(page);
+        const usual = await head();
+        await toStudio();
+        const usualPreview = await preview();
+        for (const [value, least, most] of SIZES) {
+            await range.evaluate((node, value) => {
+                node.value = String(value);
+                node.dispatchEvent(new Event('input', { bubbles: true }));
+                node.dispatchEvent(new Event('change', { bubbles: true }));
+            }, value);
+            await expect.poll(async () => JSON.stringify(await send(page, 'GET', '/settings')), { message: `${value} is saved` }).toContain(`"spriteScale":${value}`);
+            const inside = share => share > least && share < most;
+            await expect.poll(async () => inside(await preview() / usualPreview), { message: `the preview at ${value}` }).toBe(true);
+            await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
+            await toChoices();
+            await expect.poll(async () => await head() / usual, { message: `the table at ${value}` }).toBeGreaterThan(least);
+            expect(await head() / usual, `the table at ${value}`).toBeLessThan(most);
+            const chosen = await head();
+            console.log(`Character size on ${size}: ${value} gives ${chosen}, the default ${usual}`);
+            const covered = (await facesOverChoices(page, ['mecha-kris'])).filter(face => face.covered > 1 && (phone || face.room >= face.face + 8 || face.top > 2));
+            expect(covered, `the question lies over the face at ${value}`).toEqual([]);
+            await screenshot(page, info, `character-size-${size}-${value}`);
+
+            await page.reload();
+            await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+            await openMode(page);
+            await press(page, page.getByRole('button', { name: /^Continue / }).first(), phone);
+            await toChoices();
+            await expect.poll(async () => Math.abs(await head() - chosen), { message: `${value} survives a reload` }).toBeLessThan(1);
+            await toStudio();
+        }
+    });
+}
+
+// Character size at its largest, with two people on stage.
+const LARGEST = 120;
+for (const [size, phone, layouts] of [['phone', true, ['phantom-stage', 'standing-stage']], ['desktop', false, ['standing-stage', 'classic-adv', 'storybook-folio']]]) {
+    for (const [kind, gm, persona] of [['ordinary', 'mecha-kris', 'beau'], ['ordinary', 'beau', 'mecha-kris'], ['kamige', 'mecha-kris', 'beau']]) {
+        test(`Character size at its largest leaves two people their faces and names in an ${kind} story with ${gm} on ${size}`, async ({ app }, info) => {
+            test.setTimeout(300000);
+            const page = kind === 'ordinary'
+                ? await ordinaryStory(app, phone, { gm, pc: persona })
+                : (await begin(app, phone, { artwork: { gm: DRAWINGS[gm], speaker: DRAWINGS[gm], persona: DRAWINGS[persona] } })).page;
+            await page.emulateMedia({ reducedMotion: 'reduce' });
+            const label = `largest-${kind}-${gm}`;
+            for (const layout of layouts) {
+                const where = `${label}, ${layout} on ${size}`;
+                await setLook(page, phone, layout, '100%', LARGEST);
+                await settle(page);
+                if (kind === 'kamige') await turnTo(page, phone, 'The rain came down');
+                else await toFirst(page, phone);
+                await expect.poll(() => sharedFace(page), { message: `${where}: the faces on a story page`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
+                await settleCssTransitions(page);
+                const head = () => page.locator(`${ROOT} .bk-actor-primary`).evaluate(node => parseFloat(node.style.getPropertyValue('--bk-head-s')));
+                const large = await head();
+                // Storybook Folio scrolls on a desktop, and the last press may have left the stage above the screen.
+                if (!phone) await page.locator(`${ROOT} .bk-stage-actors`).evaluate(node => node.scrollIntoView({ block: 'start' }));
+                await screenshot(page, info, `${label}-${size}-${layout}-story`);
+                const tops = (await facesOverChoices(page, [gm, persona])).map(face => face.top);
+                expect.soft(Math.min(...tops), `${where}: no head is cut at the top`).toBeGreaterThanOrEqual(0);
+                const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
+                console.log(`Largest: ${where}: heads start at ${JSON.stringify(tops)}, names ${JSON.stringify(await names.allTextContents())}`);
+                if (await names.count()) {
+                    expect.soft(await namesOnFaces(page), `${where}: no name lies on a face`).toEqual([]);
+                    for (const [name, covered] of await coveredNames(page)) expect.soft(covered, `${where}: ${name} can be read`).toBeLessThan(0.02);
+                }
+
+                await choicesClearFaces(page, info, phone, label, [gm, persona], { layouts: [layout], zooms: ['100%'], scale: LARGEST });
+                const faces = await facesOverChoices(page, [gm, persona]);
+                console.log(`Largest: ${where}: ${faces.length} on the choices page`);
+                expect.soft(Math.min(...faces.map(face => face.top)), `${where}: no head is cut above the choices`).toBeGreaterThanOrEqual(0);
+                if (faces.length === 2) expect.soft(await sharedFace(page), `${where}: the faces on a choices page`).toBeLessThanOrEqual(0.1);
+                // Only a pair without room for its eyes gives up the extra size, and only on that page.
+                if (faces.length === 2 && faces.every(face => !face.over || face.room >= face.face + 8)) expect.soft(Math.abs(await head() - large), `${where}: the pair keeps the largest size`).toBeLessThanOrEqual(1);
+                console.log(`Largest: ${where}: head ${large} on the story page, ${await head()} on the choices page`);
+                expect(Number(await page.locator(ROOT).getAttribute('data-bk-sprite-size')), `${where}: the size is still the largest`).toBeGreaterThan(1);
+            }
+        });
+    }
+}
+
+test('Character size at its largest leaves a Game Master who stands alone his eyes above a full list of choices on desktop', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const page = await ordinaryStory(app, false, { gm: 'mecha-kris' });
+    await choicesClearFaces(page, info, false, 'largest-alone', ['mecha-kris', 'beau'], { layouts: ['standing-stage', 'classic-adv', 'pantheon-plaque'], zooms: ['100%'], scale: LARGEST });
+});
+
+/** The names of people that lie on somebody's face, from brow to chin. */
+const namesOnFaces = page => page.evaluate(() => {
+    const faces = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot[data-bk-fit="head"]')].filter(slot => slot.getClientRects().length).map(slot => {
+        const at = name => parseFloat(slot.style.getPropertyValue(`--bk-head-${name}`));
+        const { left, top } = slot.getBoundingClientRect();
+        const size = at('s');
+        return { left: left + at('x') - 0.3 * size, right: left + at('x') + 0.3 * size, top: top + at('y'), bottom: top + at('y') + 0.85 * size };
+    });
+    return [...document.querySelectorAll('#bk-root .bk-stage-cast > span')].filter(name => {
+        const box = name.getBoundingClientRect();
+        return faces.some(face => box.left < face.right && box.right > face.left && box.top < face.bottom && box.bottom > face.top);
+    }).map(name => name.textContent);
+});
 
 async function compareOrdinaryStage(app, info, phone) {
     const { page, id, sprites } = await begin(app, phone, {
@@ -945,6 +1383,133 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await expect(page.locator(`${ROOT} .bk-actor-slot[data-bk-speaking="true"] img`)).toHaveAttribute('src', new RegExp(sprites.Alhaitham.join('|')));
     });
 
+    test(`nobody hides another face while two people share the stage on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const { page } = await begin(app, phone);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await toFirst(page, phone);
+        await turnTo(page, phone, 'The rain came down');
+        for (const layout of LAYOUTS) {
+            for (const zoom of phone ? ['100%', '125%'] : ['100%']) {
+                await page.evaluate(([layout, zoom]) => {
+                    document.querySelector('#bk-root').dataset.bkLayout = layout;
+                    document.documentElement.style.fontSize = zoom;
+                }, [layout, zoom]);
+                await settle(page);
+                // NVL Overlay has room for one person beside its page.
+                if (layout === 'nvl-overlay') await expect(page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:visible`)).toHaveCount(1);
+                else await expect.poll(() => sharedFace(page), { message: `${layout} at ${zoom} text`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
+                await expect(page.locator(`${ROOT} .bk-stage-cast > span`)).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
+                await settleCssTransitions(page);
+                expect(await namesOnFaces(page), `${layout} at ${zoom} text: no name lies on a face`).toEqual([]);
+                for (const [name, covered] of await coveredNames(page)) expect(covered, `${layout} at ${zoom} text: ${name} can be read`).toBeLessThan(0.02);
+                await expect(page.locator('#bk-root'), 'the layout under test is still the one in use').toHaveAttribute('data-bk-layout', layout);
+                await screenshot(page, info, `two-faces-${size}-${layout}-${zoom.slice(0, -1)}`);
+            }
+        }
+    });
+
+    for (const [gm, persona] of [['mecha-kris', 'beau'], ['beau', 'mecha-kris']]) {
+        test(`the question on a kamige choices page leaves ${gm} his whole face on ${size}`, async ({ app }, info) => {
+            test.setTimeout(420000);
+            const { page } = await begin(app, phone, { artwork: { gm: DRAWINGS[gm], persona: DRAWINGS[persona] } });
+            await toFirst(page, phone);
+            await choicesClearFaces(page, info, phone, `kamige-${gm}`, [gm, persona]);
+
+            // A story page leaves the figure where it stands; a taller or shorter box moves it with the stage's own glide.
+            if (!phone) return;
+            await page.evaluate(() => {
+                document.querySelector('#bk-root').dataset.bkLayout = 'phantom-stage';
+                document.documentElement.style.fontSize = '100%';
+            });
+            const primary = page.locator(`${ROOT} .bk-actor-primary`);
+            await turnTo(page, phone, 'The rain came down');
+            await expect(primary).not.toHaveAttribute('data-bk-lifted');
+            await goToChoicesPage(page, phone);
+            const box = page.locator(`${ROOT} .bk-manuscript`);
+            await box.evaluate(node => { node.style.maxHeight = 'none'; node.style.height = '80%'; });
+            await expect(primary).toHaveAttribute('data-bk-lifted', '');
+            await expect(primary).toHaveAttribute('data-bk-fit-glide', '');
+            await box.evaluate(node => { node.style.height = '30%'; });
+            await expect(primary).not.toHaveAttribute('data-bk-lifted');
+            await expect(primary).toHaveAttribute('data-bk-fit-glide', '');
+        });
+    }
+
+    test(`the question on an ordinary choices page leaves Beau his whole face on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const { page } = await openAccount(app, { phone });
+        await openMode(page);
+        await beginCampaign(page, { phone, name: 'Wren Ashdown', gm: 'beau' });
+        await choicesClearFaces(page, info, phone, 'story-beau', ['beau', 'beau']);
+    });
+
+    test(`the question on an ordinary choices page leaves Mecha-Kris his whole face on ${size}`, async ({ app }, info) => {
+        test.setTimeout(300000);
+        const page = await ordinaryStory(app, phone, { gm: 'mecha-kris' });
+        await choicesClearFaces(page, info, phone, 'story-mecha-kris', ['mecha-kris', 'beau']);
+        if (phone) return;
+
+        // The question and the buttons keep their own dark ground where the box itself is lighter.
+        await choicesClearFaces(page, info, phone, 'story-mecha-kris', ['mecha-kris', 'beau'], { layouts: ['standing-stage'], zooms: ['100%'] });
+        await page.locator(`${ROOT} .bk-stage-actors`).evaluate(actors => {
+            const bright = document.createElement('div');
+            bright.className = 'bk-stage-bg';
+            bright.style.background = '#fff';
+            actors.before(bright);
+        });
+        await settle(page);
+        await screenshot(page, info, 'choices-faces-story-mecha-kris-desktop-standing-stage-bright');
+    });
+
+    if (!phone) {
+        for (const [gm, persona] of [['mecha-kris', 'beau'], ['beau', 'mecha-kris']]) {
+            test(`the question on an ordinary choices page leaves ${gm} and a Persona drawn as ${persona} their eyes on ${size}`, async ({ app }, info) => {
+                test.setTimeout(300000);
+                const page = await ordinaryStory(app, phone, { gm, pc: persona });
+                await choicesClearFaces(page, info, phone, `story-pair-${gm}`, [gm, persona], { layouts: ['standing-stage', 'classic-adv', 'phantom-stage', 'pantheon-plaque'], zooms: ['100%'], both: true });
+            });
+        }
+    }
+
+    if (!phone) test('every open page stands in its own place in every desktop layout, in the story, the choices and a Talk', async ({ app }, info) => {
+        test.setTimeout(420000);
+        const { page } = await begin(app, phone);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const beside = () => page.locator(ACTIVE).evaluate(slide => {
+            const track = slide.parentElement.getBoundingClientRect();
+            const box = slide.getBoundingClientRect();
+            return Math.max(Math.abs(box.left - track.left), Math.abs(box.right - track.right));
+        });
+        const walk = async (layout, part) => {
+            await toFirst(page, phone);
+            const kinds = new Set();
+            for (let i = 0; i < 60; i++) {
+                await expect.poll(beside, { message: `${layout}, ${part}, page ${i + 1} is whole at both edges` }).toBeLessThanOrEqual(1);
+                kinds.add((await open(page)).kind);
+                if (await pager(page, 'next').isDisabled()) break;
+                await press(page, pager(page, 'next'), phone);
+            }
+            await expect(pager(page, 'next'), `${layout}, ${part}: the last page is reached`).toBeDisabled();
+            await expect(page.locator('#bk-root'), 'the layout under test is still the one in use').toHaveAttribute('data-bk-layout', layout);
+            return kinds;
+        };
+        const dress = async layout => {
+            await page.evaluate(id => { document.querySelector('#bk-root').dataset.bkLayout = id; }, layout);
+            await settle(page);
+        };
+        for (const layout of LAYOUTS) {
+            await dress(layout);
+            expect([...await walk(layout, 'story')]).toContain('choices');
+        }
+        await openTalk(page, phone);
+        for (const layout of LAYOUTS) {
+            await dress(layout);
+            await walk(layout, 'Talk');
+            await screenshot(page, info, `page-place-talk-${layout}`);
+        }
+    });
+
     test(`everyone stands on the stage under his own name, and the whole scene can be read, on ${size}`, async ({ app }, info) => {
         test.setTimeout(420000);
         const { page, id, sprites } = await begin(app, phone);
@@ -1042,6 +1607,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
                 json.state.kamige.scene.present = [invitedPerson(ALHAITHAM).id];
                 await route.fulfill({ response, json });
             });
+            // The live stream would send the whole scene again.
+            await page.route(url => url.pathname.endsWith(`/campaigns/${id}/stream`), route => route.abort());
             await comeBack(page, phone);
             await turnTo(page, phone, 'The rain came down');
             await expect(slot(page, 'primary')).toHaveAttribute('src', new RegExp(sprites.Alhaitham[0]));

@@ -12,29 +12,38 @@ import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.
 // sprites, and the sprites come back for good once the player goes back to the scene.
 // The picture is a fixture drawn on a canvas; no image provider is called.
 const VIDEOS = process.env.NECONYAN_BK_MOMENT_VIDEOS || '';
+const PICTURE = { width: 960, height: 640 };
+// Off-centre faces close to the top, with the hands below them.
+const DETAILS = [
+    { name: 'left face', x: 112, y: 96, rx: 54, ry: 52, colour: '#e9e1f2' },
+    { name: 'right face', x: 630, y: 88, rx: 58, ry: 56, colour: '#ffd7a8' },
+    { name: 'joined hands', x: 370, y: 390, rx: 130, ry: 24, colour: '#fcba98' },
+];
 
 const campaignRoot = app => featureRoot(path.join(app.dataRoot, 'default-user'));
 const onlyCampaign = app => fs.readdirSync(campaignsDir(campaignRoot(app))).find(name => !name.startsWith('.'));
 
 async function fixturePicture(page) {
-    const data = await page.evaluate(() => {
+    const data = await page.evaluate(({ width, height, details }) => {
         const canvas = document.createElement('canvas');
-        canvas.width = 960;
-        canvas.height = 540;
+        canvas.width = width;
+        canvas.height = height;
         const ctx = canvas.getContext('2d');
-        const sky = ctx.createLinearGradient(0, 0, 0, 540);
+        const sky = ctx.createLinearGradient(0, 0, 0, height);
         sky.addColorStop(0, '#f6c28b');
         sky.addColorStop(1, '#6d4b7a');
         ctx.fillStyle = sky;
-        ctx.fillRect(0, 0, 960, 540);
+        ctx.fillRect(0, 0, width, height);
         ctx.fillStyle = '#2d2438';
-        ctx.fillRect(0, 400, 960, 140);
-        ctx.fillStyle = '#e9e1f2';
-        ctx.beginPath(); ctx.ellipse(430, 250, 70, 130, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.fillStyle = '#ffd7a8';
-        ctx.beginPath(); ctx.ellipse(530, 270, 60, 115, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillRect(0, 480, width, height - 480);
+        for (const { x, y, rx, ry, colour } of details) {
+            ctx.fillStyle = colour;
+            ctx.beginPath();
+            ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+            ctx.fill();
+        }
         return canvas.toDataURL('image/png').split(',')[1];
-    });
+    }, { ...PICTURE, details: DETAILS });
     return Buffer.from(data, 'base64');
 }
 
@@ -48,7 +57,7 @@ function stageMoment(app, bytes) {
         { type: 'table.changed', turn: n, data: { table: { moments: true } } },
         { type: 'turn.narrated', turn: n, data: { turn: n, narration: `The lamps come up. ${gm} throws his arms around you, laughing.`, source: 'template' } },
     ], { campaign: loaded.campaign });
-    saveCampaignAsset(root, id, { prefix: 'qig', kind: 'background', source: 'qig', bytes, width: 960, height: 540, label: 'A hug', moment: { key: `t${n}-hug`, kind: 'hug' } });
+    saveCampaignAsset(root, id, { prefix: 'qig', kind: 'background', source: 'qig', bytes, ...PICTURE, label: 'A hug', moment: { key: `t${n}-hug`, kind: 'hug' } });
     return { id, key: `t${n}-hug` };
 }
 
@@ -84,6 +93,35 @@ function measure(page) {
     });
 }
 
+async function expectMomentFraming(page) {
+    const figure = page.locator(`${ROOT} .bk-moment`);
+    const framing = await figure.evaluate((node, details) => {
+        const art = node.querySelector('.bk-moment-art');
+        const caption = node.querySelector('.bk-moment-caption');
+        const bounds = art.getBoundingClientRect();
+        const style = getComputedStyle(art);
+        const scale = Math.min(bounds.width / art.naturalWidth, bounds.height / art.naturalHeight);
+        const left = bounds.left + (bounds.width - art.naturalWidth * scale) / 2;
+        const clipped = details.filter(({ x, y, rx, ry }) =>
+            [[x, y], [x - rx, y], [x + rx, y], [x, y - ry], [x, y + ry]]
+                .some(([px, py]) => document.elementFromPoint(left + px * scale, bounds.top + py * scale) !== art));
+        return {
+            fit: style.objectFit,
+            position: style.objectPosition,
+            separation: bounds.top - caption.getBoundingClientRect().bottom,
+            pictureHeight: Math.round(art.naturalHeight * scale),
+            clipped: clipped.map(detail => detail.name),
+            overflow: Math.max(node.scrollHeight - node.clientHeight, node.scrollWidth - node.clientWidth),
+        };
+    }, DETAILS);
+    expect(framing.fit).toBe('contain');
+    expect(framing.position).toBe('50% 0%');
+    expect(framing.separation).toBeGreaterThanOrEqual(0);
+    expect(framing.pictureHeight).toBeGreaterThan(100);
+    expect(framing.clipped, 'both faces and the gesture remain visible and uncovered').toEqual([]);
+    expect(framing.overflow).toBeLessThanOrEqual(1);
+}
+
 for (const phone of [true, false]) {
     const label = phone ? 'phone' : 'desktop';
     test(`${label}: a drawn moment fills the stage, then the sprites come back for good`, async ({ app }, info) => {
@@ -103,7 +141,8 @@ for (const phone of [true, false]) {
         await screenshot(page, info, `bk-moment-${label}-before`);
 
         const { key } = stageMoment(app, await fixturePicture(page));
-        await reopenTable(page, phone);
+        // Read the newly arrived picture into the open table without calling a provider.
+        await page.evaluate(() => window.dispatchEvent(new window.Event('online')));
         await expect(page.locator(`${ROOT} .bk-stage[data-bk-moment='on']`)).toBeVisible({ timeout: 30000 });
         await page.waitForTimeout(500);
         const shown = await measure(page);
@@ -118,6 +157,7 @@ for (const phone of [true, false]) {
         expect(shown.back.top, 'the way back sits at the top of the stage, clear of the text box').toBeGreaterThanOrEqual(shown.stage.top);
         expect(shown.back.top - shown.stage.top).toBeLessThanOrEqual(24);
         expect(shown.backHit, 'nothing covers the way back').toBe(true);
+        await expectMomentFraming(page);
         await screenshot(page, info, `bk-moment-${label}-shown`);
         for (const [name, rgba] of [['mint-glass', 'rgba(110,231,183,1)'], ['plum-wine', 'rgba(126,34,206,1)'], ['default', 'rgba(217,119,6,1)']]) {
             await useAccent(page, rgba);
@@ -145,6 +185,7 @@ for (const phone of [true, false]) {
         await reopenTable(page, phone);
         await expect(page.locator(`${ROOT} .bk-stage[data-bk-moment='on']`)).toBeVisible({ timeout: 30000 });
         expect((await measure(page)).animation).toBe('none');
+        await expectMomentFraming(page);
         expect(errors).toEqual([]);
     });
 }

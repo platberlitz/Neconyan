@@ -51,7 +51,8 @@ function mount(state, refusals) {
     const send = kind => async (_id, body) => {
         sent.push([kind, body]);
         if (!left.length) return {};
-        const refusal = left.shift();
+        const refusal = await left.shift();
+        if (refusal?.accepted) return {};
         if (refusal instanceof Error) throw refusal;
         now = refusal;
         throw Object.assign(new Error('This campaign has moved on.'), { status: 409, code: 'stale_seq', body: { state: now } });
@@ -176,6 +177,70 @@ describe('Boxes & Kitties presses that did not go through say so', () => {
         all('.bk-choices .bk-plaque')[0].click();
         await waitFor(() => !find('.bk-press-failed'));
         expect(find('.bk-table-notice').childNodes).toHaveLength(0);
+        table.destroy();
+    });
+});
+
+describe('Boxes & Kitties choices while one is being sent', () => {
+    const offer = more => inStory({
+        choices: { set: 0, offered: [plaque('a', 'Open the door'), plaque('b', 'Wait')], talks: [{ ...plaque('t', 'Talk to Beau'), kind: 'talk', npc: 'beau' }] },
+        trade: { shops: [{ id: 'stall', name: 'the stall', open: true }] },
+        ...more,
+    });
+
+    async function hold() {
+        let answer;
+        const run = mount(offer(), [new Promise(resolve => { answer = resolve; })]);
+        await waitFor(() => run.all('.bk-choices .bk-plaque').length >= 2 && run.find('.bk-choices .bk-shop-chip') && run.find('.bk-choices .bk-reroll'));
+        await later();
+        const buttons = () => [...run.all('.bk-choices button')];
+        const open = () => buttons().filter(node => !node.disabled).map(node => node.textContent);
+        const originals = buttons().filter(node => !node.disabled);
+        const before = originals.map(node => node.textContent);
+        const chosen = run.all('.bk-choices .bk-plaque')[0];
+        chosen.click();
+        await waitFor(() => run.sent.length === 1);
+        const show = state => run.table.update({ id: 'aaaaaaaaaaaaaaaaaaaa', frozen: { tier: 'alley-cat', gm: {} }, art: {}, save: {}, state });
+        return { ...run, answer, before, chosen, originals, open, show };
+    }
+
+    test('the original controls lock on tap, stay locked on redraw, and unlock on failure', async () => {
+        const { answer, before, chosen, originals, open, show, sent, all, table } = await hold();
+        for (const words of ['Open the door', 'Talk to', 'the stall', 'Reroll']) expect(before.join('|')).toContain(words);
+        expect(originals.every(node => node.disabled)).toBe(true);
+        expect(chosen.dataset.bkState).toBe('chosen');
+        const other = originals.find(node => node.dataset.choiceId === 'b');
+        expect(other.dataset.bkState).toBe('locked');
+        expect(other.querySelector('.bk-odds .bk-locked')?.textContent).toBe('Locked');
+        expect(other.querySelector('.bk-odds-exact')?.textContent).toBeTruthy();
+        expect(open()).toEqual([]);
+        show(offer({ seq: 5 }));
+        expect(open()).toEqual([]);
+        all('.bk-choices .bk-plaque')[1].click();
+        expect(sent).toHaveLength(1);
+        answer(new TypeError('Failed to fetch'));
+        await waitFor(() => open().length);
+        expect(open()).toEqual(before);
+        table.destroy();
+    });
+
+    test('an accepted choice stays locked until the next state, which is open', async () => {
+        const { answer, before, open, show, all, sent, table } = await hold();
+        answer({ accepted: true });
+        await later();
+        all('.bk-choices .bk-plaque')[1].click();
+        expect(sent).toHaveLength(1);
+        show(offer({ seq: 5 }));
+        expect(open()).toEqual(before);
+        table.destroy();
+    });
+
+    test('a state that came before the answer is open once the answer is in', async () => {
+        const { answer, before, open, show, table } = await hold();
+        show(offer({ seq: 5 }));
+        answer({ accepted: true });
+        await waitFor(() => open().length);
+        expect(open()).toEqual(before);
         table.destroy();
     });
 });

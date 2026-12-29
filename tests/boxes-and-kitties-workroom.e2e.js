@@ -6,7 +6,7 @@ import { commitEvents, loadCampaign, listLiveCampaignIds } from '../src/boxes-an
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, STORY_SCREENSHOTS, chooseBest, goToChoice, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, openAccount, openMode, press, screenshot, storyScreenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, STORY_SCREENSHOTS, chooseBest, goToChoice, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, openAccount, openMode, openStoryteller, press, screenshot, storyScreenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 import { checkTravellingInvite, closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -24,7 +24,7 @@ function answerDialog(page, phone, name) {
     return press(page, dialog.getByRole('button', { name, exact: true }), phone);
 }
 
-async function captureQuietEnding(page, info, root, { scenario, phone, kamige = false, title }) {
+async function captureQuietEnding(page, info, root, { scenario, phone, kamige = false, title, told = null }) {
     if (!STORY_SCREENSHOTS) return;
     const loaded = listLiveCampaignIds(root).map(id => loadCampaign(root, id, { repair: false }))
         .find(entry => entry?.state.status === 'active' && !entry.state.parked);
@@ -51,6 +51,7 @@ async function captureQuietEnding(page, info, root, { scenario, phone, kamige = 
     const ending = page.locator(`${ROOT} .bk-ending[data-bk-ending="quiet"]`);
     await expect(ending.locator('.bk-ending-title')).toHaveText(title, { timeout: 30000 });
     await expect(ending.locator('.bk-ending-class, .bk-wax-class')).toHaveCount(0);
+    if (told) await expect(ending.locator('.bk-epilogue')).toContainText(told);
     await ending.locator('.bk-ending-plate').scrollIntoViewIfNeeded();
     await storyScreenshot(page, info, scenario, phone, 'ending');
 }
@@ -202,35 +203,13 @@ for (const phone of [true, false]) {
         test.setTimeout(120000);
         const scenario = 'doors-at-six';
         await installStoryScreenshotArt(app, scenario, { workroom: true });
-        const opening = 'Miso leans across the workroom table. A strip of masking tape hangs from an ear, and there are five more stuck to the window. Nell Rowan puts the odds and ends from her repair bag on a piece of newspaper: three hinges, a nail as crooked as a finger and several screws that have long since lost their threads.\n\nThe tram bell cuts through the talk. ‘The bottom hinge first,’ Nell says, still sorting the screws. There is a brush mark on her sleeve in a colour that the wall no longer is.';
-        const next = 'The folding chairs scrape on the floorboards. Nori puts a much-too-small piece of paper on the back of the largest one and smooths both corners. Nell Rowan holds up the crooked nail, considers it, then puts it back in her pocket.\n\nThere is a draught under the door. Somewhere on the stairs a cup meets a saucer with a clink, and someone laughs before the sound has finished.';
-        const prompts = [];
-        app.provider.mode.reply = body => {
-            const prompt = body.messages.map(message => String(message.content || '')).join('\n');
-            prompts.push(prompt);
-            const content = /Open the story\./.test(prompt) ? opening : /Narrate this turn:/.test(prompt) ? next : '{}';
-            return {
-                id: `bk-workroom-${prompts.length}`, object: 'chat.completion', model: body.model,
-                choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
-            };
-        };
+        const opening = 'Wilf Halloran has come out across the wet cobbles to carry your box, and is telling you about the wiring instead. Osgood Pym looks up from the good bench. ‘Mind the step,’ he says, though the tram has already gone. Nell Rowan puts her repair bag down under the timetable and sorts through it: three hinges, a nail as crooked as a finger and several screws that have long since lost their threads.\n\nAcross the pavement a brick holds the door open. ‘The bottom hinge first,’ Nell says, still sorting the screws. There is happy shouting from two floors up.';
+        const next = 'Wilf takes one corner of the box at last. Osgood lifts his cap to it, slowly, as if it were a passenger. Nell Rowan holds up the crooked nail, considers it, then puts it back in her pocket.\n\nThe rain has found the gap in the shelter roof. Somewhere up the stairs a cup meets a saucer with a clink, and someone laughs before the sound has finished.';
+        const ending = '@narrate: The notice on the door says ‘Not this Saturday, sorry’. The box is still packed and nobody minds. Miso has put the best chair by the lamp and a blanket over the back of it.\n@narrate: The tea is made, so the four of you drink it at one desk. Nori has opinions about the biscuits. Taro rules a line under a new date and blots it, and the rain goes on without needing anything from anybody.\n@epitaph: The tea was hot and the door could wait.';
         try {
-            const avatarDir = path.join(app.dataRoot, 'default-user', 'User Avatars');
-            fs.mkdirSync(avatarDir, { recursive: true });
-            fs.copyFileSync(new URL('../default/content/assistants/nori-neutral/portrait.png', import.meta.url), path.join(avatarDir, personaAvatar));
-            const { account, page } = await openAccount(app, {
-                phone,
-                activeConnection: true,
-                configureSettings: saved => {
-                    saved.power_user.personas = { ...saved.power_user.personas, [personaAvatar]: 'Wren Ashdown' };
-                    saved.power_user.persona_descriptions = {
-                        ...saved.power_user.persona_descriptions,
-                        [personaAvatar]: { description: 'Wren mends old bound books and keeps every piece of spare thread.', position: 0, appendices: [], activeAppendices: [] },
-                    };
-                    saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
-                    saved.oai_settings.openai_max_tokens = 300;
-                    saved.oai_settings.openai_max_context = 256000;
-                },
+            const { account, page, prompts } = await openStoryteller(app, {
+                phone, avatar: personaAvatar, name: 'Wren Ashdown', picture: 'nori-neutral', opening, next, ending,
+                description: 'Wren mends old bound books and keeps every piece of spare thread.',
             });
             const invited = await account.context.request.post('/api/characters/create', {
                 headers: account.headers,
@@ -282,7 +261,7 @@ for (const phone of [true, false]) {
             await expect.poll(() => prompts.some(prompt => /Narrate this turn:/.test(prompt))).toBe(true);
             expect(read().state.mode).not.toBe('battle');
             await screenshot(page, info, `doors-next-turn-${device}`);
-            await captureQuietEnding(page, info, root, { scenario, phone, title: 'Tea for Four' });
+            await captureQuietEnding(page, info, root, { scenario, phone, title: 'Tea for Four', told: 'The box is still packed and nobody minds.' });
         } finally {
             app.provider.mode.reply = null;
         }

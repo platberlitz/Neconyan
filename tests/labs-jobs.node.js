@@ -34,6 +34,7 @@ const { EMBED_KEY } = await import('../public/scripts/extensions/third-party/Nec
 const { listLabRecovery, recoverLabPublication } = await import('../src/labs/recovery.js');
 const { captureLabChat } = await import('../src/labs/sources.js');
 const { capturePromptingContext, promptingMaterial } = await import('../src/labs/prompting-context.js');
+const { capturePromptingRequests } = await import('../src/labs/prompting-requests.js');
 const { capturePromptingSuite } = await import('../src/labs/prompting-suites.js');
 const { analysePromptingRun } = await import('../src/labs/prompting-compute.js');
 const { wrapMewmoryContext } = await import('../public/scripts/mewmory/prompt-proof.js');
@@ -1475,4 +1476,231 @@ test('missing implicit active lorebooks are skipped with a warning while explici
         }),
         /no longer exists/i,
     );
+});
+
+test('prompting.requests without a locator uses Character name (nickname) with fallbacks', async () => {
+    const f = fixture();
+    const png = fs.readFileSync(new URL('../default/content/backgrounds/__transparent.png', import.meta.url));
+    const saveCard = (avatar, payload) => {
+        fs.writeFileSync(path.join(f.base.directories.characters, avatar), writeCard(png, JSON.stringify(payload)));
+    };
+
+    saveCard('nova-nick.png', {
+        spec: 'chara_card_v3',
+        spec_version: '3.0',
+        data: {
+            name: 'Nova | Lunar Botanist',
+            nickname: '  Nova  ',
+            description: 'Tends {{char}}\'s roses.',
+            personality: 'Calm.',
+            first_mes: 'Hello from {{char}}.',
+        },
+    });
+    saveCard('nova-ws.png', {
+        spec: 'chara_card_v3',
+        spec_version: '3.0',
+        data: {
+            name: 'Nova | Lunar Botanist',
+            nickname: '   ',
+            description: 'Tends roses.',
+            personality: 'Calm.',
+            first_mes: 'Hello.',
+        },
+    });
+    saveCard('nova-empty.png', {
+        spec: 'chara_card_v3',
+        spec_version: '3.0',
+        data: {
+            name: '',
+            description: 'Tends roses.',
+            personality: 'Calm.',
+            first_mes: 'Hello.',
+        },
+    });
+    saveCard('nova-legacy.png', {
+        name: 'Nova | Lunar Botanist',
+        nickname: 'LegacyNova',
+        data: {
+            name: 'Nova | Lunar Botanist',
+            description: 'Tends roses.',
+            personality: 'Calm.',
+            first_mes: 'Hello.',
+        },
+    });
+
+    const requestInput = {
+        operation: 'experiment',
+        profileId: 'saved',
+        characterAvatar: 'nova-nick.png',
+        promptA: 'Write as {{char}}.',
+        promptB: 'Stay brief.',
+    };
+    const plan = await capturePromptingRequests(f.base, f.account, requestInput);
+    assert.equal(plan.character.name, 'Nova');
+    assert.equal(plan.macros.names.char, 'Nova');
+    assert.equal(plan.display.characterName, 'Nova');
+    const serializedMessages = JSON.stringify(plan.requests[0].messages);
+    assert.ok(serializedMessages.includes('Character description of Nova:'));
+    assert.ok(serializedMessages.includes('Personality of Nova:'));
+    assert.equal(serializedMessages.includes('Lunar Botanist'), false);
+
+    const accepted = await acceptLabJob(f.request, {
+        key: 'exp-nick',
+        kind: 'prompting.requests',
+        ...requestInput,
+    });
+    let calls = 0;
+    await runLabJob(f.context(accepted), {
+        generate: async options => {
+            calls++;
+            assert.equal(options.characterName, 'Nova');
+            assert.equal(options.macroEnvironment.evaluate('{{char}}'), 'Nova');
+            assert.equal(options.macroEnvironment.evaluate('{{char}}', { legacy: true }), 'Nova');
+            return { text: 'Reply.' };
+        },
+    });
+    assert.equal(calls, 2);
+
+    const wsPlan = await capturePromptingRequests(f.base, f.account, { ...requestInput, characterAvatar: 'nova-ws.png' });
+    assert.equal(wsPlan.character.name, 'Nova | Lunar Botanist');
+    assert.equal(wsPlan.macros.names.char, 'Nova | Lunar Botanist');
+
+    const emptyPlan = await capturePromptingRequests(f.base, f.account, { ...requestInput, characterAvatar: 'nova-empty.png' });
+    assert.equal(emptyPlan.character.name, 'nova-empty.png');
+    assert.equal(emptyPlan.macros.names.char, 'nova-empty.png');
+
+    const legacyPlan = await capturePromptingRequests(f.base, f.account, { ...requestInput, characterAvatar: 'nova-legacy.png' });
+    assert.equal(legacyPlan.character.name, 'LegacyNova');
+    assert.equal(legacyPlan.macros.names.char, 'LegacyNova');
+});
+
+test('capturePromptingContext and prompting.suite use Character name (nickname) without a chat, with fallbacks and saved chat', async () => {
+    const f = fixture();
+    const settingsPath = path.join(f.base.directories.root, 'settings.json');
+    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+    const defaultPreset = JSON.parse(fs.readFileSync(new URL('./fixtures/openai-default-preset.json', import.meta.url), 'utf8'));
+    settings.oai_settings = {
+        ...defaultPreset,
+        ...settings.oai_settings,
+        names_behavior: 2,
+        prompts: defaultPreset.prompts.map(prompt => (
+            prompt.identifier === 'main' ? { ...prompt, content: 'Speak as {{char}}.' } : prompt
+        )),
+    };
+    fs.writeFileSync(settingsPath, JSON.stringify(settings));
+
+    const png = fs.readFileSync(new URL('../default/content/backgrounds/__transparent.png', import.meta.url));
+    const saveCard = (avatar, payload) => {
+        fs.writeFileSync(path.join(f.base.directories.characters, avatar), writeCard(png, JSON.stringify(payload)));
+    };
+
+    saveCard('nova-nick.png', {
+        spec: 'chara_card_v3',
+        spec_version: '3.0',
+        data: {
+            name: 'Nova | Lunar Botanist',
+            nickname: '  Nova  ',
+            first_mes: 'Greetings, I am {{char}}.',
+        },
+    });
+    saveCard('nova-ws.png', {
+        spec: 'chara_card_v3',
+        spec_version: '3.0',
+        data: {
+            name: 'Nova | Lunar Botanist',
+            nickname: '   ',
+            first_mes: 'Greetings from whitespace fallback.',
+        },
+    });
+    saveCard('nova-empty.png', {
+        spec: 'chara_card_v3',
+        spec_version: '3.0',
+        data: {
+            name: '',
+            first_mes: 'Greetings from empty name fallback.',
+        },
+    });
+    saveCard('nova-legacy.png', {
+        name: 'Nova | Lunar Botanist',
+        nickname: 'LegacyNova',
+        data: {
+            name: 'Nova | Lunar Botanist',
+            first_mes: 'Greetings from legacy fallback.',
+        },
+    });
+
+    const ctx = capturePromptingContext(f.base, f.account, { characterAvatar: 'nova-nick.png', connectionProfileId: 'saved' });
+    assert.equal(ctx.records[0].character_name, 'Nova');
+    assert.equal(ctx.records[1].name, 'Nova');
+    assert.equal(ctx.macros.names.char, 'Nova');
+    assert.equal(ctx.snapshot.speakerNames.character, 'Nova');
+    assert.equal(ctx.environment.characterName, 'Nova');
+
+    for (const [method, value] of [
+        ['saveCase', {
+            id: 'case-nick',
+            name: 'Nickname test',
+            pins: { characterAvatar: 'nova-nick.png', connectionProfileId: 'saved' },
+            userMessage: 'Tell {{char}} hello.',
+            assertions: [],
+        }],
+        ['saveSuite', { id: 'suite-nick', name: 'Nickname suite', caseIds: ['case-nick'] }],
+    ]) {
+        const accepted = await acceptLabJob(f.request, { key: method, kind: 'prompting.storage', method, args: [value] });
+        await runLabJob(f.context(accepted));
+    }
+
+    const suiteJob = await acceptLabJob(f.request, { key: 'suite-nick-run', kind: 'prompting.suite', suiteId: 'suite-nick' });
+    await runLabJob(f.context(suiteJob), { generate: async () => ({ text: 'Reply.' }) });
+    const run = readLabRecord(f.base, 'suite-nick-run').result.runs[0];
+    assert.equal(run.error, null);
+    assert.equal(run.environment.characterName, 'Nova');
+    const capturedMessages = JSON.stringify(run.capture.messages);
+    assert.ok(capturedMessages.includes('Speak as Nova.'));
+    assert.ok(capturedMessages.includes('Nova: Greetings, I am Nova.'));
+    assert.ok(capturedMessages.includes('Tell Nova hello.'));
+    assert.doesNotMatch(capturedMessages, /Lunar Botanist/);
+
+    const assertFiveFields = (captured, expected) => {
+        assert.equal(captured.records[0].character_name, expected);
+        assert.equal(captured.records[1].name, expected);
+        assert.equal(captured.macros.names.char, expected);
+        assert.equal(captured.snapshot.speakerNames.character, expected);
+        assert.equal(captured.environment.characterName, expected);
+    };
+
+    assertFiveFields(
+        capturePromptingContext(f.base, f.account, { characterAvatar: 'nova-ws.png', connectionProfileId: 'saved' }),
+        'Nova | Lunar Botanist',
+    );
+    assertFiveFields(
+        capturePromptingContext(f.base, f.account, { characterAvatar: 'nova-empty.png', connectionProfileId: 'saved' }),
+        'nova-empty',
+    );
+    assertFiveFields(
+        capturePromptingContext(f.base, f.account, { characterAvatar: 'nova-legacy.png', connectionProfileId: 'saved' }),
+        'LegacyNova',
+    );
+
+    const savedChatDir = path.join(f.base.directories.chats, 'nova-nick');
+    fs.mkdirSync(savedChatDir, { recursive: true });
+    fs.writeFileSync(
+        path.join(savedChatDir, 'scene.jsonl'),
+        [
+            { user_name: 'User', character_name: 'SavedSpeaker', chat_metadata: {} },
+            { name: 'SavedSpeaker', mes: 'Saved line.', is_user: false },
+        ].map(row => JSON.stringify(row)).join('\n'),
+    );
+    const locator = { group: false, avatar: 'nova-nick.png', chat: 'scene' };
+    const withSavedChat = capturePromptingContext(
+        f.base,
+        f.account,
+        { characterAvatar: 'nova-nick.png', connectionProfileId: 'saved' },
+        { locator },
+    );
+    assert.equal(withSavedChat.macros.names.char, 'Nova');
+    assert.equal(withSavedChat.snapshot.speakerNames.character, 'Nova');
+    assert.equal(withSavedChat.environment.characterName, 'Nova');
+    assert.equal(withSavedChat.records[0].character_name, 'SavedSpeaker');
+    assert.equal(withSavedChat.records[1].name, 'SavedSpeaker');
 });

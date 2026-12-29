@@ -5,6 +5,7 @@ import { chosenChoice, effectLines, outcomeKey, outcomeWord, skillLabel } from '
 export { calloutPlaque };
 
 let openTurn = 0;
+let closedTurn = '';
 let drawCard = null;
 
 export const setRollCard = fn => { drawCard = fn; };
@@ -20,7 +21,7 @@ export function tray(turn, names = {}, { open = false, kittyless = false } = {})
     const lines = effectLines(turn.effects || [], names);
     const hasRoll = Number.isInteger(turn.roll);
     const skill = skillLabel(turn.skill || chosenChoice(turn)?.skill || '');
-    const freeText = typeof turn.freeAction?.text === 'string' ? turn.freeAction.text.trim() : '';
+    const freeText = String(turn.freeAction?.rawText || turn.freeAction?.text || '').trim();
     const dataset = { bkOutcome: outcomeKey(turn.outcome) };
     if (turn.callout) {
         dataset.bkCallout = 'true';
@@ -33,7 +34,17 @@ export function tray(turn, names = {}, { open = false, kittyless = false } = {})
         stamp(turn.outcome),
         lines.length ? h('span', { class: 'bk-roll-fx' }, lines.map(line => h('span', { text: line }))) : null,
     ].filter(Boolean);
-    const strip = h('details', { class: 'bk-roll-strip', open: open || !hasRoll || openTurn === turn.n || turn.cardOpen === true, ontoggle: () => { if (!open) openTurn = strip.open ? turn.n : 0; } }, [
+    const key = `${turn.n}:${turn.roll}`;
+    const strip = h('details', {
+        class: 'bk-roll-strip',
+        // One closed by hand stays closed when the page is drawn again.
+        open: open || (closedTurn !== key && (!hasRoll || openTurn === turn.n || turn.cardOpen === true)),
+        ontoggle: () => {
+            if (open) return;
+            openTurn = strip.open ? turn.n : 0;
+            closedTurn = strip.open ? '' : key;
+        },
+    }, [
         h('summary', { class: 'bk-roll-sum' }, sum.length ? sum : [h('span', { text: 'Ruling' })]),
         h('div', { class: 'bk-die-line' }, [
             freeText ? h('div', { class: 'bk-ruling-free-action' }, [

@@ -15,7 +15,7 @@ import { applyWrittenPrompt, forgetFailedAnswer } from '../src/boxes-and-kitties
 import { buildMomentPrompt, buildSceneBackgroundPrompt } from '../src/boxes-and-kitties/art/qig.js';
 import { SPECIALIST_ROLE_IDS, expandRoleChoices, roleForModuleId } from '../src/boxes-and-kitties/model-routing.js';
 import picturePrompt from '../src/boxes-and-kitties/modules/picture-prompt.js';
-import { loadCampaign, readPersona, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, readPersona, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { setConfigFilePath } from '../src/util.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
@@ -158,6 +158,25 @@ test('a one-word title keeps ordinary lower-case uses in both picture prompts', 
     assert.equal(result.value.prompt, 'this scene: heavy rain falls on a path framed by pillars, this scene, this scene.');
     assert.equal(result.value.negative, 'this scene, harsh rain, framed by pillars');
     assert.equal(withoutTitles('low clouds over emberfall', brief.names, 'Emberfall lies ahead.'), 'low clouds over this scene');
+});
+
+test('picture prompts keep ordinary compound places and strip actual Kamige names across case variants', () => {
+    const names = {
+        places: ['Last Tram Stop', 'Harbour Wall', 'Marchpane’s Bakery', 'Pennywick'].map(name => ({ name, tags: ['garden'] })),
+        titles: ['Kneading You', 'The Dark Light', 'Before the Bread'],
+    };
+    const description = 'Two friends at the last tram stop, with a low harbour wall behind them';
+    assert.equal(withoutTitles(description, names), description);
+    const result = picturePrompt.validate({
+        prompt: `${description}, a sign reading OPEN. At LAST-TRAM-STOP, beside Harbour Wall, near marchpane's bakery in PENNYWICK. Kneading_You, the dark light, BEFORE THE BREAD.`,
+        negative: 'fog, a low harbour wall, Marchpane’s BAKERY, pennywick, a label reading CLOSED',
+    }, { brief: { names } });
+    assert.ok(result.ok);
+    assert.ok(result.value.prompt.startsWith(`${description}, a sign.`));
+    assertNoTitles(result.value.prompt.slice(description.length), [
+        'last-tram-stop', 'harbour wall', 'marchpane\'s bakery', 'pennywick', 'kneading_you', 'dark light', 'before the bread', 'OPEN',
+    ]);
+    assert.equal(result.value.negative, 'fog, a low harbour wall, the bakery, the garden, a label');
 });
 
 test('the role sits beside the others, follows the Storyteller by default and keeps its own chain apart', () => {
@@ -389,6 +408,34 @@ test('a turn finishes while the picture writer is still waiting', async t => {
     release();
     await scenesDone(server, id);
     assert.equal(images.length, 1);
+});
+
+test('a scene picture finished after the hero moved on is kept for the place it was ordered for', async t => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    t.after(() => release());
+    const { server, images, writers } = await setup(t, { answer: async request => { await gate; return written(request); } });
+    const id = await begin(server);
+    const sent = await call(server, 'POST', `/campaigns/${id}/assets/generate`, { kind: 'background', slot: 'scene', backgroundJob: true });
+    assert.ok(sent.status < 300, JSON.stringify(sent.data));
+    await until(() => writers().length === 1, 'the writer was asked');
+    const { state, campaign } = loadCampaign(server.root, id);
+    const ordered = state.scene.location;
+    assert.notEqual(ordered, 'harbour-office');
+    commitEvents(server.root, id, state, [{ type: 'scene.updated', turn: state.turn, data: { scene: { location: 'harbour-office' } } }], { campaign });
+    release();
+    await scenesDone(server, id);
+    assert.equal(images.length, 1);
+    const moved = (await call(server, 'GET', `/campaigns/${id}`)).data;
+    const kept = moved.art.assignedSlots[`location:${ordered}`];
+    assert.ok(kept?.url, 'the first place keeps its picture');
+    assert.equal(moved.state.scene.location, 'harbour-office');
+    assert.equal(moved.art.assignedSlots.scene, undefined);
+    assert.notEqual(moved.art.sceneBg, kept.url, 'the new place does not show it');
+
+    const later = loadCampaign(server.root, id);
+    commitEvents(server.root, id, later.state, [{ type: 'scene.updated', turn: later.state.turn, data: { scene: { location: ordered } } }], { campaign: later.campaign });
+    assert.equal((await call(server, 'GET', `/campaigns/${id}`)).data.art.sceneBg, kept.url, 'it shows again on the way back');
 });
 
 test('secrets of story people never reach the writer or the image service', async t => {

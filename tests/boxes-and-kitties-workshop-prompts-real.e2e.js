@@ -147,11 +147,28 @@ async function askForScene(page, phone) {
     await press(page, dialog.locator('.popup-button-ok'), phone);
 }
 
+/** The screen says Drawing only after its next look at the queue, so wait for the finished picture itself. */
+async function spriteDrawn(workshop) {
+    const stand = workshop.locator('.bk-ws-stand');
+    await expect(stand.locator('figcaption')).toHaveText('Neutral · Custom', { timeout: 30000 });
+    await expect.poll(() => stand.locator('img').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+}
+
 async function sceneDrawn(page) {
     await expect(page.locator(ROOT).getByText(/^Drawing art/).first()).toBeHidden({ timeout: 30000 });
     const backdrop = page.locator(`${ROOT} .bk-stage-bg:not(.bk-stage-bg-prev)`).first();
     await expect(backdrop).toBeVisible({ timeout: 30000 });
     await expect.poll(() => backdrop.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+}
+
+/** Where the hero is, the backdrop there and the pictures kept for each place, as the server has them. */
+function storyArt(page) {
+    return page.evaluate(async () => {
+        const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+        const api = createApi();
+        const { state, art } = await api.campaign((await api.overview()).active[0].id);
+        return { place: state.scene.location, backdrop: art.sceneBg ?? null, slots: art.assignedSlots };
+    });
 }
 
 for (const phone of [true, false]) {
@@ -191,7 +208,7 @@ for (const phone of [true, false]) {
             expect(imageCalls[0].prompt).toContain('WRITTEN-WORDS');
             expect(imageCalls[0].prompt).toContain(CUE);
             expect(imageCalls[0].negative_prompt).toContain('QIG-NEGATIVE-SENTINEL');
-            await expect(workshop.locator('.bk-ws-person')).not.toContainText('Drawing', { timeout: 30000 });
+            await spriteDrawn(workshop);
             await expect(base).toBeEnabled({ timeout: 30000 });
             await shot('2-automatic-drawn');
             await press(page, workshop.locator('.bk-ws-back'), phone);
@@ -218,6 +235,7 @@ for (const phone of [true, false]) {
             await expect(popup).toHaveCount(0);
 
             // 3. A turn finishes on screen while the writer is still waiting for its model.
+            const { place: ordered } = await storyArt(page);
             const release = providers.holdWriter();
             const drawn = imageCalls.length;
             await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
@@ -236,6 +254,16 @@ for (const phone of [true, false]) {
             release();
             await expect.poll(() => imageCalls.length, { timeout: 30000 }).toBe(drawn + 1);
             expect(imageCalls.at(-1).prompt).toContain('by mock-writer');
+            // The dice decide whether the turn moves the hero. A picture ordered before a move stays with its own place.
+            const { place } = await storyArt(page);
+            if (place !== ordered) {
+                await expect.poll(async () => (await storyArt(page)).slots[`location:${ordered}`]?.url ?? '', { timeout: 30000 }).not.toBe('');
+                const { backdrop, slots } = await storyArt(page);
+                expect(backdrop).not.toBe(slots[`location:${ordered}`].url);
+                await askForScene(page, phone);
+                await expect.poll(() => imageCalls.length, { timeout: 30000 }).toBe(drawn + 2);
+                expect(imageCalls.at(-1).prompt).toContain('by mock-writer');
+            }
             await sceneDrawn(page);
             await shot('7-scene-drawn');
 
@@ -385,7 +413,7 @@ for (const phone of [true, false]) {
             expect(imageCalls.at(-1).prompt).toContain('by mock-writer');
             expect(imageCalls.at(-1).prompt).toContain(CUE);
             clean(imageCalls.at(-1));
-            await expect(workshop.locator('.bk-ws-person')).not.toContainText('Drawing', { timeout: 30000 });
+            await spriteDrawn(workshop);
             await expect(base).toBeEnabled({ timeout: 30000 });
             await shot(page, '4-sprite-drawn');
             await mode.selectOption('review');

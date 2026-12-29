@@ -165,13 +165,13 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(pages[0].className).toContain('bk-page--full-content');
     });
 
-    test('keeps long choices intact and bounds the layout work when even one word cannot fit', () => {
+    test.each([140, 0])('keeps long choices intact and bounds the layout work when even one word cannot fit in %i px', height => {
         const doc = installFakeDom();
         const create = doc.createElement;
         let layouts = 0;
         doc.createElement = tag => {
             const node = create(tag);
-            node.clientHeight = 140;
+            node.clientHeight = height;
             Object.defineProperty(node, 'scrollHeight', {
                 get: () => {
                     layouts++;
@@ -200,17 +200,100 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(node.querySelectorAll('button')).toEqual(controls);
     });
 
-    test('fits the aside and its spoken context on separate pages when they cannot fit together', () => {
+    test('measures earlier choice pages as continuations and the last page as a button', () => {
+        const doc = installFakeDom();
+        const create = doc.createElement;
+        doc.createElement = tag => {
+            const node = create(tag);
+            node.clientHeight = 140;
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => node.querySelectorAll('.bk-plaque').reduce((height, card) => {
+                    const words = card.textContent.trim().split(/\s+/).length;
+                    return height + words * (card.classList.contains('bk-choice-continuation') ? 90 : 55);
+                }, 0),
+            });
+            return node;
+        };
+        const track = h('div', { class: 'bk-pages' });
+        const element = h('div', { class: 'bk-story-pager' }, [track]);
+        h('div', { class: 'bk-table-view' }, [element]);
+        const choice = h('button', { class: 'bk-plaque' }, [h('span', { class: 'bk-plaque-text', text: 'Ask the dockhands first' })]);
+        const node = h('div', { class: 'bk-page-choices' }, [h('div', { class: 'bk-choices' }, [choice])]);
+        const { pages, restore } = fitControls([{ node, kind: 'choices', className: 'bk-page--choices' }], { track, element, index: () => 0 });
+        expect(pages.map(page => page.node.querySelector('.bk-plaque-text').textContent)).toEqual(['Ask', 'the', 'dockhands first']);
+        expect(pages.map(page => page.node.querySelector('button'))).toEqual([null, null, choice]);
+        expect(pages.every(page => !page.className.includes('bk-page--full-content'))).toBe(true);
+        restore();
+        expect(choice.textContent).toBe('Ask the dockhands first');
+    });
+
+    test('splits a fight card that is taller than the page, and keeps its button', () => {
+        const doc = installFakeDom();
+        const create = doc.createElement;
+        doc.createElement = tag => {
+            const node = create(tag);
+            node.clientHeight = 140;
+            Object.defineProperty(node, 'scrollHeight', { get: () => 2 * node.textContent.length });
+            return node;
+        };
+        const track = h('div', { class: 'bk-pages' });
+        const element = h('div', { class: 'bk-story-pager' }, [track]);
+        h('div', { class: 'bk-table-view' }, [element]);
+        const caption = 'A hill troll and two goblins stand between you and the ford, and none of them has eaten since the bridge fell.';
+        const fight = h('button', { class: 'bk-plaque' }, [h('span', { class: 'bk-plaque-text', text: caption })]);
+        const card = h('div', { class: 'bk-encounter' }, [h('p', { class: 'bk-quiet', text: 'Or stand and fight. The battle runs until one side gives way.' }), fight]);
+        const node = h('div', { class: 'bk-page-choices' }, [h('div', { class: 'bk-choices' }, [card])]);
+        const { pages, restore } = fitControls([{ node, kind: 'choices', className: 'bk-page--choices' }], { track, element, index: () => 0 });
+        expect(pages.length).toBeGreaterThan(2);
+        expect(pages.some(page => page.className.includes('bk-page--full-content'))).toBe(false);
+        expect(pages.flatMap(page => page.node.querySelectorAll('.bk-plaque-text')).map(part => part.textContent).join(' ')).toBe(caption);
+        expect(pages.at(-1).node.querySelector('button')).toBe(fight);
+        restore();
+        expect(fight.querySelector('.bk-plaque-text').textContent).toBe(caption);
+    });
+
+    test('gives the costs and the odds of a choice pages of their own when its words have no room beside them', () => {
+        const doc = installFakeDom();
+        const create = doc.createElement;
+        doc.createElement = tag => {
+            const node = create(tag);
+            node.clientHeight = 74;
+            // The odds leave the words beside them no whole line, and the costs take one below.
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => {
+                    const words = node.querySelector('.bk-plaque-text')?.textContent.length || 0;
+                    const odds = node.querySelector('.bk-odds');
+                    return (words && odds ? 80 : words > 14 ? 90 : 60) + (words && node.querySelector('.bk-plaque-meta') ? 30 : 0);
+                },
+            });
+            return node;
+        };
+        const track = h('div', { class: 'bk-pages' });
+        const element = h('div', { class: 'bk-story-pager' }, [track]);
+        h('div', { class: 'bk-table-view' }, [element]);
+        const caption = 'Ride hard down the steep gully';
+        const choice = h('button', { class: 'bk-plaque' }, [
+            h('span', { class: 'bk-plaque-text', text: caption }),
+            h('span', { class: 'bk-odds', text: '40%, Standard' }),
+            h('span', { class: 'bk-plaque-meta', text: 'Could cost: Health' }),
+        ]);
+        const node = h('div', { class: 'bk-page-choices' }, [h('div', { class: 'bk-choices' }, [choice])]);
+        const { pages, restore } = fitControls([{ node, kind: 'choices', className: 'bk-page--choices' }], { track, element, index: () => 0 });
+        expect(pages.some(page => page.className.includes('bk-page--full-content'))).toBe(false);
+        expect(pages.map(page => page.node.textContent).join(' ')).toBe(`40%, Standard Could cost: Health ${caption}`);
+        expect(pages.at(-1).node.querySelector('button')).toBe(choice);
+        restore();
+        expect(choice.textContent).toBe(`${caption}40%, StandardCould cost: Health`);
+    });
+
+    test('leaves out the reminder above an aside when both cannot fit, and never gives it a page', () => {
         const spoken = { tag: 'say', text: 'We can go back when the watch returns. I left the light on by the stairs.', speakerName: 'Ada' };
         const aside = { tag: 'aside', text: 'She means the stairs next to the pantry. The other stairs were bricked up when the foundations slipped.', speakerName: 'Ada' };
         const pages = measurePages([aside], null, spoken);
-        expect(pages).toHaveLength(2);
+        expect(pages).toHaveLength(1);
         expect(pages[0].node.querySelector('.bk-bubble-text').textContent).toBe(aside.text);
         expect(pages[0].node.querySelector('.bk-bubble--context')).toBeNull();
-        expect(pages[1].node.querySelector('.bk-bubble-text').textContent).toBe(quoteSpeech(spoken.text));
-        expect(pages[1].node.querySelector('.bk-bubble--context')).toBeNull();
-        expect(pages[1].beat).toMatchObject({ tag: 'say', speakerName: 'Ada' });
-        expect(pages[1].node.querySelector('.bk-aside-box')).toBeNull();
+        expect(pages[0].node.textContent).not.toContain('the watch returns');
         expect(pages.every(page => page.className !== 'bk-page--full-content')).toBe(true);
     });
 

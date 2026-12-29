@@ -1,0 +1,21 @@
+{
+  "keys": [
+    "scoped.regex_display.quest_active",
+    "scoped.regex_display.quest_done",
+    "scoped.regex_display.quest_failed",
+    "scoped.regex_display.quest_finished",
+    "scoped.regex_display.quest_from",
+    "scoped.regex_display.quest_goal",
+    "scoped.regex_display.quest_left",
+    "scoped.regex_display.quest_outcome"
+  ],
+  "existingExact": [
+    "Active",
+    "Done",
+    "Failed",
+    "Finished",
+    "From",
+    "Goal",
+    "Outcome"
+  ]
+}

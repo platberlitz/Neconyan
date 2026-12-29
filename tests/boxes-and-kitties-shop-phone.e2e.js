@@ -88,7 +88,9 @@ async function reopenTable(page) {
 }
 
 // The app itself draws the long name, so it keeps the shelf's place with the title already at its full height.
+// The live stream sends the whole game again with the real name, so it stays cut.
 async function longTitle(page) {
+    await page.route(/\/campaigns\/[^/]+\/stream/, route => route.abort());
     await page.route(url => /\/boxes-and-kitties\/campaigns\/[^/]+(?:\/trade)?$/.test(url.pathname), async route => {
         const response = await route.fetch();
         if (!(response.headers()['content-type'] || '').includes('json')) return route.fulfill({ response });

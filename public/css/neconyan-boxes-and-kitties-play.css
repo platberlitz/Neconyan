@@ -287,7 +287,9 @@ body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-ta
   #bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']):is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript:has(> .bk-table-notice:not(:empty)) { overflow: hidden; }
   #bk-root:is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv'], [data-bk-layout='nvl-overlay']) .bk-table-view .bk-manuscript > .bk-table-notice,
   #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-manuscript > .bk-table-notice:has([data-bk-notice='no_connection']) { position: static; order: -1; flex: none; margin: 0 0 0.5rem; }
-  #bk-root[data-bk-flow='pages']:is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-left:has(.bk-table-notice > [data-bk-notice='no_connection']) { grid-template-rows: min(var(--bk-stage-h, 30dvh), max(7rem, 100dvh - 31.5rem)) minmax(0, 1fr); }
+  @media not ((max-height: 540px) and (orientation: landscape) and (pointer: coarse)) {
+    #bk-root[data-bk-flow='pages']:is([data-bk-layout='casebook-column'], [data-bk-layout='storybook-folio'], [data-bk-layout='tactical-minimal']) .bk-left:has(.bk-table-notice > [data-bk-notice='no_connection']) { grid-template-rows: min(var(--bk-stage-h, 30dvh), max(7rem, 100dvh - 31.5rem)) minmax(0, 1fr); }
+  }
   #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-manuscript > .bk-story { display: flex; flex-direction: column; min-height: 0; }
   #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']):is([data-bk-layout$='-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='classic-adv']) .bk-story-pager .bk-page[data-bk-active='true'] { align-self: stretch; align-content: safe end; min-height: 0; }
   #bk-root[data-bk-layout='storybook-folio'] { --bk-stage-h: 40dvh; }
@@ -340,9 +342,9 @@ body.reduced-motion #bk-root :is(.bk-talk-pips span[data-bk-lost='true'], .bk-ta
 body.reduced-motion #bk-root :is(.bk-emote,.bk-emote-svg,.bk-emote-drop,.bk-emote-bolt),#bk-root:is([data-bk-motion='off'],[data-bk-perf='lite']) :is(.bk-emote,.bk-emote-svg,.bk-emote-drop,.bk-emote-bolt){animation:none}
 /* Special moments: a drawn picture fills the stage in place of the sprites (components/moment.js). */
 #bk-root .bk-stage[data-bk-moment='on'] :is(.bk-stage-actors,.bk-stage-crest,.bk-prop-dock){visibility:hidden}
-#bk-root .bk-moment:not([hidden]){position:absolute;inset:0;z-index:5;display:block;margin:0;overflow:hidden;border-radius:inherit;background:var(--bk-dark);animation:bk-moment-in 360ms ease-out both}
-#bk-root .bk-moment-art{display:block;width:100%;height:100%;object-fit:cover}
-#bk-root .bk-moment-caption{position:absolute;inset:.5rem .5rem auto;display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.25rem .25rem .25rem .875rem;border-radius:999px;background:rgb(16 14 20/.78);color:white;font-size:.875rem;font-weight:600}
+#bk-root .bk-moment:not([hidden]){position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;margin:0;overflow:hidden;border-radius:inherit;background:var(--bk-dark);animation:bk-moment-in 360ms ease-out both}
+#bk-root .bk-moment-art{flex:1;min-height:0;width:100%;object-fit:contain;object-position:center top}
+#bk-root .bk-moment-caption{order:-1;flex:none;margin:.5rem .5rem 0;display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.25rem .25rem .25rem .875rem;border-radius:999px;background:rgb(16 14 20/.78);color:white;font-size:.875rem;font-weight:600}
 #bk-root .bk-moment-title{min-width:0;overflow-wrap:anywhere}
 #bk-root .bk-moment-back{flex:none;min-height:44px;margin:0;border-radius:999px}
 @keyframes bk-moment-in{from{opacity:0}to{opacity:1}}

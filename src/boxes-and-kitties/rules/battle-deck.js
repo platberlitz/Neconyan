@@ -31,6 +31,7 @@ import {
 } from './tables/battle-v1.js';
 import { FREE_ACTION_MAX_CHARS } from './constants.js';
 import { battleItemFits, IMPROVISE_STATUSES } from './free-action-adjudicator.js';
+import { shortText } from './short-text.js';
 
 // The battle deck (spec 14.4): every card is built by code from the
 // player's sheet, powers, pack, party and the arena. Nothing here is
@@ -385,7 +386,7 @@ export function buildFreeBattleChoice({ battle, sheet, tierId, draft, rawText, c
     const pc = battle.actors.pc;
     const frame = battle.frame;
     const cleanRaw = String(rawText ?? draft?.rawText ?? draft?.text ?? '').trim().slice(0, FREE_ACTION_MAX_CHARS);
-    const displayText = String(draft?.text || cleanRaw || 'Act in battle').trim().slice(0, 140) || 'Act in battle';
+    const displayText = shortText(draft?.text || cleanRaw) || 'Act in battle';
     const id = freeBattleChoiceId(battle.round);
 
     if (callout || draft?.kind === 'callout') {

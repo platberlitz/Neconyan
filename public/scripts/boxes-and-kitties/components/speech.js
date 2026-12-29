@@ -4,6 +4,10 @@ import { SPEECH_HELP, checkSpeech, speechLeft } from '../shared/speech.js';
 const PILL_LABEL = 'Add a spoken line';
 const FLAGGED_NUDGE = 'The Game Master raises an eyebrow at that line. You can still say it.';
 
+/** A phone writes in a sheet over the table, held upright or sideways: a page there has no room for a field. */
+export const usesSheet = root => root?.dataset.bkDevice === 'phone'
+    || Boolean(globalThis.matchMedia?.('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)')?.matches);
+
 export function speechPill({ onclick, disabled = false } = {}) {
     return button(PILL_LABEL, { iconName: 'fa-quote-left', className: 'bk-say-pill', disabled, onclick });
 }
@@ -103,7 +107,7 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet, i
     let asked = 0;
 
     const mode = () => root?.dataset.bkSpeech || 'pill';
-    const phone = () => root?.dataset.bkDevice === 'phone';
+    const phone = () => usesSheet(root);
     const barAlways = () => mode() === 'bar' && !phone();
 
     function changed() {

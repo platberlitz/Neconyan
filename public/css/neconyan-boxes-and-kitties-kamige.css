@@ -31,6 +31,9 @@
 #bk-root .bk-party-chat-conversation, #bk-root .bk-party-chat-form { display: grid; gap: .5rem; min-width: 0; }
 #bk-root .bk-party-chat-form { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 #bk-root .bk-party-chat-form textarea { margin: 0; width: 100%; }
+/* Some layouts leave a speaker's picture to the stage, which this window covers. */
+#bk-root .bk-party-chat .bk-bubble.bk-bubble--compact { grid-template-columns: auto minmax(0, 1fr); }
+#bk-root .bk-party-chat .bk-bubble .bk-bubble-media { display: grid; }
 /* A dark accent alone would sink into the card, so the mark leans on the ink. */
 #bk-root { --bk-point: color-mix(in oklch, var(--neco-ginger) 40%, var(--neco-ink)); }
 #bk-root .bk-kamige-pointer { margin: 0; padding: 0.625rem 0.75rem; border: 1px solid var(--bk-point); border-radius: var(--bk-radius-plaque); background: var(--bk-plaque); color: var(--bk-ink); }
@@ -44,6 +47,9 @@
 #bk-root .bk-stage-cast-space { visibility: hidden; }
 #bk-root .bk-stage-cast { position: absolute; inset: 0 0 auto; gap: .25rem; font-size: .75rem; line-height: 1.25; }
 #bk-root :is(.bk-stage-cast, .bk-stage-cast-space) > span { padding: .25rem .5rem; border-radius: var(--bk-radius-plaque); background: var(--bk-stage-dark); color: var(--bk-stage-dark-ink); }
+/* Moved below the faces by the stage fit when a figure would cover it. */
+#bk-root .bk-stage > .bk-stage-cast { inset-inline: .5rem; z-index: 3; }
+#bk-root .bk-stage:has(.bk-stage-cast-wrap[hidden]) > .bk-stage-cast { display: none; }
 #bk-root .bk-stage-cast > span { min-width: 0; padding: .125rem .375rem; overflow-wrap: anywhere; }
 
 /* Keeps the edge of the page beside the open one out of sight when widths round. */
@@ -220,14 +226,14 @@
 }
 @media not all and (max-width: 768px) {
   @container (width <= 36rem) {
-    #bk-root[data-bk-kind='kamige'] .bk-topbar .bk-tier-badge { display: none; }
+    #bk-root[data-bk-kind='kamige'] .bk-topbar .bk-tier-badge { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     #bk-root .bk-bonds-switch-btn { padding-inline: 0.5rem; }
     #bk-root[data-bk-kind='kamige'] .bk-topbar-meta { overflow: hidden; text-overflow: ellipsis; }
   }
 }
 /* Large text on a phone */
 @container (width <= 18.95rem) {
-  #bk-root[data-bk-kind='kamige'] .bk-topbar .bk-tier-badge { display: none; }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar .bk-tier-badge { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
 #bk-root .bk-tab[data-bk-tab='bonds']:not([data-bk-unread='true']) > .bk-room-dot, #bk-root .bk-bonds-switch-btn:not([data-bk-unread='true']) > .bk-room-dot { display: none; }
 #bk-root .bk-bonds-switch-btn > .bk-room-dot { position: absolute; top: 0.25rem; inset-inline-end: 0.375rem; width: 0.5rem; margin: 0; }

@@ -95,6 +95,38 @@ export async function openAccount(app, { phone = false, activeConnection = false
     return { account, page };
 }
 
+/** An account with a pictured Persona and a mock storyteller, which answers with these two texts. The caller clears `mode.reply`. */
+export async function openStoryteller(app, { phone = false, avatar, name, description, picture, opening, next, ending = '{}' }) {
+    const prompts = [];
+    app.provider.mode.reply = body => {
+        const prompt = body.messages.map(message => String(message.content || '')).join('\n');
+        prompts.push(prompt);
+        const content = /Open the story\./.test(prompt) ? opening : /Narrate this turn:/.test(prompt) ? next : /Write the epilogue:/.test(prompt) ? ending : '{}';
+        return {
+            id: `bk-storyteller-${prompts.length}`, object: 'chat.completion', model: body.model,
+            choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+        };
+    };
+    const avatarDir = path.join(app.dataRoot, 'default-user', 'User Avatars');
+    fs.mkdirSync(avatarDir, { recursive: true });
+    fs.copyFileSync(new URL(`../default/content/assistants/${picture}/portrait.png`, import.meta.url), path.join(avatarDir, avatar));
+    const opened = await openAccount(app, {
+        phone,
+        activeConnection: true,
+        configureSettings: saved => {
+            saved.power_user.personas = { ...saved.power_user.personas, [avatar]: name };
+            saved.power_user.persona_descriptions = {
+                ...saved.power_user.persona_descriptions,
+                [avatar]: { description, position: 0, appendices: [], activeAppendices: [] },
+            };
+            saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+            saved.oai_settings.openai_max_tokens = 300;
+            saved.oai_settings.openai_max_context = 256000;
+        },
+    });
+    return { ...opened, prompts };
+}
+
 // Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
 // backdrop filters at a few frames per second, so they are dropped for frame sampling. Results are
 // inferred for iOS, not measured on an iPhone. The caller closes the returned browser.
@@ -206,9 +238,13 @@ export async function showStudioPreview(page, phone) {
     await expect(page.locator(`${ROOT} .bk-studio-preview`)).toBeVisible();
 }
 
+const PAGED = `${ROOT}[data-bk-flow="pages"], ${ROOT} [data-bk-paged-talk="true"]`;
+
 export async function goToChoicesPage(page, phone) {
-    const isPages = await page.locator(`${ROOT}[data-bk-flow="pages"], ${ROOT} [data-bk-paged-talk="true"]`).count();
+    const isPages = await page.locator(PAGED).count();
     if (!isPages) return;
+    // A table just opened shows its choices for a moment before it lays out its pages.
+    await expect(page.locator(`${ROOT} .bk-story-pager .bk-page`).first()).toBeAttached({ timeout: 10000 });
     const hasChoicesPage = await page.locator(`${ROOT} .bk-page--choices`).count();
     if (!hasChoicesPage) return;
     const active = `${ROOT} .bk-page--choices[data-bk-active='true']`;
@@ -239,6 +275,7 @@ export async function goToChoicesPage(page, phone) {
 export async function goToChoice(page, choice, phone) {
     // A resumed talk adds its pages after the story's, so count them once the choice is there.
     await expect(choice).toBeAttached({ timeout: 30000 });
+    if (await page.locator(PAGED).count()) await expect.poll(() => choice.evaluate(button => Boolean(button.closest('.bk-page'))), { timeout: 10000 }).toBe(true);
     const pages = page.locator(`${ROOT} .bk-story-pager .bk-page`);
     const limit = await pages.count();
     for (let i = 0; i < limit; i++) {
@@ -385,12 +422,14 @@ export async function takeAdvance(page, phone) {
 
 // Plays ordinary turns until the table offers a fight.
 export async function findEncounter(page, phone) {
-    const encounter = page.locator(`${ROOT} .bk-encounter .bk-plaque`);
+    const encounter = page.locator(`${ROOT} .bk-encounter button.bk-plaque`);
     for (let step = 0; step < 40; step++) {
         const state = await waitForChoices(page);
         if (state.view !== 'table') break;
         if (await encounter.count()) {
             await goToChoicesPage(page, phone);
+            // The fight can stand on a later page of choices.
+            await goToChoice(page, encounter.first(), phone);
             return true;
         }
         if (state.offers) {

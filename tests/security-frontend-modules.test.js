@@ -408,6 +408,23 @@ describe('Catelier regex preview and agent rules', () => {
         const scripts = [{ id: 'a', scriptName: 'grow', findRegex: '/x/g', replaceString: 'xxx', disabled: false }];
         expect(() => applyCreatorAgentRegexScripts(scripts, 'x'.repeat(CREATOR_AGENT_INPUT_LIMIT + 1))).toThrow('Nothing was applied.');
     });
+
+    test('worker preview strips trimStrings literally and enforces output limit', () => {
+        const result = previewCreatorRegexInWorker({
+            pattern: '/\\[(?<tag>[^\\]]+)\\]/g',
+            replacement: '($0|{{match}}|$1|$<tag>)',
+            sample: '[{{user}}: hi] [{{user}}: ]',
+            trimStrings: ['{{user}}:', '[', ']', ' '],
+        });
+        expect(result).toEqual({ output: '(hi|hi|hi|hi) (|||)', matches: 2 });
+
+        expect(() => previewCreatorRegexInWorker({
+            pattern: '/./g',
+            replacement: '$0'.repeat(5000),
+            sample: 'x'.repeat(100000),
+            trimStrings: ['y'],
+        })).toThrow('too large');
+    });
 });
 
 describe('Conversation toasts', () => {
