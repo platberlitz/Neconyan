@@ -101,7 +101,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 133.75 KiB (136,750 B measured) for the one-row waiting card.
         // Raised to 134.25 KiB (137,342 B measured) for the retry line in the one-row card.
         // Raised to 134.75 KiB (137,953 B measured) for long choices that keep their words whole.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(134.75 * KIB);
+        // Raised to 135.25 KiB (138,380 B measured) so speech is split beside the waiting card on small phones.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(135.25 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
