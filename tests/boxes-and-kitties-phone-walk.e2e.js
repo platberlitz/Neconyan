@@ -122,6 +122,12 @@ const readPage = page => page.evaluate(() => {
     })();
     const notice = [...root.querySelectorAll('.bk-table-notice .bk-storyteller-notice')].filter(seen).map(node => node.getBoundingClientRect());
     const names = [...root.querySelectorAll('.bk-stage-cast > span')].filter(seen).flatMap(lines);
+    if (root.dataset.bkKind === 'kamige' && window.innerHeight <= 700 && innerWidth < window.innerHeight
+        && root.querySelector('.bk-table-notice[data-bk-tight] .bk-storyteller-notice:not([data-bk-open])')) {
+        const stage = root.querySelector('.bk-stage').getBoundingClientRect();
+        if ([...heading, ...names].some(box => box.top < stage.top - 1 || box.bottom > stage.bottom + 1)) problems.push('the stage cuts off the title or names');
+        if (notice.some(box => names.some(name => over(box, name)))) problems.push('the notice covers a name');
+    }
     if (notice.some(box => faces.some(face => over(box, face)))) problems.push('the notice covers a face');
     // The party's tiles and the Game Master's round portrait, less the last edge below the chin.
     const small = window.innerHeight > 540 ? [] : [...root.querySelectorAll('.bk-stage .bk-pip-portrait, .bk-stage .bk-crest:has(> [data-bk-portrait="true"])')]

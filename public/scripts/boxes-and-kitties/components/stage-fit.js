@@ -42,6 +42,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     const root = stage.closest('#bk-root');
     const phoneQuery = globalThis.matchMedia?.('(max-width: 768px)');
     const sidewaysQuery = globalThis.matchMedia?.('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
+    const shortPortrait = globalThis.matchMedia?.('(max-width: 768px) and (max-height: 700px) and (orientation: portrait)');
     const imgs = slots.map(slot => slot.querySelector('img')).filter(Boolean);
     const plateEl = stage.querySelector('.bk-stage-plate');
     const namesEl = stage.querySelector('.bk-stage-cast');
@@ -237,7 +238,10 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
         bringNamesHome();
-        markPlate(layout === 'nvl-overlay' || (phone && layout === 'storybook-folio' && root?.dataset.bkKind === 'kamige'));
+        const kamige = root?.dataset.bkKind === 'kamige';
+        const narrowKamige = kamige && shortPortrait?.matches
+            && stage.parentElement?.clientWidth <= 18 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+        markPlate(layout === 'nvl-overlay' || (phone && kamige && layout === 'storybook-folio') || narrowKamige);
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
         // A crest beside the Persona takes a figure's place.
