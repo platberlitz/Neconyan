@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerHeight, innerWidth, NodeFilter, requestAnimationFrame, window */
+/* global document, getComputedStyle, innerHeight, innerWidth, matchMedia, NodeFilter, requestAnimationFrame, window */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
@@ -23,6 +23,8 @@ const CARD = {
 };
 const REROLL = 'Reroll choices (1 left this turn)';
 const LAYOUTS = ['classic-adv', 'phantom-stage', 'nvl-overlay', 'cinema-dock', 'casebook-column', 'pantheon-plaque', 'standing-stage', 'storybook-folio', 'tactical-minimal'];
+// The compact desktop correction for NVL Overlay, bounded away from normal desktops, phones and the short landscape touch layout.
+const COMPACT_NVL = '(width > 768px) and (width <= 900px) and (min-height: 541px) and (max-height: 700px)';
 const TOLD = 'The rain has not let up. Somewhere behind the wall a door closes, slowly, and nobody in the room admits to hearing it.';
 const SAID = 'You took your time. I counted every minute of it on that clock, and the clock has been stopped since the spring, so you may imagine how long it felt to me.';
 // Long enough for a page count of two figures, which takes more room beside the speaker's name.
@@ -543,6 +545,11 @@ test('NVL Overlay keeps the cast readable with large text on a short desktop', a
     }
 
     await expectCastClear();
+    const ruling = await active.locator('.bk-roll-strip').evaluate(strip => {
+        const sum = strip.querySelector('.bk-roll-sum');
+        return { whiteSpace: getComputedStyle(sum).whiteSpace, flexWrap: getComputedStyle(sum).flexWrap };
+    });
+    expect(ruling, 'the folded ruling can wrap its result inside the narrow column').toEqual({ whiteSpace: 'normal', flexWrap: 'wrap' });
     await screenshot(page, info, 'names-nvl-overlay-800x600-ruling');
     await next.tap();
     await expect(active.locator('.bk-roll-strip')).toHaveCount(0);
@@ -876,6 +883,35 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         await show(800, 600, zoom, 'nvl-overlay');
         await expect(page.locator('#neconyan-workspace-rail')).toBeVisible();
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
+        const compact = await page.evaluate(query => {
+            const root = document.querySelector('#bk-root');
+            const left = root.querySelector('.bk-left');
+            const scroll = root.querySelector('.bk-scroll');
+            const manuscript = left.querySelector('.bk-manuscript');
+            const pager = left.querySelector('.bk-story-pager');
+            const roll = left.querySelector('.bk-roll-sum');
+            const style = node => getComputedStyle(node);
+            return {
+                media: matchMedia(query).matches,
+                minHeight: parseFloat(style(left).minHeight),
+                leftHeight: left.getBoundingClientRect().height,
+                scrollHeight: scroll.clientHeight,
+                manuscriptMinWidth: parseFloat(style(manuscript).minWidth),
+                manuscriptOverflow: style(manuscript).overflowY,
+                pagerDisplay: style(pager).display,
+                pagerBottom: pager.getBoundingClientRect().bottom,
+                manuscriptBottom: manuscript.getBoundingClientRect().bottom,
+                rollWhiteSpace: roll ? style(roll).whiteSpace : null,
+            };
+        }, COMPACT_NVL);
+        expect(compact.media, `${zoom}, 800x600: the compact desktop query matches`).toBe(true);
+        expect(compact.minHeight, `${zoom}: the story column yields to the first screen`).toBe(0);
+        expect(compact.leftHeight, `${zoom}: the story column fits the scroll area`).toBeLessThanOrEqual(compact.scrollHeight + 1);
+        expect(compact.manuscriptMinWidth, `${zoom}: the story panel has no width floor`).toBe(0);
+        expect(compact.manuscriptOverflow, `${zoom}: the story panel clips its own overflow`).toBe('hidden');
+        expect(compact.pagerDisplay, `${zoom}: the pager is the column that fits`).toBe('flex');
+        expect(compact.pagerBottom, `${zoom}: the pager stays inside the story panel`).toBeLessThanOrEqual(compact.manuscriptBottom + 1);
+        if (compact.rollWhiteSpace !== null) expect(compact.rollWhiteSpace, `${zoom}: a folded ruling can wrap its result`).toBe('normal');
         expect(await hit(next), `${zoom}, before scrolling: Next takes the pointer`).toBe('');
         const view = await left.locator('.bk-stage').boundingBox();
         for (let step = 1; step <= 2; step++) {
@@ -904,5 +940,26 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         await page.mouse.click(Object.values(await centre(previous)));
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
         await screenshot(page, info, `nvl-short-desktop-${parseInt(zoom)}`);
+    }
+    for (const [w, h] of [[1280, 900], [393, 852]]) {
+        await show(w, h, '100%', 'nvl-overlay');
+        const other = await page.evaluate(query => {
+            const left = document.querySelector('#bk-root .bk-left');
+            const manuscript = left.querySelector('.bk-manuscript');
+            const pager = left.querySelector('.bk-story-pager');
+            const roll = left.querySelector('.bk-roll-sum');
+            return {
+                media: matchMedia(query).matches,
+                overflow: getComputedStyle(manuscript).overflowY,
+                pagerDisplay: getComputedStyle(pager).display,
+                rollWhiteSpace: roll ? getComputedStyle(roll).whiteSpace : null,
+            };
+        }, COMPACT_NVL);
+        expect(other.media, `${w}x${h}: the compact desktop query does not match`).toBe(false);
+        expect(other.rollWhiteSpace, `${w}x${h}: a folded ruling keeps its single line`).not.toBe('normal');
+        if (w === 1280) {
+            expect(other.overflow, '1280x900: the normal desktop story keeps its own scroller').toBe('auto');
+            expect(other.pagerDisplay, '1280x900: the normal desktop pager keeps its grid').toBe('grid');
+        }
     }
 });

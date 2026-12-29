@@ -87,6 +87,27 @@ function rules(nodes, visit, media = '') {
     }
 }
 
+function mediaMatches(media, { width, height }) {
+    return media.split(/\s+and\s+/).every(part => {
+        const feature = part.trim();
+        const range = feature.match(/^\((width|height)\s*(<=|>=|<|>)\s*(\d+(?:\.\d+)?)px\)$/);
+        if (range) {
+            const value = range[1] === 'width' ? width : height;
+            const limit = Number(range[3]);
+            return range[2] === '<=' ? value <= limit
+                : range[2] === '<' ? value < limit
+                    : range[2] === '>=' ? value >= limit : value > limit;
+        }
+        const bound = feature.match(/^\((min|max)-(width|height):\s*(\d+(?:\.\d+)?)px\)$/);
+        if (bound) {
+            const value = bound[2] === 'width' ? width : height;
+            const limit = Number(bound[3]);
+            return bound[1] === 'min' ? value >= limit : value <= limit;
+        }
+        return false;
+    });
+}
+
 describe('Boxes & Kitties budgets', () => {
     test('keeps the lazy stylesheets within their individual budgets', () => {
         // Raised to 130.625 KiB (133,642 B measured) for the short desktop reader and phone pager.
@@ -131,7 +152,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 64 KiB (65,410 B measured) so a sideways notice stays readable in the story column.
         // Then to 64.25 KiB (65,660 B measured) so a sideways tight notice keeps no margin and the strip gives way at large text.
         // Then to 65.25 KiB (66,579 B measured) so a short desktop keeps the NVL story, its ruling and its pager inside the first screen.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(65.25 * KIB);
+        // Then to 65.5 KiB (67,029 B measured) so that correction applies only to short, narrow desktops in pages flow, and the Folio notice rule reaches its column.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(65.5 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -732,5 +754,43 @@ describe('Boxes & Kitties budgets', () => {
             });
         }
         expect(problems).toEqual([]);
+    });
+
+    test('bounds the compact NVL layout to a short, narrow desktop in pages flow', () => {
+        const sheet = allStylesheets.find(entry => entry.name === 'neconyan-boxes-and-kitties-layouts.css');
+        const compact = [];
+        rules(sheet.ast.stylesheet.rules, (rule, media) => {
+            if ((rule.selectors ?? []).some(selector => selector.includes(":not([data-bk-mode='battle'], [data-bk-flow='scroll'])"))) {
+                compact.push({ media, selectors: rule.selectors });
+            }
+        });
+        expect(compact.length).toBeGreaterThanOrEqual(7);
+        const media = compact[0].media;
+        for (const entry of compact) {
+            expect(entry.media).toBe(media);
+            for (const selector of entry.selectors) {
+                expect(selector).toMatch(/^#bk-root\[data-bk-layout='nvl-overlay'\]:not\(\[data-bk-mode='battle'\], \[data-bk-flow='scroll'\]\) \.bk-table-view \.bk-left\b/);
+            }
+        }
+        expect(mediaMatches(media, { width: 800, height: 600 })).toBe(true);
+        expect(mediaMatches(media, { width: 1280, height: 900 })).toBe(false);
+        expect(mediaMatches(media, { width: 393, height: 852 })).toBe(false);
+        expect(mediaMatches(media, { width: 800, height: 520 })).toBe(false);
+    });
+
+    test('keeps the sideways Folio loose notice in the story column, apart from scroll and battle', () => {
+        const sheet = allStylesheets.find(entry => entry.name === 'neconyan-boxes-and-kitties-layouts.css');
+        const notices = [];
+        rules(sheet.ast.stylesheet.rules, (rule, media) => {
+            if ((rule.declarations ?? []).some(declaration => declaration.property === 'position' && declaration.value === 'static')
+                && rule.selectors.some(selector => selector.includes('.bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty)'))) {
+                notices.push({ media, selectors: rule.selectors });
+            }
+        });
+        expect(notices).toHaveLength(1);
+        expect(notices[0].media).toBe('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
+        expect(notices[0].selectors).toEqual([
+            "#bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty)",
+        ]);
     });
 });
