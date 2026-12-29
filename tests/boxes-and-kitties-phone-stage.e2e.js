@@ -558,12 +558,31 @@ async function checkNarrationPlate(page, info) {
             const [x, y, size] = ['x', 'y', 's'].map(name => parseFloat(actor.style.getPropertyValue(`--bk-head-${name}`)));
             return { x: box.left + x, top: box.top + y, size };
         });
+        const room = stage.getBoundingClientRect();
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(room.width);
+        canvas.height = Math.ceil(room.height);
+        const paint = canvas.getContext('2d');
+        for (const actor of actors) {
+            const image = actor.querySelector('img');
+            if (!image?.naturalWidth || getComputedStyle(image).visibility !== 'visible') continue;
+            const box = image.getBoundingClientRect();
+            const bounds = [box.left - room.left, box.top - room.top, box.width, box.height];
+            if (actor.dataset.bkCutout === 'true') paint.drawImage(image, ...bounds);
+            else paint.fillRect(...bounds);
+        }
         const covered = [...cast.children].some(label => {
-            const { left, right, top, bottom } = label.getBoundingClientRect();
-            return faces.some(face => left < face.x + face.size * 0.3 && right > face.x - face.size * 0.3 && top < face.top + face.size * 0.85 && bottom > face.top);
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            return [...text.getClientRects()].some(box => {
+                const x = Math.ceil(box.left - room.left), y = Math.ceil(box.top - room.top);
+                const width = Math.floor(box.right - room.left) - x, height = Math.floor(box.bottom - room.top) - y;
+                return x < 0 || y < 0 || x + width > canvas.width || y + height > canvas.height
+                    || (width > 0 && height > 0 && paint.getImageData(x, y, width, height).data.some((value, i) => i % 4 === 3 && value > 100));
+            });
         });
         return { faces: faces.length, covered };
-    }), { message: 'at 150%, writing keeps the cast names off both faces' }).toEqual({ faces: 2, covered: false });
+    }), { message: 'at 150%, writing keeps every cast name on stage and clear of the painted figures' }).toEqual({ faces: 2, covered: false });
     await row.evaluate((cast, [layout, phase]) => {
         const table = cast.closest('.bk-table-view');
         table.closest('#bk-root').dataset.bkLayout = layout;

@@ -200,7 +200,7 @@ async function walk(page, view, faces, told) {
 }
 
 /** Opens a story with one finished turn, told by somebody with an expression, directly on the smallest screen. `dealt` adds a fight and an unspent reroll. */
-async function openTurn(app, kind, noticed, dealt = false) {
+async function openTurn(app, kind, noticed, dealt = false, scene = null) {
     const said = noticed === 'checks' ? `${SAID} ${MORE}` : SAID;
     const told = plain([TOLD, said, ASKED].join(' '));
     const { page } = await openAccount(app, { phone: true });
@@ -249,6 +249,7 @@ async function openTurn(app, kind, noticed, dealt = false) {
             ];
         }
         if (!noticed && json.storyteller) json.storyteller.notice = null;
+        if (turn && scene) Object.assign(json.state.scene, scene);
         if (turn && noticed === 'checks') {
             json.storyteller = { ...json.storyteller, notice: { step: 'action', reason: 'checks_failed', detail: '', route: { attempts: [{ label: 'Current chat connection', reason: 'checks_failed' }] } } };
             Object.assign(json.state.scene, { title: 'The thirteenth fork', locationName: 'Bus Stop Shop' });
@@ -405,6 +406,73 @@ test('on a wide screen the names stand clear of the place title in Tactical Mini
     await screenshot(page, info, 'names-tactical-minimal-1280x900');
 });
 
+test('Tactical Minimal keeps the place and names visible around the art on a short phone', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', false, false, { title: 'Bus Stop Shop', locationName: '' });
+    await show(360, 640, '150%', 'tactical-minimal');
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    await expect(async () => {
+        if (await previous.isEnabled()) await previous.tap();
+        await expect(previous).toBeDisabled({ timeout: 200 });
+    }).toPass({ timeout: 60000, intervals: [50] });
+    const stage = page.locator(`${ROOT} .bk-stage`);
+    const active = page.locator(`${ROOT} .bk-page[data-bk-active="true"]`);
+    for (let index = 1; index <= 2; index++) {
+        await expect(active).toHaveAttribute('data-bk-page-index', String(index - 1));
+        await expect(stage.locator('.bk-scene-title')).toHaveText('Bus Stop Shop');
+        await expect(stage.locator('.bk-scene-title')).toBeVisible();
+        if (index === 1) await expect(stage.locator('.bk-stage-cast > span').filter({ hasText: 'Kit Arkwright' })).toBeVisible();
+        await settleCssTransitions(page);
+        await expect.poll(() => stage.evaluate(node => {
+            const room = node.getBoundingClientRect();
+            const shown = el => el.getClientRects().length && getComputedStyle(el).visibility === 'visible' && Number(getComputedStyle(el).opacity) > 0;
+            const sprites = [...node.querySelectorAll('.bk-actor-slot[data-bk-fit="head"] img')].filter(img => shown(img) && img.naturalWidth);
+            const portraits = [...node.querySelectorAll('.bk-crest, .bk-stage-crest')].filter(shown);
+            if (!sprites.length || !portraits.length) return ['the figure and the portrait must both be on stage'];
+
+            // Pointer hit testing skips these noninteractive pictures. Sample the painted sprite, including its body.
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.ceil(room.width);
+            canvas.height = Math.ceil(room.height);
+            const paint = canvas.getContext('2d');
+            for (const img of sprites) {
+                const box = img.getBoundingClientRect();
+                if (img.closest('.bk-actor-slot').dataset.bkCutout === 'true') paint.drawImage(img, box.left - room.left, box.top - room.top, box.width, box.height);
+                else paint.fillRect(box.left - room.left, box.top - room.top, box.width, box.height);
+            }
+            for (const portrait of portraits) {
+                const box = portrait.getBoundingClientRect();
+                paint.fillRect(box.left - room.left, box.top - room.top, box.width, box.height);
+            }
+            const problems = [];
+            let titleLines = 0;
+            for (const label of node.querySelectorAll('.bk-scene-title, .bk-scene-location, .bk-stage-cast > span')) {
+                if (!label.textContent.trim() || !shown(label)) continue;
+                const text = document.createRange();
+                text.selectNodeContents(label);
+                for (const box of text.getClientRects()) {
+                    if (!box.width || !box.height) continue;
+                    if (label.matches('.bk-scene-title')) titleLines++;
+                    if (box.left < room.left - 1 || box.right > room.right + 1 || box.top < room.top - 1 || box.bottom > room.bottom + 1) {
+                        problems.push(`cut: ${label.textContent}`);
+                        continue;
+                    }
+                    const x = Math.ceil(box.left - room.left), y = Math.ceil(box.top - room.top);
+                    const w = Math.floor(box.right - room.left) - x, h = Math.floor(box.bottom - room.top) - y;
+                    if (w > 0 && h > 0 && paint.getImageData(x, y, w, h).data.some((value, i) => i % 4 === 3 && value > 100)) {
+                        problems.push(`art over ${label.textContent}`);
+                    }
+                }
+            }
+            if (!titleLines) problems.push('there are no visible title words to measure');
+            return problems;
+        }), `the full title and names are clear on page ${index}`).toEqual([]);
+        await screenshot(page, info, `names-tactical-minimal-360x640-page-${index}`);
+        if (index === 1) await next.tap();
+    }
+});
+
 test('NVL Overlay keeps the cast readable with large text on a short desktop', async ({ app }, info) => {
     test.setTimeout(300000);
     const { page, show } = await openTurn(app, 'kamige', false);
@@ -418,9 +486,10 @@ test('NVL Overlay keeps the cast readable with large text on a short desktop', a
     }).toPass({ timeout: 60000, intervals: [50] });
     await expect(active.locator('.bk-roll-strip')).toBeVisible();
 
-    async function expectCastClear() {
+    // The fixture's second page carries no cast row, so only the first page must show the names.
+    async function expectCastClear(withNames = true) {
         const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
-        await expect(names.first()).toBeVisible();
+        if (withNames) await expect(names.first()).toBeVisible();
         await expect.poll(() => names.evaluateAll(nodes => nodes.length > 0 && nodes.every(node => {
             const stage = node.closest('.bk-stage').getBoundingClientRect();
             const story = node.closest('.bk-left').querySelector('.bk-manuscript').getBoundingClientRect();
@@ -437,8 +506,81 @@ test('NVL Overlay keeps the cast readable with large text on a short desktop', a
     await screenshot(page, info, 'names-nvl-overlay-800x600-ruling');
     await next.tap();
     await expect(active.locator('.bk-roll-strip')).toHaveCount(0);
-    await expectCastClear();
+    await expectCastClear(false);
     await screenshot(page, info, 'names-nvl-overlay-800x600-story');
+});
+
+test('NVL Overlay leaves the ruling, story and pager clear of a default action notice with the desktop rail open', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', 'checks');
+    const left = page.locator(`${ROOT} .bk-left`);
+    const notice = left.locator(':scope > .bk-table-notice > .bk-storyteller-notice');
+    const more = notice.getByRole('button', { name: 'Read the whole notice' });
+    const active = left.locator('.bk-page[data-bk-active="true"]');
+    const next = left.locator('.bk-pager-next');
+    const previous = left.locator('.bk-pager-prev');
+
+    async function turn(button) {
+        // A normal wheel scroll must reach the button; clicking a locator would scroll it into view for us.
+        const paper = left.locator('.bk-manuscript');
+        const box = await paper.boundingBox();
+        const viewport = page.viewportSize();
+        await page.mouse.move(box.x + box.width / 2, Math.max(1, Math.min(viewport.height - 12, box.y + box.height / 2)));
+        let point;
+        for (let attempt = 0; attempt < 6; attempt++) {
+            point = await button.evaluate(element => {
+                const box = element.getBoundingClientRect();
+                const x = box.left + box.width / 2, y = box.top + box.height / 2;
+                return { x, y, hit: element.contains(document.elementFromPoint(x, y)) };
+            });
+            if (point.hit) break;
+            await page.mouse.wheel(0, point.y < 0 ? -160 : 160);
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        }
+        expect(point?.hit, 'the pager is reachable by normal scrolling').toBe(true);
+        await page.mouse.click(point.x, point.y);
+        await settleCssTransitions(page);
+    }
+
+    async function clear() {
+        await expect(more).toHaveAttribute('aria-expanded', 'false');
+        await expect(notice.locator('.bk-storyteller-notice-step')).toHaveText('This action check');
+        await expect.poll(() => notice.evaluate(card => {
+            const left = card.closest('.bk-left');
+            const box = card.getBoundingClientRect();
+            const page = left.querySelector('.bk-page[data-bk-active="true"]');
+            return [...left.querySelectorAll('.bk-scene-title, .bk-scene-location, .bk-stage-cast > span, .bk-pager-bar button'), ...page.querySelectorAll('.bk-roll-strip, .bk-page-inner p, .bk-bubble-text')]
+                .filter(node => node.getClientRects().length && getComputedStyle(node).visibility === 'visible')
+                .filter(node => {
+                    const part = node.getBoundingClientRect();
+                    return box.left < part.right - 1 && box.right > part.left + 1 && box.top < part.bottom - 1 && box.bottom > part.top + 1;
+                })
+                .map(node => node.textContent);
+        }), 'the notice stays clear of the stage labels, reading page and controls').toEqual([]);
+    }
+
+    for (const zoom of ['100%', '150%']) {
+        await show(800, 600, zoom, 'nvl-overlay');
+        await expect(page.locator('#neconyan-workspace-rail')).toBeVisible();
+        await expect(left.locator('.bk-scene-title')).toHaveText('The thirteenth fork');
+        await expect(active).toHaveAttribute('data-bk-page-index', '0');
+        await expect(active.locator('.bk-roll-strip')).toBeVisible();
+        await clear();
+        await more.click();
+        await expect(more).toHaveAttribute('aria-expanded', 'true');
+        for (const label of ['Storyteller model', 'Connections', 'Dismiss']) await expect(notice.getByRole('button', { name: label })).toBeVisible();
+        await more.click();
+        await clear();
+        const first = await active.innerText();
+        await turn(next);
+        await expect(active).toHaveAttribute('data-bk-page-index', '1');
+        await clear();
+        expect(plain(`${first} ${await active.innerText()}`)).toContain(plain(TOLD).slice(0, 25));
+        await screenshot(page, info, `nvl-action-notice-800x600-${parseInt(zoom)}`);
+        await turn(previous);
+        await expect(active).toHaveAttribute('data-bk-page-index', '0');
+        await expect(active.locator('.bk-roll-strip')).toBeVisible();
+    }
 });
 
 test('a notice that would still cover a face closes to one button, and a tap opens it whole', async ({ app }, info) => {
