@@ -280,7 +280,7 @@ for (const device of ['phone', 'desktop']) {
             await settleCssTransitions(page);
             const withNotice = await pager.boundingBox();
             // A notice that would cover a face takes the story's room instead of lying over the scene.
-            const inStory = await notice.evaluate(card => card.parentElement?.classList.contains('bk-manuscript'));
+            const inStory = await notice.evaluate(card => Boolean(card.closest('.bk-manuscript')));
             const hostRoom = inStory ? await notice.evaluate(card => card.parentElement.getBoundingClientRect().height + (parseFloat(getComputedStyle(card.parentElement).marginBottom) || 0)) : 0;
             const active = pager.locator('.bk-page[data-bk-active="true"]');
             const reading = await active.textContent();
