@@ -8,7 +8,7 @@ import { beginStory, closeStageCard, openKamige, settled } from './boxes-and-kit
 
 // A phone story read from its first page to its last with Next alone: the same rules hold on every page.
 
-const VIEWS = [[360, 640, '150%'], [852, 393, '150%'], [393, 852, '100%'], [393, 852, '125%'], [393, 852, '150%']];
+const VIEWS = [[360, 640, '150%'], [852, 393, '150%'], [852, 393, '125%'], [393, 852, '100%'], [393, 852, '125%'], [393, 852, '150%']];
 // Long words beside the odds, and more words than one small page holds.
 const CHOICES = ['Cross the bog by the old peat-cutters\' marker stones', 'Ride hard down the steep gully towards the old drovers\' road'];
 // Dealt by hand, so that the tallest cards never depend on the turn the fixture happens to save.
@@ -16,6 +16,10 @@ const FIGHT = {
     id: 'walk-fight', kind: 'encounter', encounterId: 'enc-first-blood', frame: 'fight', risk: 'high',
     text: 'A hill troll and two goblin raiders in the regent\'s pay burst out of the heather to take the crown.',
     skill: null, band: null, stakes: [], reward: [], target: null, chance: null, modifiers: [],
+};
+const CARD = {
+    kind: 'act', risk: 'medium', skill: 'survival', band: 'standard', stakes: ['harm'], reward: ['info'], target: 42, chance: 42, modifiers: [],
+    npc: null, item: null, source: null,
 };
 const REROLL = 'Reroll choices (1 left this turn)';
 const LAYOUTS = ['classic-adv', 'phantom-stage', 'nvl-overlay', 'cinema-dock', 'casebook-column', 'pantheon-plaque', 'standing-stage', 'storybook-folio', 'tactical-minimal'];
@@ -41,7 +45,12 @@ const readPage = page => page.evaluate(() => {
     const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
     const seen = node => node && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
 
-    if (slide.scrollHeight > slide.clientHeight + 1) problems.push(`${slide.scrollHeight - slide.clientHeight} px do not fit the page`);
+    if (slide.scrollHeight > slide.clientHeight + 1) {
+        const track = slide.parentElement;
+        const card = slide.querySelector('.bk-plaque');
+        const notice = table.querySelector('.bk-table-notice .bk-storyteller-notice');
+        problems.push(`${slide.scrollHeight - slide.clientHeight} px do not fit ${slide.className}: ${slide.scrollHeight}/${slide.clientHeight}, track ${track.clientHeight}, notice ${notice?.offsetHeight ?? 0}, ${card?.tagName ?? 'no card'} ${card?.offsetHeight ?? 0}px (${card?.textContent.trim().slice(0, 60) ?? ''})`);
+    }
     if (table.querySelector('.bk-scroll').scrollTop) problems.push('the table is scrolled');
     if (Math.abs(slide.getBoundingClientRect().left - slide.parentElement.getBoundingClientRect().left) > 1) problems.push('the page stands beside its place');
     const lane = slide.parentElement.getBoundingClientRect();
@@ -113,12 +122,34 @@ const readPage = page => page.evaluate(() => {
     })();
     const notice = [...root.querySelectorAll('.bk-table-notice .bk-storyteller-notice')].filter(seen).map(node => node.getBoundingClientRect());
     const names = [...root.querySelectorAll('.bk-stage-cast > span')].filter(seen).flatMap(lines);
+    if (root.dataset.bkKind === 'kamige' && window.innerHeight <= 700 && innerWidth < window.innerHeight
+        && root.querySelector('.bk-table-notice[data-bk-tight] .bk-storyteller-notice:not([data-bk-open])')) {
+        const stage = root.querySelector('.bk-stage').getBoundingClientRect();
+        if ([...heading, ...names].some(box => box.top < stage.top - 1 || box.bottom > stage.bottom + 1)) problems.push('the stage cuts off the title or names');
+        if (notice.some(box => names.some(name => over(box, name)))) problems.push('the notice covers a name');
+    }
     if (notice.some(box => faces.some(face => over(box, face)))) problems.push('the notice covers a face');
+    if (root.dataset.bkKind === 'kamige' && root.dataset.bkLayout === 'classic-adv'
+        && innerWidth <= 768 && window.innerHeight <= 700 && innerWidth < window.innerHeight
+        && root.querySelector('.bk-left').clientWidth <= 18 * parseFloat(getComputedStyle(document.documentElement).fontSize)) {
+        const strip = slide.querySelector(':scope > .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])');
+        if (strip && faces.some(face => over(strip.getBoundingClientRect(), face))) problems.push('the ruling covers a face');
+    }
+    // The party's tiles and the Game Master's round portrait, less the last edge below the chin.
+    const small = window.innerHeight > 540 ? [] : [...root.querySelectorAll('.bk-stage .bk-pip-portrait, .bk-stage .bk-crest:has(> [data-bk-portrait="true"])')]
+        .filter(node => seen(node) && getComputedStyle(node).opacity !== '0').map(node => node.getBoundingClientRect())
+        .map(box => ({ left: box.left, right: box.right, top: box.top, bottom: box.bottom - box.height * 0.15 }));
+    if (notice.some(box => small.some(portrait => over(box, portrait)))) problems.push('the notice covers a small portrait');
+    if (root.dataset.bkLayout === 'casebook-column' && window.innerHeight <= 700 && innerWidth < window.innerHeight
+        && root.querySelector('.bk-left').clientWidth <= 18 * parseFloat(getComputedStyle(document.documentElement).fontSize)) {
+        const tiles = [...root.querySelectorAll('.bk-stage .bk-pip-tile')].filter(seen).map(node => node.getBoundingClientRect());
+        if (tiles.some(tile => faces.some(face => over(tile, face)))) problems.push('a party tile covers a face');
+    }
     if (notice.some(box => heading.some(line => over(box, line)))) problems.push('the notice covers the place title');
     if (names.some(box => faces.some(face => over(box, face)))) problems.push('a name covers a face');
     if ((flat?.names ?? names).some(box => (flat?.heading ?? heading).some(line => over(box, line)))) problems.push('a name covers the place title');
     return {
-        problems, place, faces: faces.length, kind: slide.dataset.bkPageKind,
+        problems, place, faces: faces.length, small: small.length, kind: slide.dataset.bkPageKind,
         index: Number(slide.dataset.bkPageIndex), counter: root.querySelector('.bk-story-pager .bk-pager-counter').textContent,
         words: [...slide.querySelectorAll('.bk-bubble:not([data-bk-context]) .bk-bubble-text')].map(node => node.innerText).join(' '),
         choices: [...slide.querySelectorAll('.bk-plaque .bk-plaque-text')].map(node => node.textContent).join(' '),
@@ -134,7 +165,7 @@ async function walk(page, view, faces, told) {
     await expect(async () => {
         if (await previous.isEnabled()) await previous.tap();
         await expect(previous).toBeDisabled({ timeout: 200 });
-    }).toPass({ timeout: 60000 });
+    }).toPass({ timeout: 60000, intervals: [50] });
     const words = [];
     let place;
     let last;
@@ -221,6 +252,12 @@ async function openTurn(app, kind, noticed, dealt = false) {
         if (turn && noticed === 'checks') {
             json.storyteller = { ...json.storyteller, notice: { step: 'action', reason: 'checks_failed', detail: '', route: { attempts: [{ label: 'Current chat connection', reason: 'checks_failed' }] } } };
             Object.assign(json.state.scene, { title: 'The thirteenth fork', locationName: 'Bus Stop Shop' });
+            // Deal any missing fixture cards so this walk always reads both long choices.
+            if (kind === 'kamige') {
+                const offered = json.state.choices?.offered ?? [];
+                const missing = CHOICES.slice(offered.length).map((text, i) => ({ ...CARD, id: `walk-${offered.length + i + 1}`, text }));
+                json.state.choices = { ...json.state.choices, offered: [...offered, ...missing] };
+            }
             (json.state.choices?.offered ?? []).slice(0, CHOICES.length).forEach((choice, i) => { choice.text = CHOICES[i]; });
             if (dealt && json.state.choices) {
                 Object.assign(json.state.choices, { encounter: FIGHT, turnRerollsUsed: 0 });
@@ -317,19 +354,32 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
         test.setTimeout(600000);
         const { page, show } = await openTurn(app, 'kamige', true);
         const [previous, next] = ['prev', 'next'].map(name => page.locator(`${ROOT} .bk-story-pager .bk-pager-${name}`));
-        for (const layout of layouts) for (const [w, h] of [[667, 375], [740, 360]]) {
+        for (const layout of layouts) for (const [w, h] of [[667, 375], [740, 360], [852, 393]]) {
             const view = `${layout} at ${w}x${h}`;
             await show(w, h, '100%', layout);
             await expect(async () => {
                 if (await previous.isEnabled()) await previous.tap();
                 await expect(previous).toBeDisabled({ timeout: 200 });
-            }).toPass({ timeout: 60000 });
+            }).toPass({ timeout: 60000, intervals: [50] });
             let faces = 0;
             for (let turned = 0; ; turned++) {
                 expect(turned, `${view}: the last page is reached`).toBeLessThan(60);
                 await settle(page);
                 await expect.poll(async () => (await readPage(page)).problems, { message: `${view}, page ${turned + 1}` }).toEqual([]);
                 faces += (await readPage(page)).faces;
+                if (w === 852 && ['casebook-column', 'storybook-folio'].includes(layout)) expect((await readPage(page)).small, `${view}: the small portraits were measured`).toBeGreaterThan(0);
+                if (layout === 'nvl-overlay' && w < 852) {
+                    expect(await page.evaluate(() => {
+                        const stage = document.querySelector('#bk-root .bk-stage').getBoundingClientRect();
+                        const title = document.createRange();
+                        title.selectNodeContents(document.querySelector('#bk-root .bk-stage .bk-scene-title'));
+                        const words = [...title.getClientRects()];
+                        return [...document.querySelectorAll('#bk-root .bk-actor-slot[data-bk-fit="head"]')].filter(slot => slot.getClientRects().length && getComputedStyle(slot).visibility !== 'hidden').map(slot => {
+                            const { left, top, right, bottom, width, height } = slot.getBoundingClientRect();
+                            return { size: [Math.round(width), Math.round(height)], whole: left >= stage.left && right <= stage.right + 0.5 && top >= stage.top && bottom <= stage.bottom + 0.5, onTitle: words.some(box => box.right > left + 1 && box.left < right - 1 && box.bottom > top + 1 && box.top < bottom - 1) };
+                        }).filter(frame => String(frame.size) !== '112,112' || !frame.whole || frame.onTitle);
+                    }), `${view}, page ${turned + 1}: the round portrait keeps its size, above the tabs and clear of the title`).toEqual([]);
+                }
                 if (!await next.isEnabled()) break;
                 await next.tap();
             }
@@ -338,6 +388,58 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
         }
     });
 }
+
+test('on a wide screen the names stand clear of the place title in Tactical Minimal', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', false);
+    await show(1280, 900, '100%', 'tactical-minimal');
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    await expect(async () => {
+        if (await previous.isEnabled()) await previous.tap();
+        await expect(previous).toBeDisabled({ timeout: 200 });
+    }).toPass({ timeout: 60000, intervals: [50] });
+    await settle(page);
+    await expect(page.locator(`${ROOT} .bk-stage-cast > span`).first()).toBeVisible();
+    await expect(page.locator(`${ROOT} .bk-scene-title`)).toBeVisible();
+    await expect.poll(async () => (await readPage(page)).problems.filter(problem => problem.startsWith('a name covers'))).toEqual([]);
+    await screenshot(page, info, 'names-tactical-minimal-1280x900');
+});
+
+test('NVL Overlay keeps the cast readable with large text on a short desktop', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', false);
+    await show(800, 600, '150%', 'nvl-overlay');
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    const active = page.locator(`${ROOT} .bk-page[data-bk-active="true"]`);
+    await expect(async () => {
+        if (await previous.isEnabled()) await previous.tap();
+        await expect(previous).toBeDisabled({ timeout: 200 });
+    }).toPass({ timeout: 60000, intervals: [50] });
+    await expect(active.locator('.bk-roll-strip')).toBeVisible();
+
+    async function expectCastClear() {
+        const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
+        await expect(names.first()).toBeVisible();
+        await expect.poll(() => names.evaluateAll(nodes => nodes.length > 0 && nodes.every(node => {
+            const stage = node.closest('.bk-stage').getBoundingClientRect();
+            const story = node.closest('.bk-left').querySelector('.bk-manuscript').getBoundingClientRect();
+            const words = document.createRange();
+            words.selectNodeContents(node);
+            const lines = [...words.getClientRects()];
+            return lines.length > 0 && lines.every(box => box.left >= stage.left - 1
+                && box.right <= stage.right + 1 && box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1
+                && (box.bottom <= story.top + 1 || box.left >= story.right - 1 || box.right <= story.left + 1));
+        })), 'the names fit on the stage and stand clear of the story').toBe(true);
+    }
+
+    await expectCastClear();
+    await screenshot(page, info, 'names-nvl-overlay-800x600-ruling');
+    await next.tap();
+    await expect(active.locator('.bk-roll-strip')).toHaveCount(0);
+    await expectCastClear();
+    await screenshot(page, info, 'names-nvl-overlay-800x600-story');
+});
 
 test('a notice that would still cover a face closes to one button, and a tap opens it whole', async ({ app }, info) => {
     test.setTimeout(300000);
@@ -527,6 +629,8 @@ for (const kind of ['kamige', 'campaign']) {
         const { page, show } = await openTurn(app, kind, false);
         const button = page.locator(`${ROOT} .bk-menu-button`);
         const menu = page.locator(`${ROOT} .bk-menu`);
+        // Figures let taps through, so a hit test misses them: here they take taps and fill the scene behind the menu.
+        await page.addStyleTag({ content: '#bk-root .bk-actor-slot { position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important; pointer-events: auto !important; }' });
         for (const [w, h] of [[852, 393], [1280, 900]]) {
             for (const layout of LAYOUTS) {
                 const view = `${layout} at ${w}x${h}`;
@@ -540,6 +644,10 @@ for (const kind of ['kamige', 'campaign']) {
                         .some(([x, y]) => !entry.contains(document.elementFromPoint(box.left + box.width * x, box.top + box.height * y)));
                     return covered ? [entry.textContent.trim()] : [];
                 })), { message: `${view}: entries under something else` }).toEqual([]);
+                expect(await menu.evaluate(open => {
+                    const box = open.getBoundingClientRect();
+                    return document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).some(node => node.closest('.bk-actor-slot'));
+                }), `${view}: a figure lies behind the menu`).toBe(true);
                 await button.tap();
                 await expect(menu, view).toBeHidden();
             }

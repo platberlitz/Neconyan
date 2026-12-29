@@ -426,7 +426,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
         }
 
         // Reading the reply, not the ruling, while the waiting card is at its tallest.
-        const readingHolds = async () => {
+        const readingHolds = async expectedSize => {
             await expectPageFits();
             await expect(activeSlide.locator('.bk-bubble-text')).toContainText('The brass latch is wet');
             await expect.poll(() => page.locator(`${ROOT} .bk-table-view`).evaluate(table => {
@@ -438,7 +438,16 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
                 };
                 return ['.bk-working-template', '.bk-story-pager .bk-pager-prev', '.bk-story-pager .bk-pager-next'].filter(control => !reachable(table.querySelector(control)));
             }), 'the house template and the page buttons stay above the tabs').toEqual([]);
-            return activeSlide.locator('.bk-bubble-text').evaluate(text => getComputedStyle(text).fontSize);
+            let size;
+            await expect.poll(() => page.locator(`${ROOT} .bk-table-view`).evaluate(table => {
+                const text = table.querySelector('.bk-page[data-bk-active=true] .bk-bubble-text');
+                return text?.textContent.includes('The brass latch is wet') && text.getClientRects().length
+                    ? getComputedStyle(text).fontSize : '';
+            }).then(value => {
+                size = value;
+                return expectedSize ? value === expectedSize : Boolean(value);
+            }), 'the visible words on the active page keep their font size').toBe(true);
+            return size;
         };
         // After a minute the card says more. The page's clock runs ahead instead of the test waiting for it.
         const longNoteHolds = async name => {
@@ -448,7 +457,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
                 Date.now = () => now.call(Date) + 60000;
             });
             await expect(page.locator(`${ROOT} .bk-working-cue`)).toHaveText('Taking longer than usual: you can keep waiting or switch to the house template.');
-            expect(await readingHolds()).toBe(textSize);
+            await readingHolds(textSize);
             const timer = page.locator(`${ROOT} .bk-working-dock .bk-working-timer`);
             await expect(timer).toHaveText(/^\d+m \d+s$/);
             await expect.poll(() => timer.evaluate(node => {
@@ -605,7 +614,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
             await expect.poll(() => Boolean(releaseNotes), { timeout: 20000 }).toBe(true);
             await expect(page.locator(`${ROOT} .bk-working-label`)).toHaveText('Updating the scene notes');
             await expect(page.locator(`${ROOT} .bk-working-cue`)).toHaveText('Still working...');
-            expect(await readingHolds()).toBe(textSize);
+            await readingHolds(textSize);
             await screenshot(page, info, `slow-scene-notes-${parseInt(slowZoom)}`);
             await longNoteHolds(`slow-scene-notes-minute-${parseInt(slowZoom)}`);
             releaseNotes();

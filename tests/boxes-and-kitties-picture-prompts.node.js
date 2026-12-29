@@ -160,6 +160,25 @@ test('a one-word title keeps ordinary lower-case uses in both picture prompts', 
     assert.equal(withoutTitles('low clouds over emberfall', brief.names, 'Emberfall lies ahead.'), 'low clouds over this scene');
 });
 
+test('picture prompts keep ordinary compound places and strip actual Kamige names across case variants', () => {
+    const names = {
+        places: ['Last Tram Stop', 'Harbour Wall', 'Marchpane’s Bakery', 'Pennywick'].map(name => ({ name, tags: ['garden'] })),
+        titles: ['Kneading You', 'The Dark Light', 'Before the Bread'],
+    };
+    const description = 'Two friends at the last tram stop, with a low harbour wall behind them';
+    assert.equal(withoutTitles(description, names), description);
+    const result = picturePrompt.validate({
+        prompt: `${description}, a sign reading OPEN. At LAST-TRAM-STOP, beside Harbour Wall, near marchpane's bakery in PENNYWICK. Kneading_You, the dark light, BEFORE THE BREAD.`,
+        negative: 'fog, a low harbour wall, Marchpane’s BAKERY, pennywick, a label reading CLOSED',
+    }, { brief: { names } });
+    assert.ok(result.ok);
+    assert.ok(result.value.prompt.startsWith(`${description}, a sign.`));
+    assertNoTitles(result.value.prompt.slice(description.length), [
+        'last-tram-stop', 'harbour wall', 'marchpane\'s bakery', 'pennywick', 'kneading_you', 'dark light', 'before the bread', 'OPEN',
+    ]);
+    assert.equal(result.value.negative, 'fog, a low harbour wall, the bakery, the garden, a label');
+});
+
 test('the role sits beside the others, follows the Storyteller by default and keeps its own chain apart', () => {
     assert.ok(SPECIALIST_ROLE_IDS.includes('picturePrompts'));
     assert.equal(roleForModuleId('picture-prompt'), 'picturePrompts');

@@ -300,8 +300,11 @@ export function createTableSide({
             onDismiss: dismissible ? () => {
                 dismissedNotice = identity;
                 putAway(view.id, identity);
+                const inStory = noticeCard?.parentElement === noticeHost;
                 noticeCard?.remove();
                 noticeCard = null;
+                // Lay out the reading page before the first paint without the notice.
+                if (inStory) storyPages.refit(true);
                 const focus = tableElement.contains(previous) && previous.getClientRects().length && !previous.closest('.bk-page[data-bk-active="false"]')
                     ? previous : tableElement.querySelector('.bk-pager-bar button:not(:disabled)') ?? menuButton;
                 focus?.focus({ preventScroll: true });
