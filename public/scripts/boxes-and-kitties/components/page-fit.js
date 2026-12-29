@@ -169,9 +169,11 @@ export function laneHeight(track) {
 
 export const tooTall = slide => atRest(slide, () => slide.offsetHeight > laneHeight(slide.parentElement) + 1 || hasOverflow(slide));
 
-/** The height of a page without the 'More below' button, which goes once the words fit. */
+/** The height of a page once the 'More below' button has gone: its own height plus the room the button takes, up to the lane it leaves. */
 export function heightOf(slide) {
-    return Math.min(slide.clientHeight, laneHeight(slide.parentElement));
+    const track = slide.parentElement;
+    const lane = laneHeight(track);
+    return Math.min(slide.clientHeight + (lane - track.clientHeight), lane);
 }
 
 function sizeProbe(slide, ceiling = Infinity) {

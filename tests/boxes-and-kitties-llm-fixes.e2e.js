@@ -279,6 +279,9 @@ for (const device of ['phone', 'desktop']) {
             await dismiss.focus();
             await settleCssTransitions(page);
             const withNotice = await pager.boundingBox();
+            // A notice that would cover a face takes the story's room instead of lying over the scene.
+            const inStory = await notice.evaluate(card => card.parentElement?.classList.contains('bk-manuscript'));
+            const hostRoom = inStory ? await notice.evaluate(card => card.parentElement.getBoundingClientRect().height + (parseFloat(getComputedStyle(card.parentElement).marginBottom) || 0)) : 0;
             const active = pager.locator('.bk-page[data-bk-active="true"]');
             const reading = await active.textContent();
             const trace = await dismiss.evaluateHandle(button => {
@@ -305,7 +308,13 @@ for (const device of ['phone', 'desktop']) {
             expect(frames.length).toBeGreaterThan(1);
             expect(frames.every(frame => JSON.stringify(frame) === JSON.stringify(frames.at(-1))),
                 `Dismiss settles in one frame: ${JSON.stringify(frames)}`).toBe(true);
-            expect(await pager.boundingBox()).toEqual(withNotice);
+            const after = await pager.boundingBox();
+            if (inStory) {
+                // Dismissing it gives that room back to the story at once, without moving the words.
+                expect(Math.abs(after.y - (withNotice.y - hostRoom)), 'the pager grows by the room the notice took').toBeLessThanOrEqual(1);
+                expect(Math.abs(after.height - (withNotice.height + hostRoom))).toBeLessThanOrEqual(1);
+                expect([after.x, after.width]).toEqual([withNotice.x, withNotice.width]);
+            } else expect(after).toEqual(withNotice);
             await expect(active).toHaveText(reading.trim());
             await goToChoicesPage(page, phone);
             await waitForChoices(page);

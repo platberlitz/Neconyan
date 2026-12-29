@@ -408,7 +408,7 @@ test('on a wide screen the names stand clear of the place title in Tactical Mini
 
 test('Tactical Minimal keeps the place and names visible around the art on a short phone', async ({ app }, info) => {
     test.setTimeout(300000);
-    const { page, show } = await openTurn(app, 'kamige', false, false, { title: 'Bus Stop Shop', locationName: '' });
+    const { page, show } = await openTurn(app, 'kamige', false, false, { title: 'Bus Stop Shop', locationName: 'Bus Stop Shop' });
     await show(360, 640, '150%', 'tactical-minimal');
     const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
     const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);

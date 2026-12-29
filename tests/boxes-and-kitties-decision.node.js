@@ -51,7 +51,8 @@ import { beginCampaign, choose, getCampaign, getSettings, putSettings, sayCheck,
 import { startEncounter } from '../src/boxes-and-kitties/rules/battle-flow.js';
 import { commitEvents, loadCampaign, readWorld, writePersona } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
-import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { campaignDir, campaignsDir, archiveRoot, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { readRegister } from '../src/boxes-and-kitties/store/register.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { runWorldgen, worldgenInput } from '../src/boxes-and-kitties/worldgen/run.js';
 import { battlePick, commit as commitGame, newGame, startBattle } from './boxes-and-kitties-play-harness.js';
@@ -604,7 +605,17 @@ test('Offline preview never asks the Decisions model, and asks again once play g
     const saved = await getSettings(accountRoot);
     assert.deepEqual(saved.values.decision ?? null, settings.values.decision ?? null, 'the saved Decisions choice is kept');
     await putSettings(accountRoot, { revision: saved.revision, patch: { narrator: { kind: 'active' } } });
-    state = loadCampaign(featureRoot(accountRoot), id).state;
+    // A run that ends on its dice is sealed into the archive; anything else that moved it is a fault worth naming.
+    const where = () => {
+        const root = featureRoot(accountRoot);
+        const listing = [campaignsDir(root), archiveRoot(root), path.join(root, 'diverged')].map(dir => `${path.basename(dir)}: ${fs.existsSync(dir) ? fs.readdirSync(dir).join(', ') || 'empty' : 'absent'}`).join(' | ');
+        return `${listing}; register row ${JSON.stringify(readRegister(root)?.campaigns?.[id] ?? null)}; turn ${state.turn}, status ${state.status}`;
+    };
+    try {
+        state = loadCampaign(featureRoot(accountRoot), id).state;
+    } catch (error) {
+        assert.fail(`${error.message} After the narrator went online: ${where()}`);
+    }
     assert.equal(state.phase, 'awaiting-choice');
     await sayCheck(accountRoot, id, { seq: state.seq, say: 'Back online.', choiceId: state.choices.offered[0].id });
     assert.ok(calls.length > 0, 'online play asks the Decisions model again');
