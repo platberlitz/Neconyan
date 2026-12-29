@@ -237,7 +237,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
         bringNamesHome();
-        markPlate(layout === 'nvl-overlay');
+        markPlate(layout === 'nvl-overlay' || (phone && layout === 'storybook-folio' && root?.dataset.bkKind === 'kamige'));
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
         // A crest beside the Persona takes a figure's place.

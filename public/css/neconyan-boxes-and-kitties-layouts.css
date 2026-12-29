@@ -583,7 +583,8 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
    #bk-root#bk-root[data-bk-kind='kamige']:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv']):not([data-bk-mode='battle']) [data-bk-small-pages] .bk-manuscript:has(> .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-act-break)) { max-height: 82%; }
   }
   #bk-root#bk-root:is([data-bk-layout='cinema-dock'],[data-bk-layout='casebook-column'],[data-bk-layout='storybook-folio'],[data-bk-layout='tactical-minimal']):not([data-bk-kind='kamige'], [data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-act-break)) { grid-template-rows: 28dvh minmax(0, 1fr); }
-  #bk-root#bk-root[data-bk-kind='kamige']:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-act-break)) { grid-template-rows: 18% minmax(0, 1fr); }
+  #bk-root#bk-root[data-bk-kind='kamige']:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)):not(:has(.bk-act-break)) { grid-template-rows: var(--bk-kamige-stage-row, 18%) minmax(0, 1fr); }
+  #bk-root[data-bk-layout='storybook-folio'] .bk-left { --bk-kamige-stage-row: max(18%, var(--bk-plate-end, 0px)); }
   @container bk-reading (width <= 18rem) {
    #bk-root#bk-root[data-bk-kind='kamige']:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight]:not(:empty)) {
     :is(.bk-stage-actors, .bk-party-pips, .bk-crest, .bk-caption) { visibility: hidden; }
