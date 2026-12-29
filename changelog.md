@@ -249,6 +249,7 @@
 - In all 17 languages, **Share**, **Usage**, bookmarks in **BotSearcher**, the Quest Log card and the notice on an expired share link now appear translated.
 - Miso, Taro and Nori can now tell you how to switch between main and staging with **Git branch** in **Server**, and what to do instead if you installed from a ZIP.
 - Error messages, slash command help, tooltips and questions such as **Import lorebook** are now single, complete captions, so they can appear in your language instead of staying in English.
+- Hundreds of error messages, slash command explanations and other texts that were still in English now appear in all 17 languages. The **Light** filter and label for themes now mean bright instead of "not heavy", and command help keeps the words you have to type, such as `on`, `off` and `toggle`, in English.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -532,6 +533,7 @@
 - PR #1406 (2026-12-28) `chore(i18n): remove translations that nothing shows any more`
 - PR #1407 (2026-12-28) `docs(help): explain switching between main and staging`
 - PR #1408 (2026-12-29) `fix(i18n): make hidden texts translatable`
+- PR #1409 (2026-12-29) `feat(i18n): translate the hidden texts`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

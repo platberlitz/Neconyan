@@ -1,1 +1,0 @@
-Hundreds of error messages, slash command explanations and other texts that were still in English now appear in all 17 languages. The **Light** filter and label for themes now mean bright instead of "not heavy", and command help keeps the words you have to type, such as `on`, `off` and `toggle`, in English.
