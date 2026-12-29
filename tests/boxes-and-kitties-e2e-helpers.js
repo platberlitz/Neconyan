@@ -198,6 +198,8 @@ export async function goToChoicesPage(page, phone) {
 
 /** Turns to a particular choice before trying to tap it, even when more than one page offers choices. */
 export async function goToChoice(page, choice, phone) {
+    // A resumed talk adds its pages after the story's, so count them once the choice is there.
+    await expect(choice).toBeAttached({ timeout: 30000 });
     if (await page.locator(PAGED).count()) await expect.poll(() => choice.evaluate(button => Boolean(button.closest('.bk-page'))), { timeout: 10000 }).toBe(true);
     const pages = page.locator(`${ROOT} .bk-story-pager .bk-page`);
     const limit = await pages.count();

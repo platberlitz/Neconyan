@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, goToChoice, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
@@ -175,33 +175,61 @@ async function settlePips(page) {
 }
 
 function pips(page) {
-    return page.evaluate(root => [...document.querySelectorAll(`${root} .bk-talk .bk-talk-pips span`)].map(pip => (pip.dataset.bkLost ? 'lost' : pip.dataset.bkOn === 'true' ? 'on' : 'off')), ROOT);
+    return page.locator(`${ROOT} .bk-talk-pips`).first().locator('span').evaluateAll(nodes => nodes
+        .map(pip => (pip.dataset.bkLost ? 'lost' : pip.dataset.bkOn === 'true' ? 'on' : 'off')));
+}
+
+function talkReplies(page) {
+    return page.locator(`${ROOT} :is(.bk-talk, .bk-page[data-bk-page-kind='talk']) .bk-say`);
+}
+
+/** Waits until the talk takes answers again, then opens the page with the reply. */
+async function openReply(page, phone) {
+    await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false']`).first()).toBeAttached();
+    await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='true']`)).toHaveCount(0);
+    await goToChoice(page, talkReplies(page).first(), phone);
+}
+
+async function pressTalk(page, target, phone) {
+    await goToChoice(page, target, phone);
+    await press(page, target, phone);
 }
 
 // Every tap target in the talk is a full 44 px, inside the screen, and nothing scrolls sideways.
-async function expectTalkTargets(page) {
-    const boxes = await page.evaluate(root => [...document.querySelectorAll(`${root} :is(.bk-talk-chip, .bk-talk-line, .bk-talk-actions .bk-button, .bk-talk-own button)`)]
-        .filter(node => node.getClientRects().length)
-        .map(node => { const box = node.getBoundingClientRect(); return { name: node.className, height: box.height, width: box.width, left: box.left, right: box.right }; }), ROOT);
-    expect(boxes.length).toBeGreaterThan(0);
-    for (const box of boxes) {
+async function expectTalkTargets(page, phone) {
+    const targets = page.locator(`${ROOT} :is(.bk-talk-chip, .bk-talk-line, .bk-talk-actions .bk-button, .bk-talk-own button):visible`);
+    const count = await targets.count();
+    expect(count).toBeGreaterThan(0);
+    for (let i = 0; i < count; i++) {
+        const target = targets.nth(i);
+        await goToChoice(page, target, phone);
+        await target.scrollIntoViewIfNeeded();
+        await settleCssTransitions(page);
+        const box = await target.evaluate(node => {
+            const rect = node.getBoundingClientRect();
+            return { name: node.className, height: rect.height, width: rect.width, left: rect.left, right: rect.right, screen: innerWidth };
+        });
         expect(box.height, `${box.name} height`).toBeGreaterThanOrEqual(44);
         expect(box.width, `${box.name} width`).toBeGreaterThanOrEqual(44);
         expect(box.left, `${box.name} inside`).toBeGreaterThanOrEqual(-0.5);
-        expect(box.right, `${box.name} inside`).toBeLessThanOrEqual(await page.evaluate(() => innerWidth) + 0.5);
+        expect(box.right, `${box.name} inside`).toBeLessThanOrEqual(box.screen + 0.5);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)).toBe(false);
 }
 
 async function expectPair(page) {
-    const pair = await page.evaluate(root => [...document.querySelectorAll(`${root} .bk-talk-actions .bk-button`)].map(node => {
+    const actions = page.locator(`${ROOT} .bk-talk-actions .bk-button`);
+    await expect(actions).toHaveText(['Show an item', 'Leave']);
+    const pair = await actions.evaluateAll(nodes => nodes.map(node => {
         const box = node.getBoundingClientRect();
-        return { width: Math.round(box.width), height: Math.round(box.height), top: Math.round(box.top) };
-    }), ROOT);
-    expect(pair).toHaveLength(2);
+        const slide = node.closest('.bk-page');
+        const page = slide ? [...slide.parentElement.children].indexOf(slide) : 0;
+        return { width: Math.round(box.width), height: Math.round(box.height), top: Math.round(box.top), page };
+    }));
     expect(Math.abs(pair[0].width - pair[1].width), 'Show an item and Leave are equal halves').toBeLessThanOrEqual(1);
     expect(pair[0].height).toBe(pair[1].height);
-    expect(pair[0].top).toBe(pair[1].top);
+    if (pair[0].page === pair[1].page) expect(pair[0].top).toBe(pair[1].top);
+    else expect(pair[1].page).toBe(pair[0].page + 1);
 }
 
 // Phone layouts with a stage band above a page track: the page that scrolls reaches down to the
@@ -232,14 +260,17 @@ async function openTalk(page, phone, device, info) {
         const first = document.querySelector(`${root} .bk-plaques .bk-plaque`).getBoundingClientRect();
         return row.bottom <= first.top + 0.5;
     }, ROOT)).toBe(true);
-    await expectTalkTargets(page);
+    await expectTalkTargets(page, phone);
+    await goToChoice(page, chip, phone);
     await screenshot(page, info, `dialogue-${device}-talk-row`);
     const started = chooseAnswer(page);
     await press(page, chip, phone);
     expect((await (await started).json()).dialogue).toMatchObject({ npc: 'ada', started: true });
-    await expect(page.locator(`${ROOT} .bk-talk .bk-talk-lines`)).toBeVisible({ timeout: 15000 });
+    const lines = page.locator(`${ROOT} .bk-talk-line`).first();
+    await expect(lines).toBeAttached({ timeout: 15000 });
+    await goToChoice(page, lines, phone);
     await expect(page.locator(`${ROOT} .bk-talk-row`)).toHaveCount(0);
-    await expect(page.locator(`${ROOT} .bk-talk-head .bk-talk-who`)).toHaveText('Ada Marsh');
+    await expect(page.locator(`${ROOT} .bk-talk-head .bk-talk-who`).first()).toHaveText('Ada Marsh');
     // The person takes the stage.
     await expect(page.locator(`${ROOT} .bk-stage`)).toHaveAttribute('data-bk-actor-role', 'npc');
 }
@@ -287,11 +318,10 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
 
             // Talk to the main character (Maren): real name and party role, never a raw c-... id.
             const startedMain = chooseAnswer(page);
-            await press(page, chips.filter({ hasText: 'Maren' }), phone);
+            await pressTalk(page, chips.filter({ hasText: 'Maren' }), phone);
             await startedMain;
-            await expect(page.locator(`${ROOT} .bk-talk`)).toBeVisible();
-            await expect(page.locator(`${ROOT} .bk-talk-head .bk-talk-who`)).toHaveText('Maren');
-            await expectTalkTargets(page);
+            await expect(page.locator(`${ROOT} .bk-talk-head .bk-talk-who`).first()).toHaveText('Maren');
+            await expectTalkTargets(page, phone);
             await expectPair(page);
             const mainPipsBefore = (await pips(page)).length;
             expect(mainPipsBefore).toBeGreaterThanOrEqual(3);
@@ -300,26 +330,26 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             const tellMain = page.locator(`${ROOT} .bk-talk-line[data-bk-kind='tell']`);
             const lineToPick = (await tellMain.count()) > 0 ? tellMain.first() : page.locator(`${ROOT} .bk-talk-line`).first();
             const lineDone = chooseAnswer(page);
-            await press(page, lineToPick, phone);
+            await pressTalk(page, lineToPick, phone);
             await lineDone;
-            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false'] .bk-say`)).toBeVisible();
-            await expect(page.locator(`${ROOT} .bk-talk .bk-bubble[data-bk-role='party'] .bk-bubble-name`)).toHaveText('Maren');
-            await expect(page.locator(`${ROOT} .bk-talk .bk-say`)).not.toContainText(/\bc-[a-f0-9]{10,}\b/);
-            await goToChoicesPage(page, phone);
+            const replies = talkReplies(page);
+            await openReply(page, phone);
+            await expect(page.locator(`${ROOT} :is(.bk-talk, .bk-page[data-bk-page-kind='talk']) .bk-bubble[data-bk-role='party'] .bk-bubble-name`).first()).toHaveText('Maren');
+            expect((await replies.allTextContents()).join(' ')).not.toMatch(/\bc-[a-f0-9]{10,}\b/);
             await settlePips(page);
             await screenshot(page, info, `cast-${device}-after-main`);
 
             // Show an item to Maren: wrong item costs a pip, right key item solves the open lead.
             const wrong = itemAnswer(page);
-            await press(page, page.locator(`${ROOT} .bk-talk-show`), phone);
+            await pressTalk(page, page.locator(`${ROOT} .bk-talk-show`), phone);
             await expect(page.locator(`${ROOT} .bk-bag-ask[aria-label='Show it to'] .bk-bag-prompt`)).toHaveText('Show it to Maren');
             await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='tin-1']`), phone);
             expect((await (await wrong).json()).result.result).not.toBe('matched');
-            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false'] .bk-say`)).toBeVisible();
+            await openReply(page, phone);
 
             await wrap.hold();
             const right = itemAnswer(page);
-            await press(page, page.locator(`${ROOT} .bk-talk-show`), phone);
+            await pressTalk(page, page.locator(`${ROOT} .bk-talk-show`), phone);
             await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='${key.key}']`), phone);
             expect((await (await right).json()).result.result).toBe('matched');
             await expect(page.locator(`${ROOT} .bk-talk[data-bk-ended='solved'] .bk-talk-end`)).toHaveText('That settles it with Maren.');
@@ -333,22 +363,21 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             const gmChip = page.locator(`${ROOT} .bk-talk-row .bk-talk-chip`, { hasText: 'Beau (GM)' });
             await expect(gmChip).toHaveCount(1);
             const startedGm = chooseAnswer(page);
-            await press(page, gmChip, phone);
+            await pressTalk(page, gmChip, phone);
             await startedGm;
-            await expect(page.locator(`${ROOT} .bk-talk-head .bk-talk-who`)).toHaveText('Beau');
+            await expect(page.locator(`${ROOT} .bk-talk-head .bk-talk-who`).first()).toHaveText('Beau');
             const gmLineDone = chooseAnswer(page);
-            await press(page, page.locator(`${ROOT} .bk-talk-line`).first(), phone);
+            await pressTalk(page, page.locator(`${ROOT} .bk-talk-line`).first(), phone);
             await gmLineDone;
-            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false'] .bk-say`)).toBeVisible();
-            await expect(page.locator(`${ROOT} .bk-talk .bk-bubble[data-bk-role='gm'] .bk-bubble-name`)).toHaveText('Beau');
-            await expect(page.locator(`${ROOT} .bk-talk .bk-say`)).not.toContainText(/npc-gm-avatar|gm:table/);
-            await goToChoicesPage(page, phone);
+            await openReply(page, phone);
+            await expect(page.locator(`${ROOT} :is(.bk-talk, .bk-page[data-bk-page-kind='talk']) .bk-bubble[data-bk-role='gm'] .bk-bubble-name`).first()).toHaveText('Beau');
+            expect((await replies.allTextContents()).join(' ')).not.toMatch(/npc-gm-avatar|gm:table/);
             await settlePips(page);
             await screenshot(page, info, `cast-${device}-after-gm`);
 
             // Leave returns to normal choices cleanly.
             const left = chooseAnswer(page);
-            await press(page, page.locator(`${ROOT} .bk-talk-leave`), phone);
+            await pressTalk(page, page.locator(`${ROOT} .bk-talk-leave`), phone);
             await left;
             await waitForChoices(page);
             await expect(page.locator(`${ROOT} .bk-talk`)).toHaveCount(0);
@@ -477,14 +506,15 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
 
             // Ada is kinder now: patience 3 + 1 = 4, every pip full. A Tell line is New; four lines at most.
             expect(await pips(page)).toEqual(['on', 'on', 'on', 'on']);
-            await expect(page.locator(`${ROOT} .bk-talk-pips`)).toHaveAttribute('aria-label', 'Patience: 4 of 4');
+            await expect(page.locator(`${ROOT} .bk-talk-pips`).first()).toHaveAttribute('aria-label', 'Patience: 4 of 4');
             const lines = page.locator(`${ROOT} .bk-talk-line`);
             expect(await lines.count()).toBeLessThanOrEqual(4);
             const tell = page.locator(`${ROOT} .bk-talk-line[data-bk-kind='tell']`);
             await expect(tell.locator('.bk-talk-tag[data-bk-tone="new"]')).toHaveText('New');
             await expect(page.locator(`${ROOT} .bk-talk-actions .bk-button`)).toHaveText(['Show an item', 'Leave']);
-            await expectTalkTargets(page);
+            await expectTalkTargets(page, phone);
             await expectPair(page);
+            await goToChoice(page, tell, phone);
             await screenshot(page, info, `dialogue-${device}-open`);
             await screenshot(page, info, `dialogue-${device}-tell-new`);
 
@@ -494,11 +524,15 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             const tellText = await tell.locator('.bk-plaque-text').textContent();
             const clicked = Date.now();
             await press(page, tell, phone);
-            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='true'] .bk-talk-wait`)).toBeVisible({ timeout: 1000 });
+            const thinking = page.locator(`${ROOT} .bk-talk-wait`);
+            await expect(thinking).toBeAttached({ timeout: 1000 });
+            if (!phone) await expect(thinking).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='true']`).first()).toBeAttached();
             expect(Date.now() - clicked, 'the line shows before the answer').toBeLessThan(1400);
-            await expect(page.locator(`${ROOT} .bk-talk .bk-talk-act`)).toHaveText(tellText);
-            await expect(page.locator(`${ROOT} .bk-talk-wait span`).first()).toHaveText('Thinking');
+            await expect(page.locator(`${ROOT} .bk-talk-act`)).toHaveText(tellText);
+            await expect(thinking.locator('span').first()).toHaveText('Thinking');
             await expect(page.locator(`${ROOT} .bk-talk-line[data-bk-state='chosen']`)).toHaveCount(1);
+            await goToChoice(page, thinking, phone);
             await screenshot(page, info, `dialogue-${device}-pending-reply`);
             // The rest of the table still answers while the reply is on its way.
             if (phone) {
@@ -508,8 +542,8 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             }
             const toldBody = await (await told).json();
             expect(toldBody.dialogue).toMatchObject({ npc: 'ada', kind: 'tell', cost: 1, ended: null });
-            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false']`)).toBeVisible();
-            await expect(page.locator(`${ROOT} .bk-talk .bk-say`)).toContainText(toldBody.dialogue.reply.text.slice(0, 20));
+            await openReply(page, phone);
+            await expect(talkReplies(page).first()).toContainText(toldBody.dialogue.reply.text.slice(0, 20));
             expect(await pips(page)).toEqual(['on', 'on', 'on', 'lost']);
             await expect(tell).toHaveCount(0);
 
@@ -518,6 +552,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             await expect(checked).toHaveCount(1);
             await expect(checked.locator('.bk-odds-exact')).toHaveText(/^\d+%, /);
             const odds = await checked.locator('.bk-odds-exact').textContent();
+            await goToChoice(page, checked, phone);
             await checked.scrollIntoViewIfNeeded();
             await settlePips(page);
             await screenshot(page, info, `dialogue-${device}-odds-line`);
@@ -531,15 +566,17 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             await expect(theatre).toHaveAttribute('data-bk-roll', 'go');
             await page.waitForTimeout(700);
             await screenshot(page, info, `dialogue-${device}-grand-roll`);
-            await expect(page.locator(`${ROOT} .bk-talk .bk-talk-wait`)).toBeVisible();
+            await expect(thinking).toBeAttached();
+            if (!phone) await expect(thinking).toBeVisible();
             await expect(theatre).toHaveCount(0, { timeout: 4000 });
-            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false']`)).toBeVisible();
+            await expect(thinking).toHaveCount(0);
+            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='true']`)).toHaveCount(0);
             expect(await pips(page)).toEqual(['on', 'on', 'lost', 'off']);
             await fastReplies();
 
             // Show an item, wrong: the tin costs a pip and earns a refusal.
             const wrong = itemAnswer(page);
-            await press(page, page.locator(`${ROOT} .bk-talk-show`), phone);
+            await pressTalk(page, page.locator(`${ROOT} .bk-talk-show`), phone);
             if (phone) await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-tab', 'items');
             await expect(page.locator(`${ROOT} .bk-bag-ask[aria-label='Show it to'] .bk-bag-prompt`)).toHaveText('Show it to Ada Marsh');
             await screenshot(page, info, `dialogue-${device}-show-an-item`);
@@ -547,8 +584,8 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             if (phone) await expect(page.locator(`${ROOT} .bk-table-view`)).toHaveAttribute('data-bk-tab', 'story');
             const wrongBody = await (await wrong).json();
             expect(wrongBody.result.result).not.toBe('matched');
-            await expect(page.locator(`${ROOT} .bk-talk .bk-talk-act`)).toHaveText('Tin of good biscuits');
-            await expect(page.locator(`${ROOT} .bk-talk .bk-say`)).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-talk-act`)).toHaveText('Tin of good biscuits');
+            await openReply(page, phone);
             expect(await pips(page)).toEqual(['on', 'lost', 'off', 'off']);
             expect((await stored(app)).state.adventure.talk.patience).toBe(1);
             await goToChoicesPage(page, phone);
@@ -558,7 +595,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             // Show an item, right: the copied page settles it and the table goes back to normal.
             await wrap.hold();
             const right = itemAnswer(page);
-            await press(page, page.locator(`${ROOT} .bk-talk-show`), phone);
+            await pressTalk(page, page.locator(`${ROOT} .bk-talk-show`), phone);
             await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='${key.key}']`), phone);
             expect((await (await right).json()).result.result).toBe('matched');
             await expect(page.locator(`${ROOT} .bk-talk[data-bk-ended='solved'] .bk-talk-end`)).toHaveText('That settles it with Ada Marsh.');
@@ -593,13 +630,16 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             expect(await pips(page)).toEqual(['on', 'on']);
 
             // A typed line through the composer goes to /choose as a free action.
+            if (phone) {
+                await pressTalk(page, page.locator(`${ROOT} .bk-talk-own .bk-act-speak-pill`), phone);
+            } else {
+                await pressTalk(page, page.locator(`${ROOT} .bk-talk-own .bk-free-action-pill`), phone);
+            }
             const typed = chooseAnswer(page);
             if (phone) {
-                await press(page, page.locator(`${ROOT} .bk-talk-own .bk-act-speak-pill`), phone);
                 await page.locator(`${ROOT} .bk-action-sheet textarea`).first().fill('What is going on here?');
                 await press(page, page.locator(`${ROOT} .bk-action-sheet .bk-free-action-submit`), phone);
             } else {
-                await press(page, page.locator(`${ROOT} .bk-talk-own .bk-free-action-pill`), phone);
                 const input = page.locator(`${ROOT} .bk-talk-own #bk-free-action-input`);
                 await input.fill('What is going on here?');
                 await input.press('Enter');
@@ -607,13 +647,13 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             const typedBody = await (await typed).json();
             expect(posts.at(-1)).toEqual({ seq: expect.any(Number), freeAction: 'What is going on here?' });
             expect(typedBody.dialogue).toMatchObject({ npc: 'ada', topic: 'ask-here', cost: 1 });
-            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false'] .bk-say`)).toBeVisible();
+            await openReply(page, phone);
             expect(await pips(page)).toEqual(['on', 'lost']);
 
             // The wrong show spends the last pip: the talk ends by patience.
             await wrap.hold();
             const wrong = itemAnswer(page);
-            await press(page, page.locator(`${ROOT} .bk-talk-show`), phone);
+            await pressTalk(page, page.locator(`${ROOT} .bk-talk-show`), phone);
             await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='tin-1']`), phone);
             const wrongBody = await (await wrong).json();
             expect(wrongBody.state.mode).toBe('exploration');
@@ -621,7 +661,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             const ended = page.locator(`${ROOT} .bk-talk[data-bk-ended='patience']`);
             await expect(ended.locator('.bk-talk-end')).toHaveText('Ada Marsh has had enough of talking.');
             expect(await pips(page)).toEqual(['lost', 'off']);
-            await expect(ended.locator('.bk-talk-act')).toHaveText('Tin of good biscuits');
+            await expect(page.locator(`${ROOT} .bk-talk-act`)).toHaveText('Tin of good biscuits');
             await expect(page.locator(`${ROOT} .bk-talk-line, ${ROOT} .bk-talk-actions`)).toHaveCount(0);
             await goToChoicesPage(page, phone);
             await settlePips(page);
@@ -668,25 +708,29 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
                 const ask = page.locator(`${ROOT} .bk-talk-line`, { hasText: 'what is going on here' });
                 const askText = await ask.locator('.bk-plaque-text').textContent();
                 const answer = chooseAnswer(page);
-                await press(page, ask, phone);
+                await pressTalk(page, ask, phone);
                 // The line answers while the model is still writing: the reply is held until the test lets it go.
                 const body = await (await answer).json();
                 expect(asked.length, 'the reply is being written').toBe(1);
                 expect(body.dialogue).toMatchObject({ npc: 'ada', kind: 'ask', reply: null, writing: true });
-                const talk = page.locator(`${ROOT} .bk-talk[data-bk-pending='false']`);
-                await expect(talk.locator('.bk-talk-wait span').first()).toHaveText('Thinking');
-                await expect(talk.locator('.bk-talk-act')).toHaveText(askText);
-                await expect(talk.locator('.bk-spoken-line')).toHaveCount(0);
-                await expect(talk.locator('.bk-say')).toHaveCount(0);
-                await expect(page.locator(`${ROOT} .bk-talk-line:not([disabled])`).first()).toBeVisible();
-                await expect(page.locator(`${ROOT} .bk-talk-leave`)).toBeEnabled();
+                const thinking = page.locator(`${ROOT} .bk-talk-wait`);
+                await expect(thinking.locator('span').first()).toHaveText('Thinking');
+                await expect(page.locator(`${ROOT} .bk-talk-act`)).toHaveText(askText);
+                await expect(page.locator(`${ROOT} :is(.bk-talk, .bk-page[data-bk-page-kind='talk']) .bk-spoken-line`)).toHaveCount(0);
+                const replies = talkReplies(page);
+                await expect(replies).toHaveCount(0);
+                await goToChoice(page, page.locator(`${ROOT} .bk-talk-line:not([disabled])`).first(), phone);
+                const leave = page.locator(`${ROOT} .bk-talk-leave`);
+                await goToChoice(page, leave, phone);
+                await expect(leave).toBeEnabled();
+                await goToChoice(page, thinking, phone);
                 await screenshot(page, info, `dialogue-${device}-written-reply-thinking`);
                 held.open();
                 // The reply lands on the open table through the live stream, no reload.
-                await expect(talk.locator('.bk-say')).toContainText(WRITTEN_REPLY.slice(0, 24), { timeout: 15000 });
-                await expect(page.locator(`${ROOT} .bk-talk .bk-talk-wait`)).toHaveCount(0);
+                await expect(replies.first()).toContainText(WRITTEN_REPLY.slice(0, 24), { timeout: 15000 });
+                await expect(thinking).toHaveCount(0);
                 await expect.poll(async () => (await stored(app)).state.adventure.talk?.reply?.source, { timeout: 15000 }).toBe('model');
-                await goToChoicesPage(page, phone);
+                await openReply(page, phone);
                 await screenshot(page, info, `dialogue-${device}-written-reply-landed`);
                 expect(errors).toEqual([]);
             } finally {
@@ -755,66 +799,60 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
                 await settleCssTransitions(page);
             };
             const check = async name => {
-                // Desktop Casebook Column keeps pages not yet read out of its column, so the
-                // conversation on the Choices page shows once the reader reaches it.
-                await expect(page.locator(`${ROOT} .bk-talk .bk-talk-lines`)).toBeAttached({ timeout: 15000 });
-                await goToChoicesPage(page, phone);
-                await expect(page.locator(`${ROOT} .bk-talk .bk-talk-lines`)).toBeVisible({ timeout: 15000 });
+                const lines = page.locator(`${ROOT} .bk-talk-line`);
+                await expect(lines.first()).toBeAttached({ timeout: 15000 });
+                await goToChoice(page, lines.first(), phone);
                 await settleCssTransitions(page);
                 expect(await layoutProblems(page), `${name} layout problems`).toEqual([]);
                 await screenshot(page, info, `dialogue-${device}-layout-${name}`);
-                // Each part is brought into view the way a person scrolls to it, then hit-tested at its
-                // centre, so a part hidden under the stage, the tab bar or another panel fails.
-                const parts = await page.evaluate(root => {
-                    const tabs = document.querySelector(`${root} .bk-tabs`);
-                    const floor = tabs && tabs.getClientRects().length ? tabs.getBoundingClientRect().top : innerHeight;
-                    const talk = document.querySelector(`${root} .bk-talk`);
-                    const box = talk.getBoundingClientRect();
-                    const targets = [
-                        ...[...talk.querySelectorAll('.bk-talk-line')].map(node => ['line', node]),
-                        ['leave', talk.querySelector('.bk-talk-leave')],
-                        ['show', talk.querySelector('.bk-talk-show')],
-                        ['pips', talk.querySelector('.bk-talk-pips')],
-                        ...[...talk.querySelectorAll('.bk-talk-own button')].filter(node => node.getClientRects().length).map(node => ['own action', node]),
-                    ];
-                    return {
-                        wide: document.documentElement.scrollWidth > innerWidth + 1,
-                        talkInside: box.left >= -0.5 && box.right <= innerWidth + 0.5,
-                        sideways: [...talk.querySelectorAll('*')].filter(node => node.getClientRects().length
-                            && (node.getBoundingClientRect().right > box.right + 0.5 || node.getBoundingClientRect().left < box.left - 0.5)).map(node => node.className),
-                        targets: targets.map(([kind, node]) => {
-                            node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-                            const rect = node.getBoundingClientRect();
-                            const x = rect.left + rect.width / 2;
-                            const y = rect.top + rect.height / 2;
-                            const hit = document.elementFromPoint(x, y);
-                            const pips = kind === 'pips' ? [...node.querySelectorAll('span')].map(pip => {
+                const targets = [
+                    ['pips', page.locator(`${ROOT} .bk-talk-pips`).first()],
+                    ...Array.from({ length: await lines.count() }, (_, i) => ['line', lines.nth(i)]),
+                    ['leave', page.locator(`${ROOT} .bk-talk-leave`)],
+                    ['show', page.locator(`${ROOT} .bk-talk-show`)],
+                    ...Array.from(await page.locator(`${ROOT} .bk-talk-own button:visible`).all(), button => ['own action', button]),
+                ];
+                for (const [kind, control] of targets) {
+                    await goToChoice(page, control, phone);
+                    await control.scrollIntoViewIfNeeded();
+                    await settleCssTransitions(page);
+                    const part = await control.evaluate((node, { root, kind }) => {
+                        const tabs = document.querySelector(`${root} .bk-tabs`);
+                        const floor = tabs?.getClientRects().length ? tabs.getBoundingClientRect().top : innerHeight;
+                        const talk = node.closest('.bk-talk');
+                        const box = talk.getBoundingClientRect();
+                        const rect = node.getBoundingClientRect();
+                        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                        const sideways = [...talk.querySelectorAll('*')].filter(child => {
+                            if (!child.getClientRects().length) return false;
+                            const childBox = child.getBoundingClientRect();
+                            return childBox.right > box.right + 0.5 || childBox.left < box.left - 0.5;
+                        }).map(child => child.className);
+                        return {
+                            wide: document.documentElement.scrollWidth > innerWidth + 1,
+                            talkInside: box.left >= -0.5 && box.right <= innerWidth + 0.5,
+                            sideways,
+                            height: rect.height,
+                            inView: rect.top >= -0.5 && rect.bottom <= floor + 0.5 && rect.left >= -0.5 && rect.right <= innerWidth + 0.5,
+                            onTop: Boolean(hit && (hit === node || node.contains(hit))),
+                            pips: kind === 'pips' ? [...node.querySelectorAll('span')].map(pip => {
                                 const r = pip.getBoundingClientRect();
                                 const style = getComputedStyle(pip);
                                 return r.width >= 8 && r.height >= 8 && style.visibility === 'visible' && Number(style.opacity) > 0.5;
-                            }) : [];
-                            return {
-                                kind,
-                                height: rect.height,
-                                inView: rect.top >= -0.5 && rect.bottom <= floor + 0.5 && rect.left >= -0.5 && rect.right <= innerWidth + 0.5,
-                                onTop: Boolean(hit && (hit === node || node.contains(hit))),
-                                pips,
-                            };
-                        }),
-                    };
-                }, ROOT);
-                expect(parts.wide, `${name} no sideways page scroll`).toBe(false);
-                expect(parts.talkInside, `${name} the conversation stays inside the screen`).toBe(true);
-                expect(parts.sideways, `${name} nothing in the conversation sticks out sideways`).toEqual([]);
-                expect(parts.targets.filter(target => target.kind === 'line').length, `${name} line plaques`).toBeGreaterThan(0);
-                for (const target of parts.targets) {
-                    expect(target.inView, `${name} ${target.kind} scrolls into view`).toBe(true);
-                    expect(target.onTop, `${name} ${target.kind} is not covered`).toBe(true);
-                    if (phone && target.kind !== 'pips') expect(target.height, `${name} ${target.kind} tap target`).toBeGreaterThanOrEqual(44);
+                            }) : [],
+                        };
+                    }, { root: ROOT, kind });
+                    expect(part.wide, `${name} no sideways page scroll`).toBe(false);
+                    expect(part.talkInside, `${name} the conversation stays inside the screen`).toBe(true);
+                    expect(part.sideways, `${name} nothing in the conversation sticks out sideways`).toEqual([]);
+                    expect(part.inView, `${name} ${kind} comes into view`).toBe(true);
+                    expect(part.onTop, `${name} ${kind} is not covered`).toBe(true);
+                    if (phone && kind !== 'pips') expect(part.height, `${name} ${kind} tap target`).toBeGreaterThanOrEqual(44);
+                    if (kind === 'pips') {
+                        expect(part.pips.length, `${name} patience pips`).toBe((await stored(app)).state.adventure.talk.max);
+                        expect(part.pips.every(Boolean), `${name} every pip is visible`).toBe(true);
+                    }
                 }
-                const pipRow = parts.targets.find(target => target.kind === 'pips');
-                expect(pipRow.pips.length, `${name} patience pips`).toBe((await stored(app)).state.adventure.talk.max);
-                expect(pipRow.pips.every(Boolean), `${name} every pip is visible`).toBe(true);
             };
 
             for (const preset of ['phantom-stage', 'cinema-dock', 'standing-stage', 'casebook-column', 'pantheon-plaque', 'classic-adv', 'nvl-overlay', 'storybook-folio', 'tactical-minimal']) {
@@ -833,7 +871,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
                     await expectPageReachesPager(page, `${preset} talk`);
                     const prev = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
                     for (let i = 0; i < 12 && !(await prev.isDisabled()); i += 1) await press(page, prev, phone);
-                    await expect(page.locator(`${ROOT} .bk-page--choices`)).not.toHaveAttribute('data-bk-active', 'true');
+                    await expect(page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`)).toHaveCount(0);
                     await settleCssTransitions(page);
                     await expectPageReachesPager(page, `${preset} story page`);
                     await goToChoicesPage(page, phone);

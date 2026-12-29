@@ -9,7 +9,7 @@ import { castSelectionPath, draftDir, featureRoot } from '../src/boxes-and-kitti
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS, buildFile, importBuild } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToChoice, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { script } from './boxes-and-kitties-kamige-maker-model.js';
 
@@ -278,7 +278,8 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         await begin();
         expect(prompts.at(-1)).toContain('Hazel Thorne');
         await goToChoicesPage(page, phone);
-        const talk = page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: /Talk to Hazel/ });
+        const talk = page.locator(`${ROOT} .bk-page--choices`).getByRole('button', { name: /Talk to Hazel/, includeHidden: true });
+        await goToChoice(page, talk, phone);
         await talk.scrollIntoViewIfNeeded();
         await show('surprise-3-talk');
         await tap(talk);
@@ -307,14 +308,14 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             })).toBeLessThanOrEqual(1);
             await expect(page.locator(`${ROOT} .bk-more-below:visible`)).toHaveCount(0);
             await show('surprise-4-next-choices');
-            const leave = page.locator(`${ROOT} .bk-page[data-bk-active="true"] .bk-talk-leave`);
-            const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
-            while (!await leave.count()) await tap(next);
+            const leave = page.locator(`${ROOT} .bk-talk-leave`);
+            await goToChoice(page, leave, phone);
             await tap(page.getByRole('button', { name: 'Back to the Hall' }));
             await tap(page.getByRole('button', { name: /^Continue / }).first());
             await settled(page);
             await closeStageCard(page, phone);
-            await expect(leave).toBeVisible();
+            await goToChoice(page, leave, phone);
+            await expect(leave).toBeEnabled();
         }
         await journal('Hazel Thorne');
         await show('surprise-5-journal');
