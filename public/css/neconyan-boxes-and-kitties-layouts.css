@@ -355,8 +355,10 @@
   .bk-story-pager .bk-page[data-bk-active='true'] { max-height: 100cqh; }
   :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
   .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
-  /* A strip that wrapped to two rows gives its rows to the words while the card shows. */
-  &:has(.bk-working-dock:not([hidden])) > .bk-strip[data-bk-rows='2'] { display: none; }
+  /* A tight notice in the story column keeps no margin of its own, so a choice fits beside it. */
+  .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty) { order: -1; margin-block: 0; }
+  /* A strip that wrapped to two rows, or the large text it sits in, gives its rows to the words while the card shows. */
+  &:has(.bk-working-dock:not([hidden])) > .bk-strip:is([data-bk-rows='2'], [data-bk-large]) { display: none; }
   /* Large text: one row of icons, the same on every page, leaves the lines their room. */
   @container (width <= 38rem) {
    .bk-left.bk-left { grid-template-columns: minmax(0, 31%) minmax(0, 1fr); }
