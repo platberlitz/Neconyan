@@ -154,7 +154,7 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 65.25 KiB (66,579 B measured) so a short desktop keeps the NVL story, its ruling and its pager inside the first screen.
         // Then to 65.5 KiB (67,029 B measured) so that correction applies only to short, narrow desktops in pages flow, and the Folio notice rule reaches its column.
         // Then to 66.75 KiB (68,173 B measured) so a short desktop gives the NVL page and ruling their room and scrolls the secondary controls below.
-        // Then to 69.75 KiB (70,971 B measured) so a tight sideways notice sits in its story column, shares the shortest screens' control row, keeps open ruling parts and refused moves compact.
+        // Then to 69.75 KiB (71,229 B measured) so a tight sideways notice sits in its story column in pages flow, shares the shortest screens' control row, and keeps split ruling parts compact there without changing refusal text size.
         expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(69.75 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
@@ -785,5 +785,39 @@ describe('Boxes & Kitties budgets', () => {
         expect(notices[0].selectors).toEqual([
             '#bk-root:not([data-bk-flow=\'scroll\'], [data-bk-mode=\'battle\']) [data-bk-small-pages][data-bk-tab=\'story\'] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty)',
         ]);
+    });
+
+    test('attaches the sideways notice, control row and split ruling rules to pages flow on the root itself', () => {
+        const sheet = allStylesheets.find(entry => entry.name === 'neconyan-boxes-and-kitties-layouts.css');
+        const flowRules = [];
+        const refusal = [];
+        const ruling = [];
+        rules(sheet.ast.stylesheet.rules, (rule, media) => {
+            const selectors = rule.selectors ?? [];
+            for (const selector of selectors) {
+                if (!selector.includes('[data-bk-flow=\'pages\']')) continue;
+                if (!/bk-table-notice\[data-bk-tight|bk-left:has\(> \.bk-manuscript > \.bk-table-notice\[data-bk-tight|\.bk-press-refused|\.bk-ruling-more/.test(selector)) continue;
+                flowRules.push({ media, selector });
+                expect(selector).toMatch(/^#bk-root(?:#bk-root)?\[data-bk-flow='pages'\]:not\(\[data-bk-mode='battle'\]\) /);
+            }
+            if (selectors.some(selector => selector.includes('.bk-press-refused')) && media === '(max-height: 430px)') {
+                refusal.push(rule);
+            }
+            if (selectors.some(selector => selector.includes('.bk-ruling-more'))) {
+                ruling.push({ media, selectors, declarations: (rule.declarations ?? []).filter(declaration => declaration.type === 'declaration') });
+            }
+        });
+        expect(flowRules).toHaveLength(7);
+        expect(layoutsStylesheet).not.toMatch(/ \[data-bk-flow='pages'\]/);
+        expect(refusal).toHaveLength(1);
+        expect((refusal[0].declarations ?? []).filter(declaration => declaration.type === 'declaration').map(declaration => [declaration.property, declaration.value]))
+            .toEqual([['padding', '.25rem .5rem']]);
+        expect(ruling).toHaveLength(2);
+        for (const entry of ruling) {
+            expect(entry.media).toBe('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
+            expect(entry.selectors).toHaveLength(1);
+            expect(entry.declarations.map(declaration => declaration.property)).toHaveLength(1);
+        }
+        expect(layoutsStylesheet.match(/\.bk-press-refused \{ padding: \.25rem \.5rem; font-size: \.8125rem; line-height: 1\.25; \}/g)).toHaveLength(1);
     });
 });
