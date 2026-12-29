@@ -118,6 +118,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const boxes = () => [...namesEl.children].map(name => name.getBoundingClientRect());
         const meet = (one, other) => one.left < other.right && one.right > other.left && one.top < other.bottom && one.bottom > other.top;
         const names = boxes();
+        const heading = !phoneQuery?.matches && root?.dataset.bkLayout === 'tactical-minimal' ? titleLines() : [];
         const faces = [];
         let covered = false;
         let below = 0;
@@ -148,7 +149,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
                     .some(part => part && left + part[0] * w < name.right && left + part[1] * w > name.left);
             });
         }
-        if (!covered) return;
+        if (!covered && !names.some(name => heading.some(line => meet(name, line)))) return;
         stage.append(namesEl);
         const seen = node => { const box = node && shown(node) && getComputedStyle(node).opacity !== '0' ? node.getBoundingClientRect() : null; return box?.height ? box : null; };
         const beside = box => box && box.left < room.right && box.right > room.left;
@@ -161,7 +162,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const wanted = Math.min(below + 8, floorOver([page, party]));
         const blocked = (blocks, by = 0) => boxes().some(name => blocks.some(block => meet({ left: name.left, right: name.right, top: name.top + by, bottom: name.bottom + by }, block)));
         place(wanted);
-        if (!blocked(jobs[0]?.phone ? faces : taken)) return;
+        if (!blocked(jobs[0]?.phone ? faces : [...taken, ...heading])) return;
         const widest = Math.max(...boxes().map(name => name.width));
         const frame = (left, right) => {
             namesEl.style.left = `${Math.round(left - room.left)}px`;
@@ -172,22 +173,24 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             // The party's pictures push the row up onto a face: the names stand beside those instead.
             frame(party.right + 6, edges[1]);
             place(Math.min(below + 8, floorOver([page])));
-            if (!blocked(faces)) return;
+            if (!blocked([...faces, ...heading])) return;
         }
         // The nearest clear place: the whole width first, then a column beside the faces.
         const sides = [edges, [edges[0], Math.min(...faces.map(face => face.left)) - 4], [Math.max(...faces.map(face => face.right)) + 4, edges[1]]];
+        const obstacles = [...taken, titleBox(), ...heading].filter(Boolean);
         for (const [left, right] of sides) {
             if (right - left < widest) continue;
             frame(left, right);
             place(wanted);
             const [low, high] = [4, floorOver([page])];
             for (let away = 0; away <= stage.clientHeight; away += 4) {
-                const top = [wanted + away, wanted - away].find(at => at >= low && at <= high && !blocked([...taken, titleBox()].filter(Boolean), at - wanted));
+                const top = [wanted + away, wanted - away].find(at => at >= low && at <= high && !blocked(obstacles, at - wanted));
                 if (top !== undefined) return void place(top);
             }
         }
         for (const edge of ['left', 'right']) namesEl.style.removeProperty(edge);
         place(wanted);
+        if (blocked(heading)) return;
         // With no clear place left, the initials move up instead.
         const badge = slots.find(slot => slot.dataset.bkFit === 'initials' && shown(slot));
         if (!badge) return;
@@ -200,6 +203,12 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const title = plateEl?.querySelector('.bk-scene-title');
         return title && shown(title) ? title.getBoundingClientRect() : null;
     };
+
+    const titleLines = () => [...plateEl?.querySelectorAll('.bk-scene-title, .bk-scene-location') ?? []].filter(shown).flatMap(node => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        return [...words.getClientRects()];
+    });
 
     /** Initials stand where the face would: beside a partner, level with it and clear of the title. */
     const placeInitials = (slot, look) => {

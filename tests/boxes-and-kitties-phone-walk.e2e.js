@@ -372,6 +372,22 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
     });
 }
 
+test('on a wide screen the names stand clear of the place title in Tactical Minimal', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', false);
+    await show(1280, 900, '100%', 'tactical-minimal');
+    const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    await expect(async () => {
+        if (await previous.isEnabled()) await previous.tap();
+        await expect(previous).toBeDisabled({ timeout: 200 });
+    }).toPass({ timeout: 60000, intervals: [50] });
+    await settle(page);
+    await expect(page.locator(`${ROOT} .bk-stage-cast > span`).first()).toBeVisible();
+    await expect(page.locator(`${ROOT} .bk-scene-title`)).toBeVisible();
+    await expect.poll(async () => (await readPage(page)).problems.filter(problem => problem.startsWith('a name covers'))).toEqual([]);
+    await screenshot(page, info, 'names-tactical-minimal-1280x900');
+});
+
 test('a notice that would still cover a face closes to one button, and a tap opens it whole', async ({ app }, info) => {
     test.setTimeout(300000);
     const { page, show } = await openTurn(app, 'kamige', true);
