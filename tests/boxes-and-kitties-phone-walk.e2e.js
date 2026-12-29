@@ -527,6 +527,8 @@ for (const kind of ['kamige', 'campaign']) {
         const { page, show } = await openTurn(app, kind, false);
         const button = page.locator(`${ROOT} .bk-menu-button`);
         const menu = page.locator(`${ROOT} .bk-menu`);
+        // Figures let taps through, so a hit test misses them: here they take taps and fill the scene behind the menu.
+        await page.addStyleTag({ content: '#bk-root .bk-actor-slot { position: fixed !important; inset: 0 !important; width: 100% !important; height: 100% !important; pointer-events: auto !important; }' });
         for (const [w, h] of [[852, 393], [1280, 900]]) {
             for (const layout of LAYOUTS) {
                 const view = `${layout} at ${w}x${h}`;
@@ -540,6 +542,10 @@ for (const kind of ['kamige', 'campaign']) {
                         .some(([x, y]) => !entry.contains(document.elementFromPoint(box.left + box.width * x, box.top + box.height * y)));
                     return covered ? [entry.textContent.trim()] : [];
                 })), { message: `${view}: entries under something else` }).toEqual([]);
+                expect(await menu.evaluate(open => {
+                    const box = open.getBoundingClientRect();
+                    return document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).some(node => node.closest('.bk-actor-slot'));
+                }), `${view}: a figure lies behind the menu`).toBe(true);
                 await button.tap();
                 await expect(menu, view).toBeHidden();
             }
