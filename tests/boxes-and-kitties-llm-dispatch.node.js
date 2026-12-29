@@ -144,7 +144,7 @@ async function begin(accountRoot, scenarioId = 'crown-of-thistles', length = 'sh
     return result.body.campaignId;
 }
 
-async function play(accountRoot, id, { until = () => false, steps = 400 } = {}) {
+async function play(accountRoot, id, { until = () => false, steps = 400, preferEncounter = true } = {}) {
     let sealed = false;
     const stop = subscribe(accountRoot, id, event => {
         if (event.type === 'sealed') sealed = true;
@@ -156,7 +156,8 @@ async function play(accountRoot, id, { until = () => false, steps = 400 } = {}) 
             const { state } = await getCampaign(accountRoot, id);
             if (state.status !== 'active' || until(state)) break;
             if (state.phase === 'awaiting-choice') {
-                const pick = state.choices.encounter ?? state.choices.offered[0];
+                // With preferEncounter false the offered card is picked, so the turn is ordinary and the narration model is asked.
+                const pick = (preferEncounter ? state.choices.encounter : null) ?? state.choices.offered[0] ?? state.choices.encounter;
                 await choose(accountRoot, id, { seq: state.seq, choiceId: pick.id });
             } else if (state.phase === 'awaiting-advance') {
                 await advance(accountRoot, id, { seq: state.seq, advanceId: state.advance.offers[0].id, rest: 0 });
@@ -266,7 +267,7 @@ test('turn, battle, opening, epilogue, polish and power requests all end on a us
     const battleId = await begin(accountRoot, 'the-lantern-below', 'standard');
     await play(accountRoot, battleId, { until: state => (state.battles ?? []).length > 0, steps: 200 });
     const epilogueId = await begin(accountRoot);
-    assert.ok(await play(accountRoot, epilogueId), 'the short campaign reaches its seal');
+    assert.ok(await play(accountRoot, epilogueId, { preferEncounter: false }), 'the short campaign reaches its seal');
 
     const draft = await createDraft(accountRoot, { scenarioId: 'the-lantern-below' });
     await compilePowers(accountRoot, draft.body.draft.id, { revision: 0, typed: 'A harpoon, a lantern and steady hands', tier: 'alley-cat' });
