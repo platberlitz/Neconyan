@@ -187,8 +187,9 @@ async function walk(page, view, faces, told) {
         await expect.poll(async () => {
             read = await readPage(page);
             // A page turn may lay a story out anew. Next then opens the page that starts with the words after the last ones read.
-            const anew = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && last.kind === 'beat' && read.words && read.index > 0;
-            const goesOn = anew && told.startsWith(plain([...words, read.words].join(' ')));
+            // A page count change after a re-fit lands on the words that follow, or on a choice or the waiting card, which have no bubble words to compare.
+            const anew = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0;
+            const goesOn = anew && (read.words ? told.startsWith(plain([...words, read.words].join(' '))) : read.kind !== 'beat');
             return { follows: read.index === (last ? last.index + 1 : 0) || Boolean(goesOn), problems: read.problems };
         }, { message: `${view}, page ${turned + 1}` }).toEqual({ follows: true, problems: [] });
         const [before, after] = [last, read].map(one => one?.counter.split('/')[1].trim());
@@ -503,16 +504,23 @@ test('NVL Overlay keeps the cast readable with large text on a short desktop', a
     async function expectCastClear(withNames = true) {
         const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
         if (withNames) await expect(names.first()).toBeVisible();
-        await expect.poll(() => names.evaluateAll(nodes => nodes.length > 0 && nodes.every(node => {
-            const stage = node.closest('.bk-stage').getBoundingClientRect();
-            const story = node.closest('.bk-left').querySelector('.bk-manuscript').getBoundingClientRect();
-            const words = document.createRange();
-            words.selectNodeContents(node);
-            const lines = [...words.getClientRects()];
-            return lines.length > 0 && lines.every(box => box.left >= stage.left - 1
-                && box.right <= stage.right + 1 && box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1
-                && (box.bottom <= story.top + 1 || box.left >= story.right - 1 || box.right <= story.left + 1));
-        })), 'the names fit on the stage and stand clear of the story').toBe(true);
+        await expect.poll(() => names.evaluateAll((nodes, withNames) => {
+            // A page without the cast is clear too; a name that meets the story says where.
+            if (!nodes.length) return withNames ? 'no names' : '';
+            for (const node of nodes) {
+                const stage = node.closest('.bk-stage').getBoundingClientRect();
+                const story = node.closest('.bk-left').querySelector('.bk-manuscript').getBoundingClientRect();
+                const words = document.createRange();
+                words.selectNodeContents(node);
+                const lines = [...words.getClientRects()];
+                if (!lines.length) return `${node.textContent}: no lines`;
+                const box = lines.find(box => !(box.left >= stage.left - 1
+                    && box.right <= stage.right + 1 && box.top >= stage.top - 1 && box.bottom <= stage.bottom + 1
+                    && (box.bottom <= story.top + 1 || box.left >= story.right - 1 || box.right <= story.left + 1)));
+                if (box) return `${node.textContent} at ${[box.left, box.top, box.right, box.bottom].map(Math.round)} meets the story at ${[story.left, story.top, story.right, story.bottom].map(Math.round)} (stage ${[stage.left, stage.top, stage.right, stage.bottom].map(Math.round)})`;
+            }
+            return '';
+        }, withNames), 'the names fit on the stage and stand clear of the story').toBe('');
     }
 
     await expectCastClear();
@@ -685,7 +693,11 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
             }
             if (kind === 'campaign') {
                 expect(met.buttons, `${layout}: the reroll is met`).toContain(REROLL);
-                expect(met.cards.some(text => text.includes('Battle: Fight')), `${layout}: 'Battle: Fight' stands on one of its pages; pages held ${JSON.stringify(met.cards.map(text => text.slice(0, 80)))}`).toBe(true);
+                const heldNow = await page.locator(`${ROOT} .bk-page[data-bk-active="true"]`).evaluate(slide => JSON.stringify({
+                    text: slide.innerText.slice(0, 400),
+                    kinds: [...slide.querySelectorAll('[class*=plaque], [class*=encounter], [class*=choice], button')].map(node => `${node.tagName.toLowerCase()}.${node.getAttribute('class')}`),
+                }));
+                expect(met.cards.some(text => text.includes('Battle: Fight')), `${layout}: 'Battle: Fight' stands on one of its pages; pages held ${JSON.stringify(met.cards.map(text => text.slice(0, 80)))}; the open page holds ${heldNow}`).toBe(true);
             }
             await screenshot(page, info, `walk-least-room-${kind}-${layout}`);
         }
