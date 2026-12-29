@@ -20,6 +20,7 @@ import {
     isAnimatedEntry,
     modeCounts,
     modeLabel,
+    modeLabelKey,
     randomSlug,
     stepSlug,
 } from './browse.js';
@@ -185,6 +186,12 @@ function button(label, onClick, {
         });
     });
     return node;
+}
+
+/** Text and key of a colour mode. The key in data-i18n keeps the page from looking the plain word up again. */
+function modeCaption(mode, label = modeLabel(mode)) {
+    const key = modeLabelKey(mode);
+    return { text: key ? translate(label, key) : label, 'data-i18n': key };
 }
 
 function themeApplyLabel(translate, name, current = false) {
@@ -851,11 +858,11 @@ function renderBrowseFilters(settings, entries, families, filters) {
         }, {
             className: `menu_button rat-chip${pressed ? ' menu_button_primary' : ''}`,
             focusKey: `mode-${filter.id}`,
-            ariaLabel: `${translate(filter.label)}. ${t`Themes: ${count}`}`,
+            ariaLabel: `${translate(filter.label, modeLabelKey(filter.id))}. ${t`Themes: ${count}`}`,
         });
         chip.setAttribute('aria-pressed', String(pressed));
         chip.append(
-            el('span', { text: filter.label }),
+            el('span', modeCaption(filter.id, filter.label)),
             el('span', { class: 'rat-chip-count', 'aria-hidden': 'true', text: String(count) }),
         );
         chips.append(chip);
@@ -885,11 +892,13 @@ function renderPreviewStage(settings, selected, ordered) {
     const current = selected.slug === settings.theme;
     const position = index === -1
         ? `Not in this filter, ${ordered.length} shown`
-        : `${index + 1} of ${ordered.length}`;
+        : t`${index + 1} of ${ordered.length}`;
     const meta = [...new Set([modeLabel(selected.mode), selected.familyLabel])];
     if (isAnimatedEntry(selected) && !meta.includes('Animated')) {
         meta.push('Animated');
     }
+    // The joined line matches no key, so each part is looked up on its own. The first part is the mode.
+    const metaText = meta.map((label, part) => translate(label, part ? null : modeLabelKey(selected.mode))).join(' · ');
 
     const preview = el('div', { class: 'rat-preview rat-selected-preview' });
     mountPreview(preview, uiState.previewArchetype, selected.theme, settings.options);
@@ -951,7 +960,7 @@ function renderPreviewStage(settings, selected, ordered) {
         el('div', { class: 'rat-preview-stage-head' }, [
             el('div', { class: 'rat-stage-title' }, [
                 el('h4', { id: 'rat_selected_theme_name', text: selected.name, 'data-i18n-ignore': '' }),
-                el('p', { id: 'rat_selected_theme_meta', class: 'rat-stage-meta', text: meta.join(' · ') }),
+                el('p', { id: 'rat_selected_theme_meta', class: 'rat-stage-meta', text: metaText }),
             ]),
             shape,
         ]),
@@ -993,7 +1002,7 @@ function renderThemeCard(settings, entry) {
         'aria-labelledby': headingId,
     });
     const tags = el('span', { class: 'rat-card-tags' }, [
-        el('span', { class: 'rat-card-mode', text: modeLabel(entry.mode) }),
+        el('span', { class: 'rat-card-mode', ...modeCaption(entry.mode) }),
     ]);
     if (isAnimatedEntry(entry)) {
         tags.append(el('span', { class: 'rat-card-mode', 'data-tag': 'animated', text: 'Animated' }));

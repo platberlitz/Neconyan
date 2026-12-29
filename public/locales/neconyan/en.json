@@ -38248,5 +38248,8 @@
   "Catelier could not save this server request.": "Catelier could not save this server request.",
   "Edit lorebooks for character cards here. Read the guide": "Edit lorebooks for character cards here. Read the guide",
   "Open this chat before sharing it.": "Open this chat before sharing it.",
-  "Sharing could not open. Try reloading the page.": "Sharing could not open. Try reloading the page."
+  "Sharing could not open. Try reloading the page.": "Sharing could not open. Try reloading the page.",
+  "scoped.repetition_penalty.light": "Light",
+  "scoped.theme_tone.light": "Light",
+  "scoped.featherless.new_models": "New"
 }

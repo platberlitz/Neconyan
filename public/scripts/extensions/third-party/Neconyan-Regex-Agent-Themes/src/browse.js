@@ -24,6 +24,11 @@ export function modeLabel(mode) {
     return MODE_LABELS[mode] ?? String(mode ?? '');
 }
 
+/** The key of a label whose plain English has a second meaning: "Light" is also a strength ("not strong"). */
+export function modeLabelKey(mode) {
+    return mode === 'light' ? 'scoped.theme_tone.light' : null;
+}
+
 export function isAnimatedEntry(entry) {
     return typeof entry?.motion === 'string' && entry.motion.length > 0;
 }
