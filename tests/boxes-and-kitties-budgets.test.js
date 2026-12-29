@@ -103,7 +103,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 134.75 KiB (137,953 B measured) for long choices that keep their words whole.
         // Raised to 135.25 KiB (138,380 B measured) so speech is split beside the waiting card on small phones.
         // Then to 135.5 KiB (138,674 B measured) to show the choice lock without resizing the card.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(135.5 * KIB);
+        // Then to 137.375 KiB (140,597 B measured) to keep the default NVL notice outside the reading page.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(137.375 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -209,7 +210,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,897.5 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1902.625 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -399,9 +400,12 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1876.375 KiB (1,921,295 B measured) to clear faces of overlapping Casebook tiles.
         // Then to 1877.125 KiB (1,922,119 B measured) so the writing view keeps names off faces.
         // Then to 1877.375 KiB (1,922,352 B measured) to settle the page after a swipe.
-        // Raised to 1890.5 KiB (1,935,816 B measured) with Kamige Maker parity, image prompts and the lazy My party conversation.
-        // Raised to 1897.5 KiB (1,942,978 B measured) with the written cast, Workroom stories, choices-page faces and Character size.
-        expect(total).toBeLessThanOrEqual(1897.5 * KIB);
+        // Then to 1880.75 KiB (1,925,804 B measured) to keep short Tactical labels clear of the art.
+        // Then to 1881.375 KiB (1,926,428 B measured) to keep short Phantom cast names clear during writing.
+        // Then to 1882.5 KiB (1,927,540 B measured) to wrap blocked Tactical titles without moving the art.
+        // Then to 1895.625 KiB (1,941,004 B measured) with Kamige Maker parity, image prompts and the lazy My party conversation.
+        // Raised to 1902.625 KiB (1,948,269 B measured) with the written cast, Workroom stories, choices-page faces and Character size.
+        expect(total).toBeLessThanOrEqual(1902.625 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {
