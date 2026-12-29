@@ -486,9 +486,10 @@ test('NVL Overlay keeps the cast readable with large text on a short desktop', a
     }).toPass({ timeout: 60000, intervals: [50] });
     await expect(active.locator('.bk-roll-strip')).toBeVisible();
 
-    async function expectCastClear() {
+    // The fixture's second page carries no cast row, so only the first page must show the names.
+    async function expectCastClear(withNames = true) {
         const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
-        await expect(names.first()).toBeVisible();
+        if (withNames) await expect(names.first()).toBeVisible();
         await expect.poll(() => names.evaluateAll(nodes => nodes.length > 0 && nodes.every(node => {
             const stage = node.closest('.bk-stage').getBoundingClientRect();
             const story = node.closest('.bk-left').querySelector('.bk-manuscript').getBoundingClientRect();
@@ -505,7 +506,7 @@ test('NVL Overlay keeps the cast readable with large text on a short desktop', a
     await screenshot(page, info, 'names-nvl-overlay-800x600-ruling');
     await next.tap();
     await expect(active.locator('.bk-roll-strip')).toHaveCount(0);
-    await expectCastClear();
+    await expectCastClear(false);
     await screenshot(page, info, 'names-nvl-overlay-800x600-story');
 });
 
