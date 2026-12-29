@@ -1,6 +1,6 @@
 // Parser-only callers render in the registration language until browser locales are ready.
 export let t = (strings, ...values) => String.raw({ raw: strings }, ...values);
-let translate = value => value;
+export let translate = value => value;
 export let helpLocaleReady = false;
 
 export function initSlashCommandHelpLocale(tag, lookup) {

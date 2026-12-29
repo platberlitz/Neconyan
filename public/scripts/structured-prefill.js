@@ -1,5 +1,6 @@
 /** Native Structured Prefill. This module has no browser or server dependencies. */
 import { uiText } from './ui-text.js';
+import { formatLocaleSlots } from './localization-format.js';
 
 export const STRUCTURED_PREFILL_DEFAULTS = Object.freeze({
     enabled: false, output_method: 'schema', hide_prefill_in_display: true, remove_prefill_from_history: false, newline_token: '<NL>', min_chars_after_prefix: 80,
@@ -111,7 +112,7 @@ export function structuredPrefillRequest(payload, settings, type, substitute = v
 
 function range(value, maximum) {
     const match = /^(\d+)(?:-(\d+))?$/.exec(value);
-    if (!match) throw new Error('Use a whole number or a range such as 2-5 in this prefill slot.');
+    if (!match) throw new Error(uiText('Use a whole number or a range such as 2-5 in this prefill slot.'));
     const low = Number(match[1]);
     const high = Number(match[2] ?? match[1]);
     if (low < 1 || high < low || high > maximum) throw new Error(`Prefill slot counts must be between 1 and ${maximum}.`);
@@ -128,12 +129,12 @@ function slotPattern(slot, names, newline) {
         case 'w': case 'words': return words(...range(value, 2000));
         case 'opt': case 'options': {
             const options = [...new Set(value.split(/[|,]/).map(value => value.trim()).filter(Boolean))];
-            if (!options.length || options.length > 50) throw new Error('An options slot needs between 1 and 50 choices.');
+            if (!options.length || options.length > 50) throw new Error(uiText('An options slot needs between 1 and 50 choices.'));
             return `(?:${options.map(escape).join('|')})`;
         }
         case 're': case 'regex': {
             const pattern = value.replace(/^\/(.*)\/[a-z]*$/, '$1').replace(/^\^|\$$/g, '');
-            if (!pattern || pattern.length > 1000) throw new Error('A regex slot needs a pattern of at most 1,000 characters.');
+            if (!pattern || pattern.length > 1000) throw new Error(uiText('A regex slot needs a pattern of at most 1,000 characters.'));
             // Local display matching is bounded by a server-side execution timeout.
             new RegExp(pattern);
             return `(?:${pattern})`;
@@ -153,13 +154,13 @@ function slotPattern(slot, names, newline) {
             const match = /^(-?\d+)-(-?\d+)$/.exec(value);
             const low = Number(match?.[1]); const high = Number(match?.[2]);
             if (!match || !Number.isSafeInteger(low) || !Number.isSafeInteger(high) || high < low || high - low > 1000) {
-                throw new Error('A number slot needs a range containing at most 1,001 integers.');
+                throw new Error(uiText('A number slot needs a range containing at most 1,001 integers.'));
             }
             return `(?:${Array.from({ length: high - low + 1 }, (_, index) => low + index).join('|')})`;
         }
         case 'keep': case 'end': case 'stop': case 'eos': return '';
-        case 'pg': throw new Error('Enable the starter model and choose a connection profile to use [[pg]].');
-        default: throw new Error(`Unknown prefill slot: ${kind}.`);
+        case 'pg': throw new Error(uiText('Enable the starter model and choose a connection profile to use [[pg]].'));
+        default: throw new Error(formatLocaleSlots(uiText('Unknown prefill slot: ${0}.'), kind));
     }
 }
 
@@ -171,7 +172,7 @@ export function prefillParts(template) {
         if (start < 0) { parts.push({ text: template.slice(position) }); break; }
         if (start > position) parts.push({ text: template.slice(position, start) });
         let end = template.indexOf(']]', start + 2);
-        if (end < 0) throw new Error('Close each prefill slot with ]].');
+        if (end < 0) throw new Error(uiText('Close each prefill slot with ]].'));
         while (template[end + 2] === ']') end++;
         parts.push({ slot: template.slice(start + 2, end) }); position = end + 2;
     }
@@ -181,13 +182,13 @@ export function prefillParts(template) {
 export function compileStructuredPrefill(template, settings, names = [], { literal: literalTemplate = false, generated = '' } = {}) {
     const config = structuredPrefillSettings(settings);
     template = normalise(template);
-    if (template.length > 16000 || config.anti_slop_ban_list.length > 4000) throw new Error('The prefill template or banned-word list is too long.');
+    if (template.length > 16000 || config.anti_slop_ban_list.length > 4000) throw new Error(uiText('The prefill template or banned-word list is too long.'));
     let token = config.newline_token;
     if (!token || token.includes('\n') || token.includes('\r') || template.includes(token) || generated.includes(token)) {
         token = '<NL>'; let index = 1;
         while (template.includes(token) || generated.includes(token)) token = `<NL${++index}>`;
     }
-    if (token.length > 32) throw new Error('The newline marker must be at most 32 characters.');
+    if (token.length > 32) throw new Error(uiText('The newline marker must be at most 32 characters.'));
     const newline = `(?:${escape(token)}|\\n)`;
     const literal = value => value.split('\n').map(escape).join(newline);
     let prefix = ''; let hidden = null; let ended = false;
@@ -208,12 +209,12 @@ export function compileStructuredPrefill(template, settings, names = [], { liter
     const alternatives = banned.map(value => /^[\p{L}\p{N}]/u.test(value) ? `(?:^|[^A-Za-z0-9_])${folded(value)}` : folded(value));
     const guard = banned.length ? `(?!(?:[\\s\\S])*(?:${alternatives.join('|')}))` : '';
     const pattern = `^${guard}(?:${prefix})${ended ? '\\s*' : `[\\s\\S]{${config.min_chars_after_prefix},}`}$`;
-    if (pattern.length > 32000) throw new Error('The compiled prefill pattern is too long.');
+    if (pattern.length > 32000) throw new Error(uiText('The compiled prefill pattern is too long.'));
     // Slots can be valid alone and clash when combined, such as duplicate named groups.
     try {
         new RegExp(pattern);
     } catch (error) {
-        throw new Error('This prefill template creates an invalid combined pattern. Check the regex slots, especially duplicate named groups.', { cause: error });
+        throw new Error(uiText('This prefill template creates an invalid combined pattern. Check the regex slots, especially duplicate named groups.'), { cause: error });
     }
     const displayPattern = config.hide_prefill_in_display || config.remove_prefill_from_history ? hidden ?? prefix : '';
     const hiddenTemplate = displayPattern ? displayPattern : null;

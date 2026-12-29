@@ -9,6 +9,7 @@ import { getTokenCountAsync } from '../tokenizers.js';
 import { createThumbnail, isValidUrl } from '../utils.js';
 import { resolveProfileProxy, resolveProfileRequestOverrides, resolveProfileServiceTier } from '../connection-profile-request.js';
 import { uiText } from '../ui-text.js';
+import { formatLocaleSlots } from '../localization-format.js';
 
 /**
  * Loads the completion preset a connection profile points at.
@@ -199,7 +200,7 @@ export async function getMultimodalCaption(base64Img, prompt) {
     });
 
     if (!apiResult.ok) {
-        throw new Error('Failed to caption image via Multimodal API.');
+        throw new Error(uiText('Failed to caption image via Multimodal API.'));
     }
 
     const { caption } = await apiResult.json();
@@ -213,27 +214,27 @@ function throwIfInvalidModel(useReverseProxy) {
     const multimodalApi = extension_settings.caption.multimodal_api;
 
     if (altEndpointEnabled && ['llamacpp', 'ooba', 'koboldcpp', 'vllm', 'ollama'].includes(multimodalApi) && !altEndpointUrl) {
-        throw new Error('Secondary endpoint URL is not set.');
+        throw new Error(uiText('Secondary endpoint URL is not set.'));
     }
 
     if (multimodalApi === 'openai' && !secret_state[SECRET_KEYS.OPENAI] && !useReverseProxy) {
-        throw new Error('OpenAI API key is not set.');
+        throw new Error(uiText('OpenAI API key is not set.'));
     }
 
     if (multimodalApi === 'openrouter' && !secret_state[SECRET_KEYS.OPENROUTER]) {
-        throw new Error('OpenRouter API key is not set.');
+        throw new Error(uiText('OpenRouter API key is not set.'));
     }
 
     if (multimodalApi === 'anthropic' && !secret_state[SECRET_KEYS.CLAUDE] && !useReverseProxy) {
-        throw new Error('Anthropic (Claude) API key is not set.');
+        throw new Error(uiText('Anthropic (Claude) API key is not set.'));
     }
 
     if (multimodalApi === 'groq' && !secret_state[SECRET_KEYS.GROQ]) {
-        throw new Error('Groq API key is not set.');
+        throw new Error(uiText('Groq API key is not set.'));
     }
 
     if (multimodalApi === 'google' && !secret_state[SECRET_KEYS.MAKERSUITE] && !useReverseProxy) {
-        throw new Error('Google AI Studio API key is not set.');
+        throw new Error(uiText('Google AI Studio API key is not set.'));
     }
 
     if (multimodalApi === 'vertexai' && !useReverseProxy) {
@@ -243,101 +244,101 @@ function throwIfInvalidModel(useReverseProxy) {
         if (authMode === 'express') {
             // Express mode requires API key
             if (!secret_state[SECRET_KEYS.VERTEXAI]) {
-                throw new Error('Google Vertex AI API key is not set for Express mode.');
+                throw new Error(uiText('Google Vertex AI API key is not set for Express mode.'));
             }
         } else if (authMode === 'full') {
             // Full mode requires Service Account JSON and region settings
             if (!secret_state[SECRET_KEYS.VERTEXAI_SERVICE_ACCOUNT]) {
-                throw new Error('Service Account JSON is required for Vertex AI Full mode. Please validate and save your Service Account JSON.');
+                throw new Error(uiText('Service Account JSON is required for Vertex AI Full mode. Please validate and save your Service Account JSON.'));
             }
             if (!oai_settings.vertexai_region) {
-                throw new Error('Region is required for Vertex AI Full mode.');
+                throw new Error(uiText('Region is required for Vertex AI Full mode.'));
             }
         }
     }
 
     if (multimodalApi === 'mistral' && !secret_state[SECRET_KEYS.MISTRALAI] && !useReverseProxy) {
-        throw new Error('Mistral AI API key is not set.');
+        throw new Error(uiText('Mistral AI API key is not set.'));
     }
 
     if (multimodalApi === 'cohere' && !secret_state[SECRET_KEYS.COHERE]) {
-        throw new Error('Cohere API key is not set.');
+        throw new Error(uiText('Cohere API key is not set.'));
     }
 
     if (multimodalApi === 'xai' && !secret_state[SECRET_KEYS.XAI] && !useReverseProxy) {
-        throw new Error('xAI API key is not set.');
+        throw new Error(uiText('xAI API key is not set.'));
     }
 
     if (multimodalApi === 'ollama' && !textgenerationwebui_settings.server_urls[textgen_types.OLLAMA] && !altEndpointEnabled) {
-        throw new Error('Ollama server URL is not set.');
+        throw new Error(uiText('Ollama server URL is not set.'));
     }
 
     if (multimodalApi === 'ollama' && multimodalModel === 'ollama_current' && !textgenerationwebui_settings.ollama_model) {
-        throw new Error('Ollama model is not set.');
+        throw new Error(uiText('Ollama model is not set.'));
     }
 
     if (multimodalApi === 'ollama' && multimodalModel === 'ollama_custom' && !extension_settings.caption.ollama_custom_model) {
-        throw new Error('Ollama custom model tag is not set.');
+        throw new Error(uiText('Ollama custom model tag is not set.'));
     }
 
     if (multimodalApi === 'llamacpp' && !textgenerationwebui_settings.server_urls[textgen_types.LLAMACPP] && !altEndpointEnabled) {
-        throw new Error('LlamaCPP server URL is not set.');
+        throw new Error(uiText('LlamaCPP server URL is not set.'));
     }
 
     if (multimodalApi === 'ooba' && !textgenerationwebui_settings.server_urls[textgen_types.OOBA] && !altEndpointEnabled) {
-        throw new Error('Text Generation WebUI server URL is not set.');
+        throw new Error(uiText('Text Generation WebUI server URL is not set.'));
     }
 
     if (multimodalApi === 'koboldcpp' && !textgenerationwebui_settings.server_urls[textgen_types.KOBOLDCPP] && !altEndpointEnabled) {
-        throw new Error('KoboldCpp server URL is not set.');
+        throw new Error(uiText('KoboldCpp server URL is not set.'));
     }
 
     if (multimodalApi === 'vllm' && !textgenerationwebui_settings.server_urls[textgen_types.VLLM] && !altEndpointEnabled) {
-        throw new Error('vLLM server URL is not set.');
+        throw new Error(uiText('vLLM server URL is not set.'));
     }
 
     if (multimodalApi === 'vllm' && multimodalModel === 'vllm_current' && !textgenerationwebui_settings.vllm_model) {
-        throw new Error('vLLM model is not set.');
+        throw new Error(uiText('vLLM model is not set.'));
     }
 
     if (multimodalApi === 'custom' && !oai_settings.custom_url) {
-        throw new Error('Custom API URL is not set.');
+        throw new Error(uiText('Custom API URL is not set.'));
     }
 
     if (multimodalApi === 'custom' && multimodalModel === 'custom_custom' && !extension_settings.caption.custom_model) {
-        throw new Error('Custom OpenAI-compatible Model ID is not set.');
+        throw new Error(uiText('Custom OpenAI-compatible Model ID is not set.'));
     }
 
     if (multimodalApi === 'aimlapi' && !secret_state[SECRET_KEYS.AIMLAPI]) {
-        throw new Error('AI/ML API key is not set.');
+        throw new Error(uiText('AI/ML API key is not set.'));
     }
 
     if (multimodalApi === 'moonshot' && !secret_state[SECRET_KEYS.MOONSHOT]) {
-        throw new Error('Moonshot AI API key is not set.');
+        throw new Error(uiText('Moonshot AI API key is not set.'));
     }
 
     if (multimodalApi === 'nanogpt' && !secret_state[SECRET_KEYS.NANOGPT]) {
-        throw new Error('NanoGPT API key is not set.');
+        throw new Error(uiText('NanoGPT API key is not set.'));
     }
 
     if (multimodalApi === 'electronhub' && !secret_state[SECRET_KEYS.ELECTRONHUB]) {
-        throw new Error('Electron Hub API key is not set.');
+        throw new Error(uiText('Electron Hub API key is not set.'));
     }
 
     if (multimodalApi === 'chutes' && !secret_state[SECRET_KEYS.CHUTES]) {
-        throw new Error('Chutes API key is not set.');
+        throw new Error(uiText('Chutes API key is not set.'));
     }
 
     if (multimodalApi === 'zai' && !secret_state[SECRET_KEYS.ZAI]) {
-        throw new Error('Z.AI API key is not set.');
+        throw new Error(uiText('Z.AI API key is not set.'));
     }
 
     if (multimodalApi === 'pollinations' && !secret_state[SECRET_KEYS.POLLINATIONS]) {
-        throw new Error('Pollinations API key is not set.');
+        throw new Error(uiText('Pollinations API key is not set.'));
     }
 
     if (multimodalApi === 'workers_ai' && (!secret_state[SECRET_KEYS.WORKERS_AI] || !oai_settings.workers_ai_account_id)) {
-        throw new Error('Workers AI API key or account ID is not set.');
+        throw new Error(uiText('Workers AI API key or account ID is not set.'));
     }
 }
 
@@ -384,7 +385,7 @@ export function isWebLlmSupported() {
  */
 export async function generateWebLlmChatPrompt(messages, params = {}) {
     if (!isWebLlmSupported()) {
-        throw new Error('WebLLM extension is not installed.');
+        throw new Error(uiText('WebLLM extension is not installed.'));
     }
 
     console.debug('WebLLM chat completion request:', messages, params);
@@ -490,7 +491,7 @@ export class ConnectionManagerRequestService {
             switch (selectedApiMap.selected) {
                 case 'openai': {
                     if (!selectedApiMap.source) {
-                        throw new Error(`API type ${selectedApiMap.selected} does not support chat completions`);
+                        throw new Error(formatLocaleSlots(uiText('API type ${0} does not support chat completions'), selectedApiMap.selected));
                     }
 
                     const reverseProxyFields = getChatCompletionProfileReverseProxy(profile, selectedApiMap.source);
@@ -546,7 +547,7 @@ export class ConnectionManagerRequestService {
                 }
                 case 'textgenerationwebui': {
                     if (!selectedApiMap.type) {
-                        throw new Error(`API type ${selectedApiMap.selected} does not support text completions`);
+                        throw new Error(formatLocaleSlots(uiText('API type ${0} does not support text completions'), selectedApiMap.selected));
                     }
 
                     return await context.TextCompletionService.processRequest({
@@ -634,7 +635,7 @@ export class ConnectionManagerRequestService {
      */
     static getProfile(profileId) {
         const profile = SillyTavern.getContext().extensionSettings.connectionManager.profiles.find((p) => p.id === profileId);
-        if (!profile) throw new Error(`Profile not found (ID: ${profileId})`);
+        if (!profile) throw new Error(formatLocaleSlots(uiText('Profile not found (ID: ${0})'), String(profileId)));
         return profile;
     }
 
@@ -694,10 +695,10 @@ export class ConnectionManagerRequestService {
      */
     static validateProfile(profile) {
         if (!profile) {
-            throw new Error('Could not find profile.');
+            throw new Error(uiText('Could not find profile.'));
         }
         if (!profile.api) {
-            throw new Error('Select a connection profile that has an API');
+            throw new Error(uiText('Select a connection profile that has an API'));
         }
 
         const context = SillyTavern.getContext();
@@ -706,7 +707,7 @@ export class ConnectionManagerRequestService {
             throw new Error(`Unknown API type ${profile.api}`);
         }
         if (!Object.hasOwn(this.getAllowedTypes(), selectedApiMap.selected)) {
-            throw new Error(`API type ${selectedApiMap.selected} is not supported. Supported types: ${Object.values(this.getAllowedTypes()).join(', ')}`);
+            throw new Error(formatLocaleSlots(uiText('API type ${0} is not supported. Supported types: ${1}'), selectedApiMap.selected, Object.values(this.getAllowedTypes()).join(', ')));
         }
 
         return selectedApiMap;

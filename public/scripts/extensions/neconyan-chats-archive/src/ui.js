@@ -581,6 +581,9 @@ function buildRoot(ctx, state) {
     browseStrip.setAttribute('aria-label', tr(ctx, 'Browse options'));
     const savedViewField = selectControl(ctx, 'Saved view', [['', 'Current view']], 'sbca-view-setting sbca-saved-view');
     const groupField = selectControl(ctx, 'Group', GROUP_OPTIONS, 'sbca-view-setting');
+    // One plain list without groups, not the flat look the same word names elsewhere.
+    const flatOption = groupField.select.querySelector('option[value="flat"]');
+    if (flatOption) flatOption.textContent = ctx.translate?.('Flat', 'scoped.chat_archive.flat', { fallbackKey: 'Flat' }) ?? 'Flat';
     const densityField = selectControl(ctx, 'Density', DENSITY_OPTIONS, 'sbca-view-setting');
     const sort = document.createElement('input');
     sort.type = 'hidden';

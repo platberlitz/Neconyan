@@ -311,7 +311,7 @@ class ElevenLabsTtsProvider {
             headers: getRequestHeaders({ omitContentType: true }),
         });
         if (!response.ok) {
-            throw new Error(`HTTP ${response.status}. See server console for details.`);
+            throw new Error(formatLocaleSlots(uiText('HTTP ${0}. See server console for details.'), response.status));
         }
         const responseJson = await response.json();
         return responseJson.voices;

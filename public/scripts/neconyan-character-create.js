@@ -2,6 +2,7 @@ import { getOneCharacter, getRequestHeaders, printCharactersDebounced } from '..
 import { getCharacterChatName } from './character-names.js';
 import { getExtensionCapability } from './neconyan-conversation/extension-capabilities.js';
 import { normaliseCharacterDraft } from './neconyan-character-draft.js';
+import { uiText } from './ui-text.js';
 
 /** Save an already reviewed draft through the existing character creation route. */
 export async function saveCharacterDraft(input, guard, enqueue = task => task()) {
@@ -14,13 +15,13 @@ export async function saveCharacterDraft(input, guard, enqueue = task => task())
         if (!qig?.generateImage) throw new Error('Enable Quick Image Gen and configure an image provider first.');
         const entry = await qig.generateImage(avatarPrompt, '', { character: { ...fields, data: fields }, characterName: getCharacterChatName({ data: fields }), signal: guard.signal });
         guard.assert();
-        if (!entry?.url) throw new Error('Quick Image Gen returned no avatar.');
+        if (!entry?.url) throw new Error(uiText('Quick Image Gen returned no avatar.'));
         const url = new URL(entry.url, location.href);
-        if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== location.origin) throw new Error('Quick Image Gen must return a local image.');
+        if (!['data:', 'blob:'].includes(url.protocol) && url.origin !== location.origin) throw new Error(uiText('Quick Image Gen must return a local image.'));
         const response = await fetch(url.href, { signal: guard.signal });
-        if (!response.ok) throw new Error('The generated avatar could not be loaded.');
+        if (!response.ok) throw new Error(uiText('The generated avatar could not be loaded.'));
         image = await response.blob();
-        if (!/^image\/(png|jpeg|webp)$/.test(image.type) || image.size > 20 * 1024 * 1024) throw new Error('The generated avatar must be a PNG, JPEG or WebP under 20 MiB.');
+        if (!/^image\/(png|jpeg|webp)$/.test(image.type) || image.size > 20 * 1024 * 1024) throw new Error(uiText('The generated avatar must be a PNG, JPEG or WebP under 20 MiB.'));
     }
     return enqueue(async () => {
         guard.assert();

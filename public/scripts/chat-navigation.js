@@ -12,6 +12,7 @@ import { conversationState } from './neconyan-conversation/state.js';
 import { getActiveConversationBranch, getConversationPersonaId, getRawConversationThreadKey, isConversationThreadKeyForPersona } from './neconyan-conversation/context.js';
 import { getConversationSavedSnapshot, refreshConversationStore, waitForConversationEdits } from './neconyan-conversation/store-sync.js';
 import { selectConversationThread } from './neconyan-conversation/chrome.js';
+import { uiText } from './ui-text.js';
 
 let initialized = false;
 let accountStamp = null;
@@ -46,7 +47,7 @@ async function post(action, body = {}) {
         signal: AbortSignal.any([accountAbort.signal, AbortSignal.timeout(30000)]),
     });
     if (!currentAccount()) throw cancelled();
-    if (!response.ok) throw Object.assign(new Error('The chat could not be opened.'), { status: response.status });
+    if (!response.ok) throw Object.assign(new Error(uiText('The chat could not be opened.')), { status: response.status });
     const value = await response.json();
     if (!currentAccount()) throw cancelled();
     return value;

@@ -109,6 +109,7 @@ import { delayWithAbort, isSlashCommandText } from './slash-commands/SlashComman
 import { localizeMessage, t, translate } from './i18n.js';
 import { confirmDelete } from './litterbox-policy.js';
 import { shownError } from './shown-error.js';
+import { formatLocaleSlots } from './localization-format.js';
 import { kai_settings } from './kai-settings.js';
 import { instruct_presets, selectContextPreset, selectInstructPreset } from './instruct-mode.js';
 import { debounce_timeout, SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
@@ -7240,10 +7241,10 @@ async function executeSlashCommandsWithOptions(text, options = {}) {
                 const ex = e;
                 const toast = `
                     <div>${escapeHtml(ex.message)}</div>
-                    <div>Line: ${ex.line} Column: ${ex.column}</div>
+                    <div>${formatLocaleSlots(translate('Line: ${0} Column: ${1}'), ex.line, ex.column)}</div>
                     <pre style="text-align:left;">${escapeHtml(ex.hint)}</pre>
                     `;
-                const clickHint = '<p>Click to see details</p>';
+                const clickHint = `<p>${t`Click to see details`}</p>`;
                 toastr.error(
                     `${toast}${clickHint}`,
                     'SlashCommandExecutionError',

@@ -1,5 +1,7 @@
+import { uiText } from '../../../ui-text.js';
+
 // Neconyan: Chatroom feed lines, shared by the card, the panel and the reply flow.
-// Kept free of imports so the line rules can be tested on their own.
+// Its only import is the text marker, so the line rules can be tested on their own.
 
 export const CHATROOM_REPLY_CONTEXT_ROWS = 40;
 export const CHATROOM_REPLY_KEEP_ROWS = 40;
@@ -372,7 +374,7 @@ export function mergeChatroomReplyFeed({ previousContent = '', replyContent = ''
     }
 
     if (!newRows.some(row => !isChatroomAttachedRow(row))) {
-        throw new Error('The chatroom answered without any new posts. Try sending the reply again.');
+        throw new Error(uiText('The chatroom answered without any new posts. Try sending the reply again.'));
     }
 
     return [

@@ -237,7 +237,7 @@ export class CreatorSession {
         // The stored copy is also the frozen snapshot this queued save sends.
         const draft = this.remember();
         const action = async () => {
-            if (this.draft?.id !== id) throw new Error('The draft changed before it could be saved.');
+            if (this.draft?.id !== id) throw new Error(uiText('The draft changed before it could be saved.'));
             await this.saveGlobalSettings();
             const result = await this.request('save', { draft, expectedRevision: this.revision, saveId: sent, unconfirmed: this.unconfirmed }, { keepalive });
             this.revision = result.revision;

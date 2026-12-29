@@ -310,3 +310,25 @@ for (const partial of ['Nova: unfinished [selfie: ocean] [reminder: 1h | later]'
         assert.equal(getJob(f.directories, f.job.id).error.code, 'GENERATION_BLOCKED');
     }
 });
+
+test('assistant knowledge budget uses declared context limit without subtracting reply_max_tokens', async t => {
+    const f = await fixture(t);
+    const request = { user: { profile: { handle: 'tester' }, directories: f.directories } };
+    const target = captureConversationTarget(request, { avatar: f.avatar, personaId: '', groupId: '', branchId: 'main' });
+    const setMaxContext = maxContext => {
+        const settings = JSON.parse(fs.readFileSync(f.settingsFile, 'utf8'));
+        settings._version += 1;
+        settings.oai_settings = { ...settings.oai_settings, openai_max_context: maxContext };
+        fs.writeFileSync(f.settingsFile, JSON.stringify(settings));
+        const current = readConversationTarget(request, target);
+        return buildConversationParticipantSnapshot(request, current, target, { avatar: f.avatar }, {
+            binding: captureChatProfile(f.directories, 'saved'), directive: '', timeZone: 'UTC',
+        });
+    };
+    for (const maxContext of [8192, 16384]) {
+        const snapshot = await setMaxContext(maxContext);
+        assert.equal(snapshot.assistantKnowledgeTokens, 2048);
+        assert.match(snapshot.messages[0].content, /Dialogue Colors/);
+    }
+    await assert.rejects(setMaxContext(50), /does not fit/);
+});

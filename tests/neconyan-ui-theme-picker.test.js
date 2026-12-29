@@ -1,8 +1,9 @@
-import { describe, expect, test } from '@jest/globals';
+import { afterEach, describe, expect, test } from '@jest/globals';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { deriveUiThemePreview, identifyShippedUiTheme, uiThemeCaption } from '../public/scripts/neconyan-ui-theme-picker.js';
+import { createUiThemePicker, deriveUiThemePreview, identifyShippedUiTheme, uiThemeCaption } from '../public/scripts/neconyan-ui-theme-picker.js';
 import { contrastRatio } from '../public/scripts/theme-contrast.js';
+import { installPage } from './localized-page-helpers.js';
 
 const directory = new URL('../default/content/themes/', import.meta.url);
 const themes = readdirSync(directory).filter(name => name.endsWith('.json'))
@@ -61,5 +62,46 @@ describe('automatic UI theme previews', () => {
         const changed = deriveUiThemePreview({ ...theme, blur_tint_color: 'rgb(250, 245, 240)' });
         expect(changed.tone).toBe('light');
         expect(changed.surface).not.toBe(preview.surface);
+    });
+});
+
+describe('the tone captions of the theme picker', () => {
+    let page;
+    afterEach(() => page.remove());
+
+    const german = {
+        dictionary: { All: 'Alle', Dark: 'Dunkel', Light: 'Leicht' },
+        scoped: { 'scoped.theme_tone.light': 'Hell' },
+    };
+    const shown = [themes.find(theme => theme.name === 'Neconyan Calico Dark'), themes.find(theme => theme.name === 'Neconyan Calico')];
+
+    /** The captions after the page's own translation pass. */
+    function captions(tables, { loaded = true } = {}) {
+        page = installPage(tables);
+        const host = page.document.createElement('div');
+        createUiThemePicker(host, { onSelect() {}, translate: loaded ? page.translate : text => text }).update(shown, 'Neconyan Calico');
+        page.localize(host);
+        const filters = host.all(node => node.className === 'nn-ui-theme-filter');
+        return {
+            filters: filters.map(node => node.textContent),
+            values: filters.map(node => node.dataset.tone),
+            cards: host.all(node => node.className === 'nn-ui-theme-meta').map(node => node.childNodes[0].textContent),
+        };
+    }
+
+    test.each([
+        ['after the language has loaded', true],
+        ['before the language has loaded', false],
+    ])('say bright, not "not strong", when the picker is built %s', (_, loaded) => {
+        const { filters, values, cards } = captions(german, { loaded });
+        expect(filters).toEqual(['Alle', 'Dunkel', 'Hell']);
+        expect(cards).toEqual(['Dunkel', 'Hell']);
+        expect(values).toEqual(['all', 'dark', 'light']);
+    });
+
+    test('keep their English', () => {
+        const { filters, cards } = captions({ dictionary: {}, scoped: {} });
+        expect(filters).toEqual(['All', 'Dark', 'Light']);
+        expect(cards).toEqual(['Dark', 'Light']);
     });
 });

@@ -1453,7 +1453,7 @@ async function showAttributionReviewDialog(opener) {
                 { value: 'edit', label: 'Edit and accept', disabled: presentation.stale },
                 { value: 'reject', label: 'Keep current/reject', disabled: presentation.stale },
                 { value: 'jump', label: 'Jump to message', disabled: presentation.messageIndex < 0 },
-                { value: 'next', label: 'Next' },
+                { value: 'next', label: translate('Next', 'scoped.pager.next', { fallbackKey: 'Next' }) },
                 { value: 'accept-all', label: 'Accept all proposed' },
                 { value: 'accept-high', label: 'Accept all high-confidence' },
                 ...(presentation.stale ? [{ value: 'dismiss', label: 'Dismiss stale', primary: true }] : []),

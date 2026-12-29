@@ -2,6 +2,7 @@ import { reloadCurrentChat, saveChatConditional, saveSettings } from '../../../s
 import { getContext } from '../../extensions.js';
 import { getCurrentUserHandle } from '../../user.js';
 import { getOperationClient, mountOperationRecovery } from '../../operations-client.js';
+import { uiText } from '../../ui-text.js';
 
 let refreshing = 0;
 const active = new Map();
@@ -9,16 +10,16 @@ export const isTranslationRefresh = () => refreshing > 0;
 
 function locator(context) {
     const chat = context.getCurrentChatId();
-    if (!chat) throw new Error('Open a saved chat before translating messages.');
+    if (!chat) throw new Error(uiText('Open a saved chat before translating messages.'));
     if (context.groupId != null) return { group: true, chat };
     const avatar = context.characters?.[context.characterId]?.avatar;
-    if (!avatar) throw new Error('The selected character is unavailable.');
+    if (!avatar) throw new Error(uiText('The selected character is unavailable.'));
     return { group: false, avatar, chat };
 }
 
 function selectedMessage(context, index) {
     const row = context.chat[index];
-    if (!row) throw new Error('The selected message no longer exists.');
+    if (!row) throw new Error(uiText('The selected message no longer exists.'));
     return { index, original: row.mes, swipeId: row.swipe_id ?? null, reasoning: row.extra?.reasoning ?? null };
 }
 
@@ -51,13 +52,13 @@ export async function translateSaved(input, { signal, automatic = false } = {}) 
         const record = await client.run('translation', body, { scope, signal, prepareInput: async value => {
             if (getCurrentUserHandle() !== owner || JSON.stringify(locator(getContext())) !== JSON.stringify(capturedLocator)
                 || selected && JSON.stringify(selectedMessage(getContext(), selected.index)) !== JSON.stringify(selected)) {
-                throw new Error('The selected chat, message or swipe changed before translation was accepted.');
+                throw new Error(uiText('The selected chat, message or swipe changed before translation was accepted.'));
             }
-            if (!automatic && !await saveSettings(0, { returnResult: true })) throw new Error('Save the translation settings before translating.');
+            if (!automatic && !await saveSettings(0, { returnResult: true })) throw new Error(uiText('Save the translation settings before translating.'));
             await saveChatConditional({ throwOnError: true, throwOnPromptError: true });
             if (getCurrentUserHandle() !== owner || JSON.stringify(locator(getContext())) !== JSON.stringify(capturedLocator)
                 || selected && JSON.stringify(selectedMessage(getContext(), selected.index)) !== JSON.stringify(selected)) {
-                throw new Error('The selected chat, message or swipe changed while it was being saved.');
+                throw new Error(uiText('The selected chat, message or swipe changed while it was being saved.'));
             }
             observedChat = JSON.stringify(getContext().chat);
             return value;

@@ -1005,8 +1005,8 @@ router.post('/message/send', asyncRoute(async (request, response) => {
             userDirectories: request.user.directories,
         });
         const generationSettings = request.body.generation?.payload || request.body.generation?.body || request.body.generation;
-        const inputLimit = Number(generationSettings?.max_context ?? generationSettings?.openai_max_context ?? generationSettings?.context_length)
-            - Number(generationSettings?.max_completion_tokens ?? generationSettings?.max_tokens ?? settings.reply_max_tokens);
+        const contextLimit = Number(generationSettings?.max_context ?? generationSettings?.openai_max_context ?? generationSettings?.context_length);
+        const inputLimit = contextLimit - Number(generationSettings?.max_completion_tokens ?? generationSettings?.max_tokens ?? settings.reply_max_tokens);
         const lorebook = await captureConversationLorebook({
             directories: request.user.directories,
             name: settings.lorebook_override,
@@ -1026,7 +1026,7 @@ router.post('/message/send', asyncRoute(async (request, response) => {
             context: { lorebook },
         });
         const knowledge = await buildAssistantKnowledge({ character, messages: branch.messages,
-            maxTokens: getAssistantKnowledgeBudget(inputLimit) });
+            maxTokens: getAssistantKnowledgeBudget(Number.isFinite(contextLimit) && contextLimit > 0 ? contextLimit : undefined) });
         if (knowledge.text) systemPrompt += '\n\n' + knowledge.text;
         const { backend, payload } = buildGenerationRequestBody(
             request.body.generation,

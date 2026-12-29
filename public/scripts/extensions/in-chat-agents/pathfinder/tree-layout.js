@@ -1,5 +1,6 @@
 import { createTreeNode, getRuntimeNodeId } from './tree-store.js';
 import { LAYOUT_KEY, isRecord, getLayoutData, isValidLayout, readTreeLayout, getEntryPlacement } from './layout-data.js';
+import { uiText } from '../../../ui-text.js';
 
 export { LAYOUT_KEY, readTreeLayout, getEntryPlacement };
 const MAX_NODES = 2048;
@@ -26,7 +27,7 @@ export function syncBookLayoutMetadata(bookData) {
     if (layout === undefined) return;
     if ((bookData.extensions !== undefined && !isRecord(bookData.extensions))
         || (bookData.originalData?.extensions !== undefined && !isRecord(bookData.originalData.extensions))) {
-        throw new Error('Invalid format found inside the lorebook\u2019s additional data; unable to save while preserving.');
+        throw new Error(uiText('Invalid format found inside the lorebook\u2019s additional data; unable to save while preserving.'));
     }
     bookData.extensions ??= {};
     bookData.extensions[LAYOUT_KEY] = structuredClone(layout);
@@ -40,7 +41,7 @@ export function writeTreeLayout(bookData, tree) {
     if (readTreeLayout(bookData) === null) throw new Error('The saved waypoint layout is damaged or uses an unsupported format and will not be overwritten.');
     let count = 0;
     const serialize = (node, depth = 0) => {
-        if (depth > MAX_DEPTH || ++count > MAX_NODES) throw new Error('The waypoint layout has too many categories or nested levels.');
+        if (depth > MAX_DEPTH || ++count > MAX_NODES) throw new Error(uiText('The waypoint layout has too many categories or nested levels.'));
         return {
             id: node.localId,
             name: node.name,
@@ -50,7 +51,7 @@ export function writeTreeLayout(bookData, tree) {
         };
     };
     const layout = { version: 1, tree: serialize(tree) };
-    if (!isValidLayout(layout) || (bookData.extensions !== undefined && !isRecord(bookData.extensions))) throw new Error('The proposed waypoint layout fails and cannot be saved.');
+    if (!isValidLayout(layout) || (bookData.extensions !== undefined && !isRecord(bookData.extensions))) throw new Error(uiText('The proposed waypoint layout fails and cannot be saved.'));
     bookData.extensions ??= {};
     bookData.extensions[LAYOUT_KEY] = layout;
     syncBookLayoutMetadata(bookData);

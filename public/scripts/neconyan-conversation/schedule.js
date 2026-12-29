@@ -22,6 +22,7 @@ import {
     clamp,
     getCurrentActivityFromSchedule as getCurrentActivityFromScheduleBase,
 } from './schedule-utils.js';
+import { uiText } from '../ui-text.js';
 
 export {
     clamp,
@@ -84,7 +85,7 @@ export async function generateCharacterSchedule(character, { groupId = getConver
         throw Object.assign(new Error('The schedule is still being written on the server.'), { pending: true });
     }
     if (job.state !== 'completed') {
-        throw new Error(job?.error?.message || 'Schedule generation did not finish.');
+        throw new Error(job?.error?.message || uiText('Schedule generation did not finish.'));
     }
     return getStoredSchedule(character.avatar, { personaId });
 }
@@ -93,7 +94,7 @@ export async function generateCharacterSchedule(character, { groupId = getConver
 export async function saveEditedCharacterSchedule(avatar, schedule, { groupId = '', personaId = getConversationPersonaId() } = {}) {
     const account = getCurrentUserHandle();
     if (!await flushConversationStore(account)) {
-        throw new Error('Conversation changes could not be saved. Try again.');
+        throw new Error(uiText('Conversation changes could not be saved. Try again.'));
     }
     const response = await requestConversationBinding('schedule/submit', { target: { avatar, groupId, personaId },
         submissionKey: createConversationSubmissionKey(), schedule }, account);

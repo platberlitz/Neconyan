@@ -1,3 +1,6 @@
+import { uiText } from './ui-text.js';
+import { formatLocaleSlots } from './localization-format.js';
+
 /** Shared creation contract for page-run and server-run assistant tools. */
 export const CREATE_AGENT_GUIDE = 'Create a new saved agent after review. Choose before-reply to inject instructions into the main prompt, after-reply to rewrite or append to the reply with a model, or companion to produce separate notes after replies. The new agent starts switched off; tell the user to enable it in Agents and turn Agents On. Empty connectionProfile inherits the configured agent connection.';
 
@@ -22,24 +25,24 @@ export const CREATE_AGENT_SCHEMA = {
 export function buildAssistantAgent(input, id, profileIds = new Set()) {
     const fields = CREATE_AGENT_SCHEMA.properties.agent.properties;
     if (!input || typeof input !== 'object' || Array.isArray(input)
-        || Object.keys(input).some(key => !Object.hasOwn(fields, key))) throw new Error('The proposed agent contains unsupported fields.');
+        || Object.keys(input).some(key => !Object.hasOwn(fields, key))) throw new Error(uiText('The proposed agent contains unsupported fields.'));
     for (const field of ['name', 'prompt', 'description', 'connectionProfile', 'modelOverride']) {
         const value = input[field];
         const required = field === 'name' || field === 'prompt';
         if (value === undefined && !required) continue;
         if (typeof value !== 'string' || value.length > fields[field].maxLength || required && !value.trim()) {
-            throw new Error(`The agent ${field} must contain text within its size limit.`);
+            throw new Error(formatLocaleSlots(uiText('The agent ${0} must contain text within its size limit.'), field));
         }
     }
-    if (!fields.kind.enum.includes(input.kind)) throw new Error('Choose before-reply, after-reply or companion for the agent kind.');
+    if (!fields.kind.enum.includes(input.kind)) throw new Error(uiText('Choose before-reply, after-reply or companion for the agent kind.'));
     if (input.afterReplyMode !== undefined && (input.kind !== 'after-reply' || !fields.afterReplyMode.enum.includes(input.afterReplyMode))) {
-        throw new Error('afterReplyMode must be rewrite or append for an after-reply agent.');
+        throw new Error(uiText('afterReplyMode must be rewrite or append for an after-reply agent.'));
     }
     const tags = input.tags === undefined ? [] : input.tags;
     if (!Array.isArray(tags) || tags.length > 20 || tags.some(tag => typeof tag !== 'string' || !tag.trim() || tag.length > 100)
-        || new Set(tags.map(tag => tag.trim())).size !== tags.length) throw new Error('Agent tags must be unique, non-empty short strings.');
+        || new Set(tags.map(tag => tag.trim())).size !== tags.length) throw new Error(uiText('Agent tags must be unique, non-empty short strings.'));
     const connectionProfile = input.connectionProfile?.trim() ?? '';
-    if (connectionProfile && !profileIds.has(connectionProfile)) throw new Error('The selected connection profile is not saved.');
+    if (connectionProfile && !profileIds.has(connectionProfile)) throw new Error(uiText('The selected connection profile is not saved.'));
     return {
         id, name: input.name.trim(), prompt: input.prompt, description: input.description ?? '',
         tags: tags.map(tag => tag.trim()), connectionProfile, modelOverride: input.modelOverride ?? '',

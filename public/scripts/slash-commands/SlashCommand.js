@@ -184,7 +184,7 @@ export class SlashCommand {
             const namedArguments = cmd.namedArgumentList ?? [];
             const unnamedArguments = cmd.unnamedArgumentList ?? [];
             const returnType = cmd.returns;
-            const helpString = cmd.helpString ?? 'NO DETAILS';
+            const helpString = cmd.helpString ?? t`No details`;
             const aliasList = [cmd.name, ...(cmd.aliases ?? [])].filter(it => it != key);
             const specs = document.createElement('div'); {
                 specs.classList.add('specs');

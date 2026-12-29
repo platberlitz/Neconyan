@@ -18,6 +18,7 @@ const LOCALE_CODE_PATTERN = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/;
 const QUALITY_PATTERN = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
 const HOLE_PATTERN = /\$\{(\d+)\}/g;
 const MAX_COMPILED_TEMPLATES = 8;
+const FAILED_READ_TTL_MS = 60_000;
 
 function defaultLocalesRoot() {
     return path.join(serverDirectory, 'public', 'locales');
@@ -88,7 +89,7 @@ export function chooseRequestLocale(request, { localesRoot } = {}) {
     return pickLocale(parseAcceptLanguage(Array.isArray(header) ? header.join(',') : header), getSupportedLocales({ localesRoot }));
 }
 
-/** @type {Map<string, { values: Map<string, string|null>, chain: Promise<void> }>} */
+/** @type {Map<string, { values: Map<string, string|null>, fallback: Map<string, string|null>, retryAt: number|null, chain: Promise<void> }>} */
 const translationCache = new Map();
 /** @type {Set<string>} */
 const reportedReadFailures = new Set();
@@ -110,42 +111,64 @@ async function readDictionaryFile(file) {
 /**
  * Gets the translations of some keys for a language. The two dictionary files are merged like the app does, only the
  * requested keys are kept and the parsed files are let go. A language is read again only when a page asks for keys not
- * seen before. A dictionary edited on disk is used after the next restart.
+ * seen before, or after a failed read's cooldown expires. A dictionary edited on disk is used after the next restart.
  * @param {string} locale Language code (from chooseRequestLocale)
  * @param {string[]} keys English texts
- * @param {{ localesRoot?: string }} [options] Where the dictionaries are
+ * @param {{ localesRoot?: string, failureTtlMs?: number, now?: () => number }} [options] Where the dictionaries are, failed-read cooldown in ms, and clock
  * @returns {Promise<Map<string, string|null>>} Key to translation, or null when English is shown
  */
-export async function getPageTranslations(locale, keys, { localesRoot = defaultLocalesRoot() } = {}) {
+export async function getPageTranslations(locale, keys, { localesRoot = defaultLocalesRoot(), failureTtlMs = FAILED_READ_TTL_MS, now = Date.now } = {}) {
     const result = new Map();
     if (locale === 'en' || !getSupportedLocales({ localesRoot }).includes(locale)) return result;
     const cacheKey = `${localesRoot}\n${locale}`;
     let entry = translationCache.get(cacheKey);
     if (!entry) {
-        entry = { values: new Map(), chain: Promise.resolve() };
+        entry = { values: new Map(), fallback: new Map(), retryAt: null, chain: Promise.resolve() };
         translationCache.set(cacheKey, entry);
     }
     const cache = entry;
+    const ttlMs = Number.isFinite(failureTtlMs) && failureTtlMs > 0 ? failureTtlMs : 0;
+    const useFallback = ttlMs > 0;
     const step = async () => {
-        const missing = keys.filter(key => !cache.values.has(key));
-        if (missing.length === 0) return;
-        const [base, supplement] = await Promise.all([
-            readDictionaryFile(path.join(localesRoot, `${locale}.json`)),
-            readDictionaryFile(path.join(localesRoot, 'neconyan', `${locale}.json`)),
-        ]);
-        const merged = mergePageDictionary(base.data, supplement.data);
-        const complete = !base.failed && !supplement.failed;
-        for (const key of missing) {
-            const value = translationFor(merged, key);
-            if (complete) cache.values.set(key, value);
-            else result.set(key, value);
+        const currentTime = now();
+        if (cache.retryAt !== null && currentTime >= cache.retryAt) {
+            cache.fallback.clear();
+            cache.retryAt = null;
+        }
+        const missing = keys.filter(key => !cache.values.has(key) && (!useFallback || !cache.fallback.has(key)));
+        if (missing.length > 0) {
+            const [base, supplement] = await Promise.all([
+                readDictionaryFile(path.join(localesRoot, `${locale}.json`)),
+                readDictionaryFile(path.join(localesRoot, 'neconyan', `${locale}.json`)),
+            ]);
+            const merged = mergePageDictionary(base.data, supplement.data);
+            const complete = !base.failed && !supplement.failed;
+            if (complete) {
+                for (const key of new Set([...missing, ...cache.fallback.keys()])) {
+                    cache.values.set(key, translationFor(merged, key));
+                }
+                cache.fallback.clear();
+                cache.retryAt = null;
+            } else {
+                if (useFallback && cache.retryAt === null) {
+                    cache.retryAt = now() + ttlMs;
+                }
+                for (const key of missing) {
+                    const value = translationFor(merged, key);
+                    if (useFallback) cache.fallback.set(key, value);
+                    else result.set(key, value);
+                }
+            }
+        }
+        for (const key of keys) {
+            if (!result.has(key)) {
+                result.set(key, cache.values.has(key) ? cache.values.get(key) : (cache.fallback.get(key) ?? null));
+            }
         }
     };
-    cache.chain = cache.chain.then(step, step);
-    await cache.chain;
-    for (const key of keys) {
-        if (!result.has(key)) result.set(key, cache.values.get(key) ?? null);
-    }
+    const pending = cache.chain.then(step, step);
+    cache.chain = pending;
+    await pending;
     return result;
 }
 
