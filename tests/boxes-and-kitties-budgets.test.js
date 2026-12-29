@@ -154,7 +154,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 65.25 KiB (66,579 B measured) so a short desktop keeps the NVL story, its ruling and its pager inside the first screen.
         // Then to 65.5 KiB (67,029 B measured) so that correction applies only to short, narrow desktops in pages flow, and the Folio notice rule reaches its column.
         // Then to 66.75 KiB (68,173 B measured) so a short desktop gives the NVL page and ruling their room and scrolls the secondary controls below.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(66.75 * KIB);
+        // Then to 69 KiB (70,454 B measured) so a tight sideways notice sits in its story column and shares the control row with the reader.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(69 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);

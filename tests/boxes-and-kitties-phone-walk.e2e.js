@@ -424,6 +424,73 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
     });
 }
 
+test('a tight Storyteller notice on a sideways Folio phone sits in the story column and opens and closes whole', async ({ app }, info) => {
+    test.setTimeout(180000);
+    const { page, show } = await openTurn(app, 'kamige', 'checks');
+    await show(667, 375, '100%', 'storybook-folio');
+    const notice = page.locator(`${ROOT} .bk-manuscript > .bk-table-notice`);
+    const card = notice.locator('.bk-storyteller-notice');
+    const more = notice.getByRole('button', { name: 'Read the whole notice', exact: true });
+    const active = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+    await expect(notice).toHaveAttribute('data-bk-tight', '');
+    await expect(card).toBeVisible();
+    const state = () => card.evaluate(node => {
+        const root = document.querySelector('#bk-root');
+        const rect = el => el.getBoundingClientRect();
+        const over = (a, b) => Boolean(a && b) && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+        const inside = (inner, outer) => inner.left >= outer.left - 1 && inner.right <= outer.right + 1 && inner.top >= outer.top - 1 && inner.bottom <= outer.bottom + 1;
+        const tabs = rect(root.querySelector('.bk-tabs'));
+        const frame = { left: 0, top: 0, right: innerWidth, bottom: tabs.top + 1 };
+        const cardBox = rect(node);
+        const status = root.querySelector('.bk-table-view > .bk-strip');
+        const statusBox = status?.getClientRects().length ? rect(status) : null;
+        const pageBox = rect(root.querySelector('.bk-story-pager .bk-page[data-bk-active="true"]'));
+        const faces = [...root.querySelectorAll('.bk-stage .bk-actor-slot[data-bk-fit="head"]:not([hidden]), .bk-gm-face, .bk-actor-sprite')]
+            .filter(el => el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden').map(rect).filter(box => box.width > 1 && box.height > 1);
+        const text = node.querySelector('.bk-storyteller-notice-text');
+        const textBox = rect(text);
+        const actions = [...node.querySelectorAll('.bk-storyteller-notice-actions > button:not([hidden])')].map(el => {
+            const box = rect(el);
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return { box, hit: hit === el || el.contains(hit), width: box.width, height: box.height };
+        });
+        const toggle = node.querySelector('.bk-storyteller-notice-more');
+        const toggleBox = toggle ? rect(toggle) : null;
+        const toggleHit = toggleBox ? document.elementFromPoint(toggleBox.left + toggleBox.width / 2, toggleBox.top + toggleBox.height / 2) : null;
+        const open = 'bkOpen' in node.dataset;
+        return {
+            open,
+            expanded: toggle?.getAttribute('aria-expanded') ?? null,
+            onScreen: inside(rect(node.parentElement), frame) && inside(cardBox, frame),
+            statusClear: !over(cardBox, statusBox),
+            pageClear: !over(cardBox, pageBox),
+            facesClear: faces.length > 0 && faces.every(face => !over(cardBox, face)),
+            textWhole: !open || (text.scrollHeight <= text.clientHeight + 2 && text.scrollWidth <= text.clientWidth + 2 && inside(textBox, frame)),
+            actionsWhole: actions.length >= 3 && actions.every(action => action.hit && action.width >= 43.5 && action.height >= 43.5 && inside(action.box, frame)),
+            toggleWhole: Boolean(toggle?.getClientRects().length && toggleBox && (toggleHit === toggle || toggle.contains(toggleHit))),
+        };
+    });
+    const closed = await state();
+    expect(closed).toMatchObject({ open: false, expanded: 'false', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true });
+    await expect(active).not.toHaveClass(/bk-page--full-content/);
+    await expect.poll(async () => (await readPage(page)).problems).toEqual([]);
+    await more.tap();
+    await expect(more).toHaveAttribute('aria-expanded', 'true');
+    await expect.poll(async () => (await state()).open).toBe(true);
+    const opened = await state();
+    expect(opened).toMatchObject({ open: true, expanded: 'true', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true, textWhole: true });
+    expect(await card.locator('.bk-storyteller-notice-text').innerText()).toContain('The house rules judged your action.');
+    for (const name of ['Storyteller model', 'Connections', 'Dismiss']) await notice.getByRole('button', { name, exact: true }).tap({ trial: true });
+    await screenshot(page, info, 'folio-tight-notice-open');
+    await more.tap();
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(async () => (await state()).open).toBe(false);
+    const returned = await state();
+    expect(returned).toMatchObject({ open: false, expanded: 'false', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true });
+    await expect.poll(async () => (await readPage(page)).problems).toEqual([]);
+    await screenshot(page, info, 'folio-tight-notice-closed');
+});
+
 test('on a wide screen the names stand clear of the place title in Tactical Minimal', async ({ app }, info) => {
     test.setTimeout(300000);
     const { page, show } = await openTurn(app, 'kamige', false);
