@@ -228,12 +228,11 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             render(lastRenderArgs);
             return false;
         }
+        // A notice on the scene that still lies on a face beside a sideways page shrinks to one button for the rest of the turn.
         if (shrinks) {
             notice.dataset.bkTight = '';
             tightFor = boxOf();
-        }
-        // A notice on the scene that still lies on a face beside a sideways page shrinks to one button for the rest of the turn.
-        else if (!(over && shortLandscape.matches && toButton(notice, covers)) && (end === facesEnd || !(tight || recovering))) {
+        } else if (!(over && shortLandscape.matches && toButton(notice, covers)) && (end === facesEnd || !(tight || recovering))) {
             if (tight) tightFor = boxOf();
             return false;
         }
