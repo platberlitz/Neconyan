@@ -157,15 +157,21 @@ export function atRest(slide, measure) {
     }
 }
 
-export const tooTall = slide => atRest(slide, () => slide.offsetHeight > slide.parentElement.clientHeight + 1 || hasOverflow(slide));
+/** The lane as it will be once 'More below' has gone, which it does as soon as the words fit. Judged with the button in place, a page that would fit never gets the room. */
+export function laneHeight(track) {
+    const more = track.closest('.bk-story-pager')?.querySelector('.bk-more-below');
+    if (!more || more.hidden) return track.clientHeight;
+    more.style.position = 'absolute';
+    const height = track.clientHeight;
+    more.style.position = '';
+    return height;
+}
+
+export const tooTall = slide => atRest(slide, () => slide.offsetHeight > laneHeight(slide.parentElement) + 1 || hasOverflow(slide));
 
 /** The height of a page without the 'More below' button, which goes once the words fit. */
 export function heightOf(slide) {
-    const more = slide.closest('.bk-story-pager').querySelector('.bk-more-below');
-    if (more) more.style.position = 'absolute';
-    const height = Math.min(slide.clientHeight, slide.parentElement.clientHeight);
-    if (more) more.style.position = '';
-    return height;
+    return Math.min(slide.clientHeight, laneHeight(slide.parentElement));
 }
 
 function sizeProbe(slide, ceiling = Infinity) {

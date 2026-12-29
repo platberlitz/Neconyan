@@ -192,7 +192,8 @@ describe('Boxes & Kitties budgets', () => {
             // Then to 205.875 KiB (210,752 B measured) to fit each choice continuation as it is displayed.
             // Then to 206.125 KiB (211,052 B measured) for the lock label on the original buttons.
             // Then to 206.375 KiB (211,285 B measured) so a swipe settles in the correct slot.
-            .toBeLessThanOrEqual(206.375 * KIB);
+            // Then to 206.75 KiB (211,572 B measured) so a page is judged by the room it has once 'More below' goes.
+            .toBeLessThanOrEqual(206.75 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -210,7 +211,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,877.375 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,882.75 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -403,7 +404,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1880.75 KiB (1,925,804 B measured) to keep short Tactical labels clear of the art.
         // Then to 1881.375 KiB (1,926,428 B measured) to keep short Phantom cast names clear during writing.
         // Then to 1882.5 KiB (1,927,540 B measured) to wrap blocked Tactical titles without moving the art.
-        expect(total).toBeLessThanOrEqual(1882.5 * KIB);
+        // Then to 1882.75 KiB (1,927,827 B measured) so a sideways page is fitted by the lane it keeps without 'More below'.
+        expect(total).toBeLessThanOrEqual(1882.75 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

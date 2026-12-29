@@ -191,7 +191,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         // On a short sideways screen the live track already excludes both control rows.
         // A temporary measuring page can change the layout; do not borrow that extra room.
         const limit = shortLandscape.matches && slide.dataset.bkPageKind !== 'choices' && !slide.classList.contains('bk-page--full-content')
-            ? pager.track.clientHeight || undefined : undefined;
+            ? pageFit.laneHeight(pager.track) || undefined : undefined;
         render(lastRenderArgs, limit);
     }
 
