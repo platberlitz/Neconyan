@@ -315,8 +315,10 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         // Playing it also keeps it, so this comes after Keep.
         await tap(page.locator(`${ROOT} .bk-back:visible`));
         await expect(page.locator(BUILDER)).toBeHidden();
-        // The Maker leads back to the open setup, which a reload would bring back too.
-        await setupOpen(page);
+        // Leaving the Maker restores the Story step of setup. Play opens Game Master below.
+        const storyStep = page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="story"]`);
+        await expect(storyStep).toHaveAttribute('aria-current', 'step');
+        await expect(storyStep).toBeVisible();
         await tap(page.locator(`${ROOT} .bk-back:visible`));
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
         await reload();
