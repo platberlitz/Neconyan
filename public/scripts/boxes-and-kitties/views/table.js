@@ -60,6 +60,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let pendingRuling = null;
     let rolledShown = null;
     let choosing = false;
+    let chosenId = '';
+    let answeredSeq = -1;
     let lastSetKey = '';
     let confirmId = '';
     let sealed = false;
@@ -75,6 +77,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let follower = null;
     let liveProgress = honestProgress(firstView?.storyteller?.progress, firstView);
     let submittingFreeAction = false;
+    // An answered set stays locked until the state after it arrives.
+    const sending = () => submittingFreeAction || choosing || view.state.seq <= answeredSeq;
     let announcedTurn = Number(latestTurn(firstView)?.n) || 0;
     const bkRoot = document.getElementById('bk-root');
     let rollHeld = 0;
@@ -532,7 +536,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const choose = (...args) => sendChoice(...args).finally(checkLevel);
 
     async function sendChoice(choice, { confirmed = false } = {}) {
-        if (view.state.phase !== 'awaiting-choice' || (inBattle(view.state) && !confirmed)) return;
+        if (sending() || view.state.phase !== 'awaiting-choice' || (inBattle(view.state) && !confirmed)) return;
         if (choice.risk === 'deadly' && !confirmed && confirmId !== choice.id) {
             confirmId = choice.id;
             renderChoices();
@@ -558,14 +562,20 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const changed = stanceChanges();
         if (changed) body.stances = changed;
         choosing = true;
-        const result = await again(api.choose, body, 'choices', choice).finally(() => { choosing = false; });
+        chosenId = choice.id;
+        let tried = sentSeq;
+        const result = await again((id, sent) => {
+            tried = sent.seq;
+            return api.choose(id, sent);
+        }, body, 'choices', choice).finally(() => { choosing = false; });
         if (!result) {
             renderChoices();
             return;
         }
+        answeredSeq = tried;
         composer?.sent();
+        if (view.state.seq > sentSeq) renderChoices();
         if (['talk', 'hearing', 'press'].includes(choice.kind)) return void update({ ...view, state: result.state });
-        if (said.spoken && view.state.seq > sentSeq) renderChoices();
         if (choice.kind === 'battle' || choice.kind === 'encounter') {
             if (result.battle?.result) cue('battle-end', result.battle);
             if (result.battle?.report) say(result.battle.result ? `The battle is over: ${result.battle.result.replace(/-/g, ' ')}.` : 'Round resolved.');
@@ -604,7 +614,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             gm,
             getView: () => view,
             getComposer: () => composer,
-            isSubmitting: () => submittingFreeAction,
+            isSubmitting: sending,
             announce: say,
             focusSayInput: () => choicesBox.querySelector('#bk-say-input')?.focus(),
             beginSubmit: () => {
@@ -778,7 +788,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function rerollControl(freeBar = null) {
         const st = view.state;
         const label = rerollLabel(st.choices, { tier: view.frozen?.tier, rerollsPerTurn: st.limits?.rerollsPerTurn ?? view.frozen?.limits?.rerollsPerTurn ?? 1 });
-        const disabled = st.phase !== 'awaiting-choice' || submittingFreeAction;
+        const disabled = st.phase !== 'awaiting-choice' || sending();
         const pills = pillsFor(disabled);
         if (st.kamige || label === 'Ironcat: no rerolls') {
             return h('div', { class: 'bk-reroll-row' }, [freeBar, ...pills, !st.kamige && h('span', { class: 'bk-badge bk-reroll-badge', text: label })].filter(Boolean));
@@ -1037,7 +1047,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!any) return;
         // A find waiting for room in a full bag holds the story until the player decides.
         const full = !battle && Boolean(state.trade?.held?.length);
-        const locked = submittingFreeAction || full;
+        const busy = sending();
+        const locked = busy || full;
         const talkRow = !battle && state.choices?.talks?.length ? (talk ? talk.row(state.choices.talks, locked, choose) : void ensureTalk()) : null;
         const shop = !battle && !full ? (state.trade?.shops || []).find(entry => entry.open) : null;
         const shopRow = shop ? h('div', { class: 'bk-shop-row' }, [
@@ -1045,7 +1056,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 iconName: 'fa-tags',
                 className: 'bk-shop-chip',
                 dataset: { bkShop: shop.id },
-                disabled: submittingFreeAction,
+                disabled: busy,
                 onclick: () => ensureSide().then(side => side?.visitShop(shop.id)),
             }),
         ]) : null;
@@ -1073,7 +1084,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (grand()) loadRolls().then(m => m.prefetchRoll(actions?.ensurePlayStyles), () => {});
         const primary = battle && battleView ? offered.filter(choice => choice.card?.default !== false) : offered;
         const confirmable = (node, choice) => {
-            if (submittingFreeAction) node.disabled = true;
+            if (busy) node.disabled = true;
+            if (busy && !submittingFreeAction && choice.id === chosenId) node.dataset.bkState = 'chosen';
             if (confirmId === choice.id) {
                 node.dataset.bkConfirm = 'true';
                 node.append(h('span', { class: 'bk-confirm-note', text: 'Deadly. Choose it again to confirm.' }));
