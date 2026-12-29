@@ -228,6 +228,7 @@
 #bk-root .bk-round-dial{gap:.25rem;padding:.16rem .45rem .16rem .2rem;}
 #bk-root .bk-battle-heading{gap:.3rem;padding-inline:.15rem .5rem;}
 #bk-root .bk-round-text{font-size:.7rem;}
+@container bk-reading (width <= 17.5rem){#bk-root .bk-battle-head{flex-wrap:wrap;}}
 #bk-root .bk-actor-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100px,30%),1fr));justify-items:center;gap:.38rem;padding-inline:.125rem;}
 #bk-root .bk-actor-row>.bk-actor{grid-row:span 2;grid-template-rows:subgrid;}
 #bk-root .bk-actor[data-bk-side='foe']:not(.bk-foe-more){width:100%;max-width:176px;flex:auto;}
