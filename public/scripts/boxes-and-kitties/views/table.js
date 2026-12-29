@@ -550,9 +550,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         confirmId = '';
-        for (const node of choicesBox.querySelectorAll('.bk-plaque')) {
-            const chosen = node.dataset.choiceId === choice.id;
-            node.dataset.bkState = chosen ? 'chosen' : 'locked';
+        choosing = true;
+        chosenId = choice.id;
+        // The pager can move the original buttons out of choicesBox.
+        for (const node of manuscript.querySelectorAll('button.bk-plaque, .bk-talk-chip, .bk-shop-chip, .bk-reroll, .bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-free-action-submit')) {
+            if (node.dataset.choiceId) node.dataset.bkState = node.dataset.choiceId === chosenId ? 'chosen' : 'locked';
             node.disabled = true;
         }
         cue('choose');
@@ -561,8 +563,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (said.spoken) body.say = said.spoken;
         const changed = stanceChanges();
         if (changed) body.stances = changed;
-        choosing = true;
-        chosenId = choice.id;
         let tried = sentSeq;
         const result = await again((id, sent) => {
             tried = sent.seq;
@@ -659,7 +659,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     const seqBody = extra => ({ seq: view.state.seq, ...extra });
-    const reroll = () => view.state.phase === 'awaiting-choice' ? intent(() => api.reroll(view.id, seqBody())) : undefined;
+    const reroll = () => !sending() && view.state.phase === 'awaiting-choice' ? intent(() => api.reroll(view.id, seqBody())) : undefined;
     // A background note can move the count mid-press: sent again if still valid.
     const who = state => String(state.party?.active?.map(member => member.id));
     const again = (send, body, key, part, party = who(view.state)) => intent(() => send(view.id, body).catch(error => {
@@ -1057,7 +1057,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 className: 'bk-shop-chip',
                 dataset: { bkShop: shop.id },
                 disabled: busy,
-                onclick: () => ensureSide().then(side => side?.visitShop(shop.id)),
+                onclick: async () => {
+                    if (sending()) return;
+                    const side = await ensureSide();
+                    if (!sending()) side?.visitShop(shop.id);
+                },
             }),
         ]) : null;
         const bagAlert = full ? h('div', { class: 'bk-bag-alert', role: 'status' }, [

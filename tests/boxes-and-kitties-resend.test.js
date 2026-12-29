@@ -195,16 +195,21 @@ describe('Boxes & Kitties choices while one is being sent', () => {
         await later();
         const buttons = () => [...run.all('.bk-choices button')];
         const open = () => buttons().filter(node => !node.disabled).map(node => node.textContent);
-        const before = open();
-        run.all('.bk-choices .bk-plaque')[0].click();
+        const originals = buttons().filter(node => !node.disabled);
+        const before = originals.map(node => node.textContent);
+        const chosen = run.all('.bk-choices .bk-plaque')[0];
+        chosen.click();
         await waitFor(() => run.sent.length === 1);
         const show = state => run.table.update({ id: 'aaaaaaaaaaaaaaaaaaaa', frozen: { tier: 'alley-cat', gm: {} }, art: {}, save: {}, state });
-        return { ...run, answer, before, open, show };
+        return { ...run, answer, before, chosen, originals, open, show };
     }
 
-    test('a redraw keeps every control locked, and a failure unlocks them', async () => {
-        const { answer, before, open, show, sent, all, table } = await hold();
+    test('the original controls lock on tap, stay locked on redraw, and unlock on failure', async () => {
+        const { answer, before, chosen, originals, open, show, sent, all, table } = await hold();
         for (const words of ['Open the door', 'Talk to', 'the stall', 'Reroll']) expect(before.join('|')).toContain(words);
+        expect(originals.every(node => node.disabled)).toBe(true);
+        expect(chosen.dataset.bkState).toBe('chosen');
+        expect(open()).toEqual([]);
         show(offer({ seq: 5 }));
         expect(open()).toEqual([]);
         all('.bk-choices .bk-plaque')[1].click();
