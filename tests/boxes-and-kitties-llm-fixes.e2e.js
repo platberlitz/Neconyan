@@ -1,4 +1,4 @@
-/* global document */
+/* global document, performance, requestAnimationFrame */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
@@ -271,17 +271,42 @@ for (const device of ['phone', 'desktop']) {
             await waitForChoices(page);
             await expect(notice).toBeVisible();
             const pager = page.locator(`${ROOT} .bk-story-pager`);
-            const withNotice = await pager.boundingBox();
             expect(await layoutProblems(page)).toEqual([]);
             const dismiss = notice.getByRole('button', { name: 'Dismiss' });
             await expect(dismiss).toBeInViewport({ ratio: 1 });
             await expect(notice.getByRole('button', { name: 'Retry' })).toHaveCount(0);
             await shot(page, `action-check-${device}`);
             await dismiss.focus();
+            await settleCssTransitions(page);
+            const withNotice = await pager.boundingBox();
+            const active = pager.locator('.bk-page[data-bk-active="true"]');
+            const reading = await active.textContent();
+            const trace = await dismiss.evaluateHandle(button => {
+                const story = button.closest('.bk-table-view').querySelector('.bk-story-pager');
+                const result = { frames: [], done: false };
+                button.addEventListener('click', () => {
+                    const started = performance.now();
+                    const sample = time => {
+                        const { top, bottom, left, right } = story.getBoundingClientRect();
+                        result.frames.push({ top, bottom, left, right });
+                        if (time - started >= 250) result.done = true;
+                        else requestAnimationFrame(sample);
+                    };
+                    requestAnimationFrame(sample);
+                }, { once: true });
+                return result;
+            });
             await dismiss.press('Enter');
             await expect(notice).toHaveCount(0);
             await expect(page.locator(`${ROOT} button:focus`).first()).toBeVisible();
+            await expect.poll(() => trace.evaluate(result => result.done)).toBe(true);
+            const frames = await trace.evaluate(result => result.frames);
+            await trace.dispose();
+            expect(frames.length).toBeGreaterThan(1);
+            expect(frames.every(frame => JSON.stringify(frame) === JSON.stringify(frames.at(-1))),
+                `Dismiss settles in one frame: ${JSON.stringify(frames)}`).toBe(true);
             expect(await pager.boundingBox()).toEqual(withNotice);
+            await expect(active).toHaveText(reading.trim());
             await goToChoicesPage(page, phone);
             await waitForChoices(page);
             await expect(notice).toHaveCount(0);
