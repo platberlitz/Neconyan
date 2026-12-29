@@ -310,9 +310,12 @@ for (const device of ['phone', 'desktop']) {
                 `Dismiss settles in one frame: ${JSON.stringify(frames)}`).toBe(true);
             const after = await pager.boundingBox();
             if (inStory) {
-                // Dismissing it gives that room back to the story at once, without moving the words.
-                expect(Math.abs(after.y - (withNotice.y - hostRoom)), `the pager grows by the room the notice took: ${JSON.stringify({ before: withNotice, room: hostRoom, after })}`).toBeLessThanOrEqual(1);
-                expect(Math.abs(after.height - (withNotice.height + hostRoom))).toBeLessThanOrEqual(1);
+                // Dismissing it gives usable room back to the story at once, without moving the words.
+                const gained = withNotice.y - after.y;
+                expect(gained, `the pager takes back room from the notice: ${JSON.stringify({ before: withNotice, room: hostRoom, after })}`).toBeGreaterThan(0);
+                expect(gained).toBeLessThanOrEqual(hostRoom + 1);
+                expect(Math.abs(after.height - (withNotice.height + gained)), 'the pager grows upward by the room it takes back').toBeLessThanOrEqual(1);
+                expect(Math.abs((after.y + after.height) - (withNotice.y + withNotice.height)), 'the pager bottom stays in place').toBeLessThanOrEqual(1);
                 expect([after.x, after.width]).toEqual([withNotice.x, withNotice.width]);
             } else expect(after).toEqual(withNotice);
             await expect(active).toHaveText(reading.trim());

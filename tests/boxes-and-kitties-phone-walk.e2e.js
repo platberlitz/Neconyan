@@ -457,6 +457,12 @@ test('a tight Storyteller notice on a sideways Folio phone sits in the story col
         const toggle = node.querySelector('.bk-storyteller-notice-more');
         const toggleBox = toggle ? rect(toggle) : null;
         const toggleHit = toggleBox ? document.elementFromPoint(toggleBox.left + toggleBox.width / 2, toggleBox.top + toggleBox.height / 2) : null;
+        const controls = [...root.querySelectorAll('.bk-story-pager :is(.bk-pager-bar, .bk-reader) button:not([hidden])')]
+            .filter(el => el.getClientRects().length).map(el => {
+                const box = rect(el);
+                const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+                return { name: (el.getAttribute('aria-label') || el.textContent).trim(), hit: hit === el || el.contains(hit), width: box.width, height: box.height };
+            });
         const open = 'bkOpen' in node.dataset;
         return {
             open,
@@ -468,17 +474,18 @@ test('a tight Storyteller notice on a sideways Folio phone sits in the story col
             textWhole: !open || (text.scrollHeight <= text.clientHeight + 2 && text.scrollWidth <= text.clientWidth + 2 && inside(textBox, frame)),
             actionsWhole: actions.length >= 3 && actions.every(action => action.hit && action.width >= 43.5 && action.height >= 43.5 && inside(action.box, frame)),
             toggleWhole: Boolean(toggle?.getClientRects().length && toggleBox && (toggleHit === toggle || toggle.contains(toggleHit))),
+            controlsWhole: controls.length >= 5 && controls.every(control => control.name && control.hit && control.width >= 43.5 && control.height >= 43.5),
         };
     });
     const closed = await state();
-    expect(closed).toMatchObject({ open: false, expanded: 'false', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true });
+    expect(closed).toMatchObject({ open: false, expanded: 'false', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true, controlsWhole: true });
     await expect(active).not.toHaveClass(/bk-page--full-content/);
     await expect.poll(async () => (await readPage(page)).problems).toEqual([]);
     await more.tap();
     await expect(more).toHaveAttribute('aria-expanded', 'true');
     await expect.poll(async () => (await state()).open).toBe(true);
     const opened = await state();
-    expect(opened).toMatchObject({ open: true, expanded: 'true', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true, textWhole: true });
+    expect(opened).toMatchObject({ open: true, expanded: 'true', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true, textWhole: true, controlsWhole: true });
     expect(await card.locator('.bk-storyteller-notice-text').innerText()).toContain('The house rules judged your action.');
     for (const name of ['Storyteller model', 'Connections', 'Dismiss']) await notice.getByRole('button', { name, exact: true }).tap({ trial: true });
     await screenshot(page, info, 'folio-tight-notice-open');
@@ -486,7 +493,7 @@ test('a tight Storyteller notice on a sideways Folio phone sits in the story col
     await expect(more).toHaveAttribute('aria-expanded', 'false');
     await expect.poll(async () => (await state()).open).toBe(false);
     const returned = await state();
-    expect(returned).toMatchObject({ open: false, expanded: 'false', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true });
+    expect(returned).toMatchObject({ open: false, expanded: 'false', onScreen: true, statusClear: true, pageClear: true, facesClear: true, actionsWhole: true, toggleWhole: true, controlsWhole: true });
     await expect.poll(async () => (await readPage(page)).problems).toEqual([]);
     await screenshot(page, info, 'folio-tight-notice-closed');
 });

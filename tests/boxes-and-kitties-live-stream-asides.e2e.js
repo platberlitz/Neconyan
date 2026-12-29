@@ -123,7 +123,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
                 await new Promise(resolve => { releaseNotes = resolve; });
             }
             // The second try for the next choices waits, with the card saying so.
-            if (everyPage && prompt.includes('Use only these skills:')) {
+            if (everyPage && /Offer the player character their next \d+ choices/.test(prompt)) {
                 choiceTries += 1;
                 if (choiceTries === 2) await new Promise(resolve => { releaseChoices = resolve; });
             }
