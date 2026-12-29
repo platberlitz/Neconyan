@@ -187,9 +187,17 @@ async function walk(page, view, faces, told) {
         await expect.poll(async () => {
             read = await readPage(page);
             // A page turn may lay a story out anew. Next then opens the page that starts with the words after the last ones read.
-            // A page count change after a re-fit lands on the words that follow, or on a choice or the waiting card, which have no bubble words to compare.
-            const anew = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0;
-            const goesOn = anew && (read.words ? told.startsWith(plain([...words, read.words].join(' '))) : read.kind !== 'beat');
+            // A page count change after a re-fit must still move the reader on: the landing page continues the story,
+            // or, once every story word has been read, holds a dealt choice or the waiting card. Never the page before.
+            const readSoFar = plain(words.join(' '));
+            const dealtTexts = [...CHOICES, FIGHT.text].map(plain);
+            const anew = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0
+                && !(read.words === last.words && read.choices === last.choices);
+            const goesOn = anew && (read.words
+                ? told.startsWith(plain([...words, read.words].join(' ')))
+                : readSoFar === told && (read.kind === 'working'
+                    || (read.kind === 'choices' && plain(read.choices).length > 0
+                        && dealtTexts.some(text => text.endsWith(plain(read.choices)) || text.startsWith(plain(read.choices))))));
             return { follows: read.index === (last ? last.index + 1 : 0) || Boolean(goesOn), problems: read.problems };
         }, { message: `${view}, page ${turned + 1}` }).toEqual({ follows: true, problems: [] });
         const [before, after] = [last, read].map(one => one?.counter.split('/')[1].trim());
