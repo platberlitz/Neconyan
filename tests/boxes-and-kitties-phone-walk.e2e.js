@@ -17,6 +17,10 @@ const FIGHT = {
     text: 'A hill troll and two goblin raiders in the regent\'s pay burst out of the heather to take the crown.',
     skill: null, band: null, stakes: [], reward: [], target: null, chance: null, modifiers: [],
 };
+const CARD = {
+    kind: 'act', risk: 'medium', skill: 'survival', band: 'standard', stakes: ['harm'], reward: ['info'], target: 42, chance: 42, modifiers: [],
+    npc: null, item: null, source: null,
+};
 const REROLL = 'Reroll choices (1 left this turn)';
 const LAYOUTS = ['classic-adv', 'phantom-stage', 'nvl-overlay', 'cinema-dock', 'casebook-column', 'pantheon-plaque', 'standing-stage', 'storybook-folio', 'tactical-minimal'];
 const TOLD = 'The rain has not let up. Somewhere behind the wall a door closes, slowly, and nobody in the room admits to hearing it.';
@@ -41,7 +45,12 @@ const readPage = page => page.evaluate(() => {
     const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
     const seen = node => node && node.getClientRects().length > 0 && getComputedStyle(node).visibility === 'visible';
 
-    if (slide.scrollHeight > slide.clientHeight + 1) problems.push(`${slide.scrollHeight - slide.clientHeight} px do not fit the page`);
+    if (slide.scrollHeight > slide.clientHeight + 1) {
+        const track = slide.parentElement;
+        const card = slide.querySelector('.bk-plaque');
+        const notice = table.querySelector('.bk-table-notice .bk-storyteller-notice');
+        problems.push(`${slide.scrollHeight - slide.clientHeight} px do not fit ${slide.className}: ${slide.scrollHeight}/${slide.clientHeight}, track ${track.clientHeight}, notice ${notice?.offsetHeight ?? 0}, ${card?.tagName ?? 'no card'} ${card?.offsetHeight ?? 0}px (${card?.textContent.trim().slice(0, 60) ?? ''})`);
+    }
     if (table.querySelector('.bk-scroll').scrollTop) problems.push('the table is scrolled');
     if (Math.abs(slide.getBoundingClientRect().left - slide.parentElement.getBoundingClientRect().left) > 1) problems.push('the page stands beside its place');
     const lane = slide.parentElement.getBoundingClientRect();
@@ -139,7 +148,7 @@ async function walk(page, view, faces, told) {
     await expect(async () => {
         if (await previous.isEnabled()) await previous.tap();
         await expect(previous).toBeDisabled({ timeout: 200 });
-    }).toPass({ timeout: 60000 });
+    }).toPass({ timeout: 60000, intervals: [50] });
     const words = [];
     let place;
     let last;
@@ -226,6 +235,12 @@ async function openTurn(app, kind, noticed, dealt = false) {
         if (turn && noticed === 'checks') {
             json.storyteller = { ...json.storyteller, notice: { step: 'action', reason: 'checks_failed', detail: '', route: { attempts: [{ label: 'Current chat connection', reason: 'checks_failed' }] } } };
             Object.assign(json.state.scene, { title: 'The thirteenth fork', locationName: 'Bus Stop Shop' });
+            // Deal any missing fixture cards so this walk always reads both long choices.
+            if (kind === 'kamige') {
+                const offered = json.state.choices?.offered ?? [];
+                const missing = CHOICES.slice(offered.length).map((text, i) => ({ ...CARD, id: `walk-${offered.length + i + 1}`, text }));
+                json.state.choices = { ...json.state.choices, offered: [...offered, ...missing] };
+            }
             (json.state.choices?.offered ?? []).slice(0, CHOICES.length).forEach((choice, i) => { choice.text = CHOICES[i]; });
             if (dealt && json.state.choices) {
                 Object.assign(json.state.choices, { encounter: FIGHT, turnRerollsUsed: 0 });
@@ -328,7 +343,7 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
             await expect(async () => {
                 if (await previous.isEnabled()) await previous.tap();
                 await expect(previous).toBeDisabled({ timeout: 200 });
-            }).toPass({ timeout: 60000 });
+            }).toPass({ timeout: 60000, intervals: [50] });
             let faces = 0;
             for (let turned = 0; ; turned++) {
                 expect(turned, `${view}: the last page is reached`).toBeLessThan(60);
