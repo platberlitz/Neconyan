@@ -94,8 +94,8 @@ function guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW,
     if (apart) {
         const headX = fit.left + head.cx * art.nw * s;
         check(headX - 0.4 * headPx * s >= 0 && headX + 0.4 * headPx * s <= stageW, 'G7 face on stage');
-        // The page of NVL Overlay covers the left 62% of a wide stage.
-        if (beside) check(headX > 0.62 * stageW, 'G7 face beside the page');
+        // The page of NVL Overlay starts 1.25rem in and is min(40rem, 62%) wide.
+        if (beside) check(headX - 0.4 * headPx * s > 20 + Math.min(640, 0.62 * stageW), 'G7 face beside the page');
     } else if (span * s <= (hi - lo) * stageW) {
         check(fit.left + from * s >= lo * stageW - 0.5, 'G7 left');
         check(fit.left + (from + span) * s <= hi * stageW + 0.5, 'G7 right');
