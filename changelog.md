@@ -248,6 +248,7 @@
 - A streamed reply starting on a new browser connection is no longer mistaken for disconnected and cut short empty when the server checks a moments-old list of open connections.
 - In all 17 languages, **Share**, **Usage**, bookmarks in **BotSearcher**, the Quest Log card and the notice on an expired share link now appear translated.
 - Miso, Taro and Nori can now tell you how to switch between main and staging with **Git branch** in **Server**, and what to do instead if you installed from a ZIP.
+- Error messages, slash command help, tooltips and questions such as **Import lorebook** are now single, complete captions, so they can appear in your language instead of staying in English.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -530,6 +531,7 @@
 - PR #1405 (2026-12-28) `feat(i18n): translate Share, Usage and other new captions in 17 languages`
 - PR #1406 (2026-12-28) `chore(i18n): remove translations that nothing shows any more`
 - PR #1407 (2026-12-28) `docs(help): explain switching between main and staging`
+- PR #1408 (2026-12-29) `fix(i18n): make hidden texts translatable`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
