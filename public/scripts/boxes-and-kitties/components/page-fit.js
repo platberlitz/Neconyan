@@ -133,12 +133,27 @@ function roomFor(probe, words) {
     return entry.room = low;
 }
 
+const sliding = nodes => nodes.flatMap(node => [...node.querySelectorAll('.bk-bubble, .bk-plaque')]);
+
+/** Only an important inline style outranks a running animation. */
+const hold = parts => parts.forEach(part => part.style.setProperty('translate', 'none', 'important'));
+
+function letGo(parts) {
+    for (const part of parts) {
+        part.style.removeProperty?.('translate');
+        if (part.getAttribute('style') === '') part.removeAttribute('style');
+    }
+}
+
 /** Measures a page at rest: a bubble or choice still sliding in reaches past the page's edge. */
 export function atRest(slide, measure) {
-    slide.dataset.bkMeasure = '';
-    const result = measure(slide);
-    delete slide.dataset.bkMeasure;
-    return result;
+    const parts = sliding([slide]);
+    hold(parts);
+    try {
+        return measure(slide);
+    } finally {
+        letGo(parts);
+    }
 }
 
 export const tooTall = slide => atRest(slide, () => slide.offsetHeight > slide.parentElement.clientHeight + 1 || hasOverflow(slide));
@@ -253,7 +268,7 @@ function splitRuling(ruling, inner, slide) {
 
 /** Lays out pages that never scroll: a longer one goes on over further pages. `draft` stops at the first page without room. */
 export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
-    const slide = h('div', { class: 'bk-page', style: 'visibility:hidden', dataset: { bkActive: 'true', bkPageKind: 'beat', bkMeasure: '' } });
+    const slide = h('div', { class: 'bk-page', style: 'visibility:hidden', dataset: { bkActive: 'true', bkPageKind: 'beat' } });
     // The Choices page may stand taller; it must not lend its height to the words.
     const open = pager.track.children[pager.index()];
     const place = open?.scrollTop;
@@ -392,8 +407,10 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
         });
         return [...(lead === before ? [] : extra(before, -1)), ...made, ...(tail === after ? [] : extra(after, text.length))];
     }
+    const bubbles = sliding(pages.map(page => page.node));
+    const made = [];
+    hold(bubbles);
     try {
-        const made = [];
         for (const page of pages) {
             made.push(...fit(page));
             if (draft && made.some(part => part.className?.includes('bk-page--full-content'))) break;
@@ -401,6 +418,7 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
         return { pages: made, measured: height };
     } finally {
         slide.remove();
+        letGo([...bubbles, ...sliding(made.map(page => page.node))]);
         if (table) table.dataset.bkPageKind = kind;
         if (open) {
             open.dataset.bkActive = 'true';
@@ -412,10 +430,10 @@ export function fitPages(pages, pager, { reading, limit, draft = false } = {}) {
 /** Groups live controls into pages, measuring copies and putting the original controls back before each reflow. */
 export function fitControls(pages, pager) {
     const table = pager.element.closest('.bk-table-view');
-    const kind = table.dataset.bkPageKind;
+    const kind = table?.dataset.bkPageKind;
     const open = pager.track.children[pager.index()];
-    const probe = h('div', { class: 'bk-page bk-page--choices', style: 'visibility:hidden', dataset: { bkActive: 'true', bkPageKind: 'choices', bkMeasure: '' } });
-    table.dataset.bkPageKind = 'choices';
+    const probe = h('div', { class: 'bk-page bk-page--choices', style: 'visibility:hidden', dataset: { bkActive: 'true', bkPageKind: 'choices' } });
+    if (table) table.dataset.bkPageKind = 'choices';
     if (open) open.dataset.bkActive = 'false';
     pager.track.append(probe);
     sizeProbe(probe);
@@ -578,6 +596,6 @@ export function fitControls(pages, pager) {
     } finally {
         probe.remove();
         if (open) open.dataset.bkActive = 'true';
-        table.dataset.bkPageKind = kind;
+        if (table) table.dataset.bkPageKind = kind;
     }
 }

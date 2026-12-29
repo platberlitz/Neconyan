@@ -58,7 +58,7 @@ function cases() {
 }
 
 // Lists every broken guard so one unconditional expect covers cards, crops and cutouts.
-function guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop, apart }) {
+function guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop, apart, beside }) {
     const failures = [];
     const check = (ok, label) => { if (!ok) failures.push(label); };
     if (!fit.cutout) {
@@ -94,6 +94,8 @@ function guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW,
     if (apart) {
         const headX = fit.left + head.cx * art.nw * s;
         check(headX - 0.4 * headPx * s >= 0 && headX + 0.4 * headPx * s <= stageW, 'G7 face on stage');
+        // The page of NVL Overlay covers the left 62% of a wide stage.
+        if (beside) check(headX > 0.62 * stageW, 'G7 face beside the page');
     } else if (span * s <= (hi - lo) * stageW) {
         check(fit.left + from * s >= lo * stageW - 0.5, 'G7 left');
         check(fit.left + (from + span) * s <= hi * stageW + 0.5, 'G7 right');
@@ -114,7 +116,8 @@ describe('Boxes & Kitties guarded stage fit', () => {
         const anchorTop = spot.ay * stageH;
         const room = dock - anchorTop;
         const maxW = (own ? (two ? 0.52 : 0.96) : phone ? (two ? 0.52 : 0.86) : (two ? 0.4 : 0.5)) * stageW;
-        const apart = duo && !two && layout !== 'nvl-overlay';
+        const beside = !phone && layout === 'nvl-overlay';
+        const apart = beside || (duo && !two && layout !== 'nvl-overlay');
         const [lo, hi] = two ? (spot.ax > 0.5 ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
 
         // G6: finite, positive numbers.
@@ -123,7 +126,7 @@ describe('Boxes & Kitties guarded stage fit', () => {
         expect(fit.width).toBeGreaterThan(0);
         expect(fit.height).toBeGreaterThan(0);
 
-        expect(guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop, apart })).toEqual([]);
+        expect(guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop, apart, beside })).toEqual([]);
     });
 
     test('a bust with no neck gets a head of 30% to 70% of the figure, never a giant forehead', () => {
