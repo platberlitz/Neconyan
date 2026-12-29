@@ -104,6 +104,8 @@ export function createPager({
         hydrateWindow(active);
 
         counter.textContent = total ? `${active + 1} / ${total}` : '0 / 0';
+        // A page number with more digits takes no more room, so the buttons beside it stay where they are.
+        counter.style.marginInline = active > 8 ? `${(1 - String(active + 1).length) / 2}ch` : '';
         const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
         prevBtn.disabled = active <= 0;
         nextBtn.disabled = total <= 1 || active >= total - 1;

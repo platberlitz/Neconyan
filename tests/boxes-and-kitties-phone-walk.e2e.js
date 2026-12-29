@@ -8,7 +8,7 @@ import { beginStory, closeStageCard, openKamige, settled } from './boxes-and-kit
 
 // A phone story read from its first page to its last with Next alone: the same rules hold on every page.
 
-const VIEWS = [[360, 640, '150%'], [852, 393, '150%'], [393, 852, '100%'], [393, 852, '125%'], [393, 852, '150%']];
+const VIEWS = [[360, 640, '150%'], [852, 393, '150%'], [852, 393, '125%'], [393, 852, '100%'], [393, 852, '125%'], [393, 852, '150%']];
 // Long words beside the odds, and more words than one small page holds.
 const CHOICES = ['Cross the bog by the old peat-cutters\' marker stones', 'Ride hard down the steep gully towards the old drovers\' road'];
 // Dealt by hand, so that the tallest cards never depend on the turn the fixture happens to save.
