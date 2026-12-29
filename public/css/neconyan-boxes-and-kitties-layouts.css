@@ -431,7 +431,7 @@
 /* A ruling waiting for its first words keeps its place, with its whole tap area inside the page. */
 #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] .bk-story-pager {
  .bk-pages:has(> .bk-page[data-bk-active='true'] > .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])) { flex-basis: 10rem; }
- .bk-page[data-bk-active='true']:has(> .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])) { align-content: start; padding-block-end: .625rem; }
+ .bk-page[data-bk-active='true']:has(> .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])) { align-content: var(--bk-ruling-align, start); padding-block-end: .625rem; }
 }
 #bk-root .bk-actor-slot[data-bk-initials]::after {
  content: attr(data-bk-initials); position: absolute; inset: 14% 20% auto; display: grid; place-items: center;
@@ -501,6 +501,9 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
     .bk-scene-title { font-size: 1.125rem; }
     .bk-scene-location { font-size: max(12px, .625rem); }
    }
+  }
+  @media (max-height: 700px) {
+   #bk-root[data-bk-kind='kamige'][data-bk-layout='classic-adv'] .bk-stage:has(.bk-actor-slot img) ~ .bk-manuscript { --bk-ruling-align: end; }
   }
  }
 }

@@ -124,7 +124,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 62.5 KiB (63,968 B measured) for a whole round portrait on short sideways phones.
         // Raised to 62.625 KiB (64,022 B measured) for a closed notice at the other end of its row.
         // Raised to 62.75 KiB (64,167 B measured) so the Folio notice starts below the wrapped title.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(62.75 * KIB);
+        // Raised to 62.875 KiB (64,343 B measured) so the folded ruling leaves the face clear.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(62.875 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);

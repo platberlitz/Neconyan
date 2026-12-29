@@ -129,6 +129,12 @@ const readPage = page => page.evaluate(() => {
         if (notice.some(box => names.some(name => over(box, name)))) problems.push('the notice covers a name');
     }
     if (notice.some(box => faces.some(face => over(box, face)))) problems.push('the notice covers a face');
+    if (root.dataset.bkKind === 'kamige' && root.dataset.bkLayout === 'classic-adv'
+        && innerWidth <= 768 && window.innerHeight <= 700 && innerWidth < window.innerHeight
+        && root.querySelector('.bk-left').clientWidth <= 18 * parseFloat(getComputedStyle(document.documentElement).fontSize)) {
+        const strip = slide.querySelector(':scope > .bk-page-inner > .bk-ruling:only-child > .bk-roll-strip:only-child:not([open])');
+        if (strip && faces.some(face => over(strip.getBoundingClientRect(), face))) problems.push('the ruling covers a face');
+    }
     // The party's tiles and the Game Master's round portrait, less the last edge below the chin.
     const small = window.innerHeight > 540 ? [] : [...root.querySelectorAll('.bk-stage .bk-pip-portrait, .bk-stage .bk-crest:has(> [data-bk-portrait="true"])')]
         .filter(node => seen(node) && getComputedStyle(node).opacity !== '0').map(node => node.getBoundingClientRect())
