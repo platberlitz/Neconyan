@@ -147,6 +147,13 @@ async function askForScene(page, phone) {
     await press(page, dialog.locator('.popup-button-ok'), phone);
 }
 
+/** The screen says Drawing only after its next look at the queue, so wait for the finished picture itself. */
+async function spriteDrawn(workshop) {
+    const stand = workshop.locator('.bk-ws-stand');
+    await expect(stand.locator('figcaption')).toHaveText('Neutral · Custom', { timeout: 30000 });
+    await expect.poll(() => stand.locator('img').evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
+}
+
 async function sceneDrawn(page) {
     await expect(page.locator(ROOT).getByText(/^Drawing art/).first()).toBeHidden({ timeout: 30000 });
     const backdrop = page.locator(`${ROOT} .bk-stage-bg:not(.bk-stage-bg-prev)`).first();
@@ -201,7 +208,7 @@ for (const phone of [true, false]) {
             expect(imageCalls[0].prompt).toContain('WRITTEN-WORDS');
             expect(imageCalls[0].prompt).toContain(CUE);
             expect(imageCalls[0].negative_prompt).toContain('QIG-NEGATIVE-SENTINEL');
-            await expect(workshop.locator('.bk-ws-person')).not.toContainText('Drawing', { timeout: 30000 });
+            await spriteDrawn(workshop);
             await expect(base).toBeEnabled({ timeout: 30000 });
             await shot('2-automatic-drawn');
             await press(page, workshop.locator('.bk-ws-back'), phone);
@@ -406,7 +413,7 @@ for (const phone of [true, false]) {
             expect(imageCalls.at(-1).prompt).toContain('by mock-writer');
             expect(imageCalls.at(-1).prompt).toContain(CUE);
             clean(imageCalls.at(-1));
-            await expect(workshop.locator('.bk-ws-person')).not.toContainText('Drawing', { timeout: 30000 });
+            await spriteDrawn(workshop);
             await expect(base).toBeEnabled({ timeout: 30000 });
             await shot(page, '4-sprite-drawn');
             await mode.selectOption('review');
