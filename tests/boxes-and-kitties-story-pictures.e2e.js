@@ -139,6 +139,18 @@ for (const phone of [true, false]) {
         expect(await layoutProblems(page)).toEqual([]);
         await show(page, info, 'moment');
 
+        const caption = stage.locator('.bk-moment-caption');
+        const controls = await caption.evaluate(node => {
+            const bar = node.getBoundingClientRect();
+            const art = node.parentElement.querySelector('.bk-moment-art').getBoundingClientRect();
+            const buttons = [...node.querySelectorAll('button')].map(button => {
+                const box = button.getBoundingClientRect();
+                return box.height >= 44 && box.left >= bar.left && box.right <= bar.right
+                    && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+            });
+            return { separated: art.top >= bar.bottom, buttons };
+        });
+        expect(controls).toEqual({ separated: true, buttons: [true, true] });
         const whole = page.locator(`${ROOT} .bk-moment-whole`);
         await press(page, whole, phone);
         const viewer = await expectWholePicture(page, 'The reins', 'Close');
