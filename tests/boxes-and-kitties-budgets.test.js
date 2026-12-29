@@ -100,7 +100,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 132.75 KiB (135,890 B measured) so speech is still split where a low face leaves the least room.
         // Raised to 133.75 KiB (136,750 B measured) for the one-row waiting card.
         // Raised to 134.25 KiB (137,342 B measured) for the retry line in the one-row card.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(134.25 * KIB);
+        // Raised to 134.75 KiB (137,953 B measured) for long choices that keep their words whole.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(134.75 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -190,7 +191,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,865.25 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,867 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -364,7 +365,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1864.5 KiB (1,909,045 B measured) so Previous and Next keep their row when Choices goes.
         // Raised to 1864.75 KiB (1,909,481 B measured) for the same.
         // Raised to 1865.25 KiB (1,909,874 B measured) for the retry line in the one-row card.
-        expect(total).toBeLessThanOrEqual(1865.25 * KIB);
+        // Raised to 1867 KiB (1,911,594 B measured) for long choices that keep their words whole.
+        expect(total).toBeLessThanOrEqual(1867 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

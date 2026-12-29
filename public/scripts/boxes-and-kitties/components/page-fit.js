@@ -430,7 +430,30 @@ export function fitControls(pages, pager) {
         if (probe.firstChild !== node) probe.replaceChildren(settled(node));
         return !overflows(probe);
     };
+    /** Odds move below the words of a choice when a word would otherwise break beside them. */
+    function stackOdds(node) {
+        const plaques = [...node.querySelectorAll('.bk-plaque')];
+        const beside = '.bk-odds, .bk-locked';
+        if (typeof probe.outerHTML !== 'string' || !plaques.some(plaque => plaque.querySelector(beside))) return;
+        const copy = probe.cloneNode(false);
+        copy.append(settled(node.cloneNode(true)));
+        const labels = [...copy.querySelectorAll('.bk-plaque')].map(plaque => plaque.querySelector(beside) && plaque.querySelector('.bk-plaque-text'));
+        for (const label of labels) if (label) label.style.overflowWrap = 'normal';
+        const key = keyOf(copy);
+        let entry = known.get(key);
+        if (!entry) {
+            probe.after(copy);
+            known.set(key, entry = { broken: labels.map(label => Boolean(label && label.scrollWidth > label.clientWidth + 1)) });
+            copy.remove();
+        }
+        plaques.forEach((plaque, i) => {
+            if (!entry.broken[i]) return;
+            plaque.dataset.bkStacked = '';
+            undo.push(() => delete plaque.dataset.bkStacked);
+        });
+    }
     function paginate(page) {
+        stackOdds(page.node);
         if (fits(page.node.cloneNode(true))) return [page];
         const pieces = [];
         function visit(node, path) {
@@ -498,22 +521,26 @@ export function fitControls(pages, pager) {
             const text = label.textContent;
             const copy = build(group, false);
             const copyLabel = copy.querySelector(selector);
-            const divide = () => splitToFit(text, part => {
+            const divide = (words = text) => splitToFit(words, part => {
                 copyLabel.firstChild.nodeValue = part;
                 return fits(copy);
             }, false, true, () => roomFor(probe, copyLabel.firstChild));
             let parts = divide();
-            // The odds and costs of a choice take a page of their own when they leave its words no room.
-            const meta = parts.length < 2 && !plain ? piece.node.querySelector('.bk-plaque-meta') : null;
-            if (meta) {
-                copy.querySelector('.bk-plaque-meta').remove();
+            // The costs and then the odds of a choice take pages of their own when they leave its words no room.
+            const apart = [];
+            for (const detail of plain ? [] : ['.bk-plaque-meta', '.bk-odds']) {
+                if (parts.length > (apart.length ? 0 : 1)) break;
+                const found = piece.node.querySelector(detail);
+                if (!found) continue;
+                copy.querySelector(detail).remove();
+                if (found.textContent) apart.unshift(found);
                 parts = divide();
             }
             // Without room for a word, keep the whole control on its own page.
-            if (parts.length < (meta ? 1 : 2)) continue;
+            if (parts.length < (apart.length ? 1 : 2)) continue;
             const name = piece.node.getAttribute('aria-label');
-            if (!name && !plain) piece.node.setAttribute('aria-label', [text, meta?.textContent].filter(Boolean).join('. '));
-            const holder = meta?.parentElement;
+            if (!name && !plain) piece.node.setAttribute('aria-label', [text, ...apart.map(detail => detail.textContent)].filter(Boolean).join('. '));
+            const holder = apart[0]?.parentElement;
             const held = holder ? [...holder.children] : [];
             undo.push(() => {
                 holder?.replaceChildren(...held);
@@ -521,15 +548,17 @@ export function fitControls(pages, pager) {
                 if (name === null) piece.node.removeAttribute('aria-label');
                 else piece.node.setAttribute('aria-label', name);
             });
-            const before = parts.slice(0, -1).map(part => plain
-                ? h('p', { class: piece.node.className, text: part.text })
-                : h('p', { class: 'bk-plaque bk-choice-continuation' }, [h('span', { class: 'bk-plaque-text', text: part.text })]));
-            if (meta) {
-                meta.remove();
-                before.unshift(h('p', { class: 'bk-plaque bk-choice-continuation' }, [meta.cloneNode(true)]));
-            }
-            for (const caption of before) {
-                const continuation = [{ node: caption, path: piece.path }];
+            const caption = node => h('p', { class: 'bk-plaque bk-choice-continuation' }, [node]);
+            const words = part => caption(h('span', { class: 'bk-plaque-text', text: part.text }));
+            const before = apart.flatMap(detail => {
+                const whole = caption(detail.cloneNode(true));
+                const split = fits(build([{ node: whole, path: piece.path }], false)) ? [] : divide(detail.textContent);
+                return split.length ? split.map(words) : [whole];
+            });
+            before.push(...parts.slice(0, -1).map(part => plain ? h('p', { class: piece.node.className, text: part.text }) : words(part)));
+            for (const detail of apart) detail.remove();
+            for (const node of before) {
+                const continuation = [{ node, path: piece.path }];
                 tight.add(continuation);
                 groups.push(continuation);
             }

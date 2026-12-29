@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerWidth, window */
+/* global document, getComputedStyle, innerWidth, NodeFilter, window */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
@@ -9,6 +9,15 @@ import { beginStory, closeStageCard, openKamige, settled } from './boxes-and-kit
 // A phone story read from its first page to its last with Next alone: the same rules hold on every page.
 
 const VIEWS = [[360, 640, '150%'], [852, 393, '150%'], [393, 852, '100%'], [393, 852, '125%'], [393, 852, '150%']];
+// Long words beside the odds, and more words than one small page holds.
+const CHOICES = ['Cross the bog by the old peat-cutters\' marker stones', 'Ride hard down the steep gully towards the old drovers\' road'];
+// Dealt by hand, so that the tallest cards never depend on the turn the fixture happens to save.
+const FIGHT = {
+    id: 'walk-fight', kind: 'encounter', encounterId: 'enc-first-blood', frame: 'fight', risk: 'high',
+    text: 'A hill troll and two goblin raiders in the regent\'s pay burst out of the heather to take the crown.',
+    skill: null, band: null, stakes: [], reward: [], target: null, chance: null, modifiers: [],
+};
+const REROLL = 'Reroll choices (1 left this turn)';
 const LAYOUTS = ['classic-adv', 'phantom-stage', 'nvl-overlay', 'cinema-dock', 'casebook-column', 'pantheon-plaque', 'standing-stage', 'storybook-folio', 'tactical-minimal'];
 const TOLD = 'The rain has not let up. Somewhere behind the wall a door closes, slowly, and nobody in the room admits to hearing it.';
 const SAID = 'You took your time. I counted every minute of it on that clock, and the clock has been stopped since the spring, so you may imagine how long it felt to me.';
@@ -35,7 +44,7 @@ const readPage = page => page.evaluate(() => {
     if (slide.scrollHeight > slide.clientHeight + 1) problems.push(`${slide.scrollHeight - slide.clientHeight} px do not fit the page`);
     if (table.querySelector('.bk-scroll').scrollTop) problems.push('the table is scrolled');
     const lane = slide.parentElement.getBoundingClientRect();
-    for (const node of slide.querySelectorAll('.bk-bubble-text, .bk-plaque-text, button')) {
+    for (const node of slide.querySelectorAll('.bk-bubble-text, .bk-plaque-text, .bk-plaque .bk-odds-exact, .bk-plaque .bk-stakes, button')) {
         if (!seen(node)) continue;
         const boxes = node.matches('button') ? [node.getBoundingClientRect()] : lines(node);
         if (!node.textContent.trim() && !node.getAttribute('aria-label')) problems.push('a page of speech without words');
@@ -48,6 +57,24 @@ const readPage = page => page.evaluate(() => {
         if (!lines(bubble.querySelector('.bk-bubble-text') ?? bubble).length) problems.push('a page of speech without words');
     }
 
+    for (const label of slide.querySelectorAll('.bk-plaque .bk-plaque-text')) {
+        const card = label.closest('.bk-plaque');
+        const style = getComputedStyle(card);
+        const seal = card.querySelector('.bk-seal');
+        const line = card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - (seal && seen(seal) ? seal.offsetWidth + (parseFloat(style.columnGap) || 0) : 0);
+        const texts = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+        while (texts.nextNode()) {
+            // A word may break after its own hyphen, and nowhere else while a line of its own would hold it.
+            for (const { 0: word, index } of texts.currentNode.data.matchAll(/[^\s-]+-?/g)) {
+                const range = document.createRange();
+                range.setStart(texts.currentNode, index);
+                range.setEnd(texts.currentNode, index + word.length);
+                const parts = [...range.getClientRects()].filter(box => box.width > 0);
+                const broken = parts.some(box => Math.abs(box.top - parts[0].top) > 2);
+                if (broken && parts.reduce((sum, box) => sum + box.width, 0) <= line) problems.push(`the word ${word} is broken`);
+            }
+        }
+    }
     if (![slide, ...slide.querySelectorAll('*')].some(node => seen(node) && [...node.childNodes].some(child => child.nodeType === 3 && child.data.trim()))) problems.push('an empty page');
     const tabs = table.querySelector('.bk-tabs').getBoundingClientRect();
     const place = ['prev', 'next'].map(name => {
@@ -93,6 +120,9 @@ const readPage = page => page.evaluate(() => {
         problems, place, faces: faces.length, kind: slide.dataset.bkPageKind,
         index: Number(slide.dataset.bkPageIndex), counter: root.querySelector('.bk-story-pager .bk-pager-counter').textContent,
         words: [...slide.querySelectorAll('.bk-bubble:not([data-bk-context]) .bk-bubble-text')].map(node => node.innerText).join(' '),
+        choices: [...slide.querySelectorAll('.bk-plaque .bk-plaque-text')].map(node => node.textContent).join(' '),
+        cards: [...slide.querySelectorAll('.bk-plaque')].filter(seen).map(node => node.innerText.replace(/\s+/g, ' ')).join(' '),
+        buttons: [...slide.querySelectorAll('button.bk-plaque:enabled, button.bk-reroll:enabled')].map(node => node.getAttribute('aria-label') || node.textContent.trim()),
     };
 });
 
@@ -107,7 +137,7 @@ async function walk(page, view, faces, told) {
     const words = [];
     let place;
     let last;
-    for (let turned = 0; turned < 90; turned++) {
+    for (let turned = 0; turned < 200; turned++) {
         await settle(page);
         let read;
         await expect.poll(async () => {
@@ -126,14 +156,19 @@ async function walk(page, view, faces, told) {
         }
         faces.count += read.faces;
         words.push(read.words);
+        (faces.choices ??= []).push(read.choices);
+        (faces.cards ??= []).push(read.cards);
+        (faces.buttons ??= []).push(...read.buttons);
+        // The real button of a choice stands whole on its last page.
+        for (const plaque of await page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] button:is(.bk-plaque, .bk-reroll):enabled`).all()) await plaque.tap({ trial: true, timeout: 5000 });
         if (!await next.isEnabled()) return plain(words.join(' '));
         await next.tap();
     }
     throw new Error(`${view}: the last page was not reached`);
 }
 
-/** Opens a story with one finished turn, told by somebody with an expression, directly on the smallest screen. */
-async function openTurn(app, kind, noticed) {
+/** Opens a story with one finished turn, told by somebody with an expression, directly on the smallest screen. `dealt` adds a fight and an unspent reroll. */
+async function openTurn(app, kind, noticed, dealt = false) {
     const said = noticed === 'checks' ? `${SAID} ${MORE}` : SAID;
     const told = plain([TOLD, said, ASKED].join(' '));
     const { page } = await openAccount(app, { phone: true });
@@ -185,6 +220,11 @@ async function openTurn(app, kind, noticed) {
         if (turn && noticed === 'checks') {
             json.storyteller = { ...json.storyteller, notice: { step: 'action', reason: 'checks_failed', detail: '', route: { attempts: [{ label: 'Current chat connection', reason: 'checks_failed' }] } } };
             Object.assign(json.state.scene, { title: 'The thirteenth fork', locationName: 'Bus Stop Shop' });
+            (json.state.choices?.offered ?? []).slice(0, CHOICES.length).forEach((choice, i) => { choice.text = CHOICES[i]; });
+            if (dealt && json.state.choices) {
+                Object.assign(json.state.choices, { encounter: FIGHT, turnRerollsUsed: 0 });
+                delete json.state.choices.rerollsLeft;
+            }
         }
         await route.fulfill({ response, json });
     });
@@ -281,16 +321,19 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
             await expect(actions).toHaveText(['Storyteller model', 'Connections', 'Dismiss']);
             await expect(page.locator(`${ROOT} .bk-scene-title`)).toHaveText('The thirteenth fork');
             await expect(page.locator(`${ROOT} .bk-scene-location`)).toHaveText('Bus Stop Shop');
-            expect(await walk(page, layout, { count: 0 }, told)).toContain(told);
+            const met = { count: 0 };
+            expect(await walk(page, layout, met, told)).toContain(told);
+            const read = met.choices.join('').replace(/\s+/g, '');
+            for (const choice of CHOICES) expect(read, `${layout}: every word of a long choice is met`).toContain(choice.replace(/\s+/g, ''));
             await screenshot(page, info, `walk-checks-${kind}-${layout}`);
         }
     });
 }
 
-for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
-    test(`a small phone splits a long speech when a face leaves the least room: ${kind}, ${layouts.join(', ')}`, async ({ app }, info) => {
+for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6)]) {
+    test(`a small phone splits long speech and tall choices when a face leaves the least room: ${kind}, ${layouts.join(', ')}`, async ({ app }, info) => {
         test.setTimeout(600000);
-        const { page, show, told } = await openTurn(app, kind, 'checks');
+        const { page, show, told } = await openTurn(app, kind, 'checks', kind === 'campaign');
         for (const layout of layouts) {
             await show(360, 640, '150%', layout);
             // The room kept for faces ends halfway down the stage at the most, whoever stands there.
@@ -302,7 +345,19 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
                 document.head.append(style);
             });
             await settle(page);
-            expect(await walk(page, `${layout}, least room`, { count: 0 }, told)).toContain(told);
+            const met = { count: 0 };
+            expect(await walk(page, `${layout}, least room`, met, told)).toContain(told);
+            // A Kamige story has no reroll, so only an ordinary story deals all four cards.
+            const dealt = kind === 'campaign' ? [...CHOICES, FIGHT.text] : CHOICES;
+            const read = met.choices.join('').replace(/\s+/g, '');
+            for (const text of dealt) {
+                expect(read, `${layout}: every word is met: ${text}`).toContain(text.replace(/\s+/g, ''));
+                expect(met.buttons.some(name => name.startsWith(text)), `${layout}: its button is met: ${text}`).toBe(true);
+            }
+            if (kind === 'campaign') {
+                expect(met.buttons, `${layout}: the reroll is met`).toContain(REROLL);
+                expect(met.cards.some(text => text.includes('Battle: Fight')), `${layout}: 'Battle: Fight' stands whole on one page`).toBe(true);
+            }
             await screenshot(page, info, `walk-least-room-${kind}-${layout}`);
         }
     });
