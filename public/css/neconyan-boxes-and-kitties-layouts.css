@@ -140,6 +140,8 @@
 #bk-root[data-bk-layout='tactical-minimal'] .bk-caption { display: none; }
 #bk-root[data-bk-layout='cinema-dock'] .bk-table-view .bk-stage-plate { align-self: flex-start; z-index: 1; width: fit-content; margin: .75rem; padding: .25rem .625rem; border-inline-start: 3px solid var(--neco-ginger); background: color-mix(in oklch, var(--bk-stage-dark) 86%, transparent); }
 
+/* A short desktop keeps the NVL story's pager inside its first screen. */
+@media not all and (max-width: 768px) and (max-height: 700px) { #bk-root[data-bk-layout='nvl-overlay'] .bk-left { max-height: 100cqh; } }
 @media not all and (max-width: 768px) {
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-left { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-self: stretch; min-height: min(76vh, 700px); contain: size; padding: 0; overflow: clip; border-radius: var(--bk-radius-page); }
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-stage { position: absolute; inset: 0; height: 100%; margin: 0; z-index: 0; }
