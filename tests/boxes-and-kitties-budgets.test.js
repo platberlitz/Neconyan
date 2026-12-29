@@ -751,7 +751,7 @@ describe('Boxes & Kitties budgets', () => {
         const sheet = allStylesheets.find(entry => entry.name === 'neconyan-boxes-and-kitties-layouts.css');
         const compact = [];
         rules(sheet.ast.stylesheet.rules, (rule, media) => {
-            if ((rule.selectors ?? []).some(selector => selector.includes(":not([data-bk-mode='battle'], [data-bk-flow='scroll'])"))) {
+            if ((rule.selectors ?? []).some(selector => selector.includes(':not([data-bk-mode=\'battle\'], [data-bk-flow=\'scroll\'])'))) {
                 compact.push({ media, selectors: rule.selectors });
             }
         });
@@ -781,7 +781,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(notices).toHaveLength(1);
         expect(notices[0].media).toBe('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
         expect(notices[0].selectors).toEqual([
-            "#bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty)",
+            '#bk-root:not([data-bk-flow=\'scroll\'], [data-bk-mode=\'battle\']) [data-bk-small-pages][data-bk-tab=\'story\'] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty)',
         ]);
     });
 });
