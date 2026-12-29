@@ -353,11 +353,11 @@
   .bk-story-pager .bk-page[data-bk-active='true'] { max-height: 100cqh; }
   :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
   .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
+  /* A strip that wrapped to two rows gives its rows to the words while the card shows. */
+  &:has(.bk-working-dock:not([hidden])) > .bk-strip[data-bk-rows='2'] { display: none; }
   /* Large text: one row of icons, the same on every page, leaves the lines their room. */
   @container (width <= 38rem) {
    .bk-left.bk-left { grid-template-columns: minmax(0, 31%) minmax(0, 1fr); }
-   /* Large text: while the card says that the reply is being written, the glance strip gives its rows to the words. */
-   &:has(.bk-working-dock:not([hidden])) > .bk-strip { display: none; }
    .bk-scene-title { font-size: 1.25rem; }
    .bk-scene-location { display: none; }
    .bk-stage-crest { font-size: .875rem; }

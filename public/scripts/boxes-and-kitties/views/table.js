@@ -244,6 +244,13 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     topbarFit?.observe(topTitle);
 
     const strip = h('div', { class: 'bk-strip', 'aria-label': 'At a glance' });
+    // A strip that wraps to two rows is marked, so a short page can give its rows to the words.
+    const stripFit = window.ResizeObserver && new ResizeObserver(fitStrip);
+    stripFit?.observe(strip);
+    function fitStrip() {
+        const rows = new Set([...strip.children].filter(node => node.getClientRects().length).map(node => Math.round(node.getBoundingClientRect().top / 4)));
+        strip.dataset.bkRows = rows.size > 1 ? String(rows.size) : '';
+    }
     const stageTitle = h('h2', { class: 'bk-scene-title bk-heading' });
     const stageLocation = h('span', { class: 'bk-scene-location' });
     const gm = firstView.frozen?.gm || {};
@@ -1655,6 +1662,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             moments?.destroy();
             stageShape?.disconnect();
             topbarFit?.disconnect();
+            stripFit?.disconnect();
             reader?.destroy();
             bonds?.destroy();
             storyPages.destroy();
