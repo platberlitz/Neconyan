@@ -15634,7 +15634,7 @@
   "Enables system prompt.": "Включает системный промпт.",
   "Disables system prompt": "Отключает системный промпт",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "Получает текущее состояние системного промпта. Если передан аргумент, устанавливает состояние системного промпта.",
-  "Generic system message. User `text` parameter to override the contents": "Общее системное сообщение. Используй параметр `text`, чтобы переопределить содержимое",
+  "Generic system message. Use `text` parameter to override the contents": "Общее системное сообщение. Используй параметр `text`, чтобы переопределить содержимое",
   "Character ${0} not found.": "Персонаж ${0} не найден.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "У тебя уже есть теги. Если в резервной копии найдутся такие же, перезаписать их настройки (название, цвет, статус папки и т. д.)?",
   "Tag map for key ${0} is invalid: ${1}.": "Некорректная карта тегов для ключа ${0}: ${1}.",

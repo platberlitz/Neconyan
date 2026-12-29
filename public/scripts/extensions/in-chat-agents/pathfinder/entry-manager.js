@@ -4,6 +4,8 @@ import { deriveTreeFromMetadata } from './tree-builder.js';
 import { createLayoutNode, readTreeLayout, setEntryPlacement, syncBookLayoutMetadata, writeTreeLayout } from './tree-layout.js';
 import { getSummaryMemoryState, renameSummaryMemoryBook, detachSummaryMemoryBook, syncSummaryMemoryForBook } from './summary-memory-store.js';
 import { attachPathfinderTreeEntries, getActivePathfinderCardScope, getPathfinderTreeView, isEntryHiddenFromScope } from './runtime-scope.js';
+import { uiText } from '../../../ui-text.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 
 let _loadWorldInfo = null;
 let _createWorldInfoEntry = null;
@@ -30,7 +32,7 @@ async function createWIE(name, data) {
 
 function assertCreatedEntry(newEntry, bookName) {
     if (!newEntry || parseEntryUid(newEntry.uid) === null) {
-        throw new Error(`Could not create a new entry in "${bookName}". Lorebook may be missing or unwritable.`);
+        throw new Error(formatLocaleSlots(uiText('Could not create a new entry in "${0}". Lorebook may be missing or unwritable.'), bookName));
     }
 }
 
@@ -66,10 +68,10 @@ function writeBook(bookName, mutate, { signal, isCurrent, expectedEntries = [] }
         // The host returns a private copy and tracks its identity for stale-editor merges.
         const bookData = await loadWI(bookName);
         assertCurrent();
-        if (!bookData) throw new Error(`Lorebook "${bookName}" not found.`);
+        if (!bookData) throw new Error(formatLocaleSlots(uiText('Lorebook "${0}" not found.'), String(bookName)));
         for (const [uid, expected] of expectedEntries) {
             if (JSON.stringify(findEntryByUid(bookData.entries, uid)) !== expected) {
-                throw new Error(`Entry UID ${uid} in "${bookName}" changed after approval. Nothing was overwritten.`);
+                throw new Error(formatLocaleSlots(uiText('Entry UID ${0} in "${1}" changed after approval. Nothing was overwritten.'), uid, bookName));
             }
         }
         const summary = getSummaryMemoryState();
@@ -80,7 +82,7 @@ function writeBook(bookName, mutate, { signal, isCurrent, expectedEntries = [] }
         assertCurrent();
         // Cancellation cannot undo a save once the request has been sent.
         const committedName = await saveWI(bookName, bookData, true);
-        if (typeof committedName !== 'string' || !committedName) throw new Error('The lorebook save did not complete.');
+        if (typeof committedName !== 'string' || !committedName) throw new Error(uiText('The lorebook save did not complete.'));
         // A committed write changes the cache even when its originating request was cancelled.
         deleteTree(bookName);
         if (committedName !== bookName) deleteTree(committedName);
@@ -120,7 +122,7 @@ function writeBook(bookName, mutate, { signal, isCurrent, expectedEntries = [] }
 }
 
 function getEditableTree(bookName, bookData) {
-    if (readTreeLayout(bookData) === null) throw new Error('The saved waypoint layout is damaged or uses an unsupported format and will not be overwritten.');
+    if (readTreeLayout(bookData) === null) throw new Error(uiText('The saved waypoint layout is damaged or uses an unsupported format and will not be overwritten.'));
     return deriveTreeFromMetadata(bookName, bookData, getTree(bookName));
 }
 
@@ -128,7 +130,7 @@ function getEditableTree(bookName, bookData) {
 function requireEntry(bookName, bookData, uid, eligibleOnly = false, cardScope = null) {
     const entry = findEntryByUid(bookData.entries, uid);
     if (!entry || entry.agentBlacklisted || (eligibleOnly && !isEntryEligible(entry))
-        || isEntryHiddenFromScope(bookName, entry, cardScope)) throw new Error(`Entry UID ${uid} not found in "${bookName}".`);
+        || isEntryHiddenFromScope(bookName, entry, cardScope)) throw new Error(formatLocaleSlots(uiText('Entry UID ${0} not found in "${1}".'), String(uid), bookName));
     return entry;
 }
 

@@ -35,6 +35,7 @@ import { getContext, loadHost } from './host.js';
 import { formatLocaleSlots } from '../../../../localization-format.js';
 import { t, translate } from '../../../../i18n.js';
 import { shownError } from '../../../../shown-error.js';
+import { uiText } from '../../../../ui-text.js';
 import {
     CUSTOM_THEME_LIMITS,
     createCustomThemeExport,
@@ -899,7 +900,7 @@ function renderPreviewStage(settings, selected, ordered) {
         focusKey: 'stage-previous',
         ariaLabel: 'Preview the previous theme',
     }), !canStep);
-    const next = staticDisable(button('Next', () => setPreviewTheme(stepSlug(ordered, selected.slug, 1)), {
+    const next = staticDisable(button(translate('Next', 'scoped.pager.next', { fallbackKey: 'Next' }), () => setPreviewTheme(stepSlug(ordered, selected.slug, 1)), {
         className: 'menu_button rat-step',
         focusKey: 'stage-next',
         ariaLabel: 'Preview the next theme',
@@ -1253,7 +1254,8 @@ function applyTemplateOverride(templateId, value, agents) {
             settingsPatch: () => setOverride(templateId, value),
         });
     }
-    return runOperation(`Applying ${TEMPLATE_LABELS[templateId] ?? 'tracker'} theme`, async () => {
+    const label = TEMPLATE_LABELS[templateId];
+    return runOperation(label ? `Applying ${label} theme` : 'Applying tracker theme', async () => {
         setOverride(templateId, value);
         const result = await runAgentBatch(agents, agent => applyToAgent(agent));
         setResult(summarizeApplyResult(result), { notify: true });
@@ -1978,7 +1980,7 @@ export function registerCommands(onChange = () => {}) {
     commands.push(command({
         name: 'rat-theme',
         helpString: 'Show or set the global tracker theme.',
-        returns: 'the active theme slug',
+        returns: uiText('the active theme slug'),
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
                 description: 'theme slug, or "stock"',
@@ -2006,7 +2008,7 @@ export function registerCommands(onChange = () => {}) {
     commands.push(command({
         name: 'rat-theme-tracker',
         helpString: 'Set or clear one tracker\'s theme.',
-        returns: 'the theme now set for that tracker',
+        returns: uiText('the theme now set for that tracker'),
         namedArgumentList: SlashCommandNamedArgument
             ? [
                 SlashCommandNamedArgument.fromProps({
@@ -2052,7 +2054,7 @@ export function registerCommands(onChange = () => {}) {
     commands.push(command({
         name: 'rat-apply',
         helpString: 'Re-apply the current theme to every tracker.',
-        returns: 'how many trackers changed',
+        returns: uiText('how many trackers changed'),
         callback: async () => {
             const result = await applyAll();
             if (active) onChange();
@@ -2063,7 +2065,7 @@ export function registerCommands(onChange = () => {}) {
     commands.push(command({
         name: 'rat-revert',
         helpString: 'Put every tracker back to stock.',
-        returns: 'how many trackers were reverted',
+        returns: uiText('how many trackers were reverted'),
         callback: async () => {
             updateSettings({ theme: STOCK_THEME, overrides: {} });
             const result = await applyAll();
@@ -2075,7 +2077,7 @@ export function registerCommands(onChange = () => {}) {
     commands.push(command({
         name: 'rat-status',
         helpString: "List each tracker's theme and state.",
-        returns: 'one line per tracker',
+        returns: uiText('one line per tracker'),
         callback: async () => {
             const host = await loadHost();
             if (!host.ok) {

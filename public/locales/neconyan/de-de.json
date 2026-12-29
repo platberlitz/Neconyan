@@ -16753,7 +16753,7 @@
   "Enables system prompt.": "Aktiviert den System-Prompt.",
   "Disables system prompt": "Deaktiviert den System-Prompt",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "Ruft den aktuellen Status des System-Prompts ab. Wenn ein Argument angegeben wird, setzt es den Status des System-Prompts.",
-  "Generic system message. User `text` parameter to override the contents": "Generische Systemnachricht. Parameter `text` verwenden, um den Inhalt zu überschreiben",
+  "Generic system message. Use `text` parameter to override the contents": "Generische Systemnachricht. Parameter `text` verwenden, um den Inhalt zu überschreiben",
   "Character ${0} not found.": "Charakter ${0} nicht gefunden.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "Du hast bereits Tags. Wenn das Backup welche davon enthält, soll das Backup deren Einstellungen überschreiben (Name, Farbe, Ordnerstatus usw.)?",
   "Tag map for key ${0} is invalid: ${1}.": "Tag-Zuordnung für Schlüssel ${0} ist ungültig: ${1}.",

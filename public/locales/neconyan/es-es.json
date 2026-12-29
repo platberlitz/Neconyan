@@ -16500,7 +16500,7 @@
   "Enables system prompt.": "Activa el prompt del sistema.",
   "Disables system prompt": "Desactiva el prompt del sistema",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "Obtiene el estado actual del prompt del sistema. Si se proporciona un argumento, establecerá el estado del prompt del sistema.",
-  "Generic system message. User `text` parameter to override the contents": "Mensaje genérico del sistema. Usa el parámetro `text` para anular el contenido",
+  "Generic system message. Use `text` parameter to override the contents": "Mensaje genérico del sistema. Usa el parámetro `text` para anular el contenido",
   "Character ${0} not found.": "Personaje ${0} no encontrado.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "Tienes etiquetas existentes. Si la copia de seguridad contiene alguna de ellas, ¿quieres sobrescribir sus ajustes (nombre, color, estado de carpeta, etc.)?",
   "Tag map for key ${0} is invalid: ${1}.": "El mapa de etiquetas para la clave ${0} no es válido: ${1}.",

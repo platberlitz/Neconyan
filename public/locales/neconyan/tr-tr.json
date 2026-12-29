@@ -21209,7 +21209,7 @@
   "Disables system prompt": "Sistem prompt'unu devre dışı bırakır",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "Geçerli sistem prompt'u durumunu alır. Bir argüman verilirse sistem prompt'u durumunu ayarlar.",
   "system prompt state": "sistem prompt'u durumu",
-  "Generic system message. User `text` parameter to override the contents": "Genel sistem mesajı. İçeriği geçersiz kılmak için `text` parametresini kullanın",
+  "Generic system message. Use `text` parameter to override the contents": "Genel sistem mesajı. İçeriği geçersiz kılmak için `text` parametresini kullanın",
   "Character ${0} not found.": "Karakter ${0} bulunamadı.",
   "Remember my choice": "Seçimimi hatırlayın",
   "Remember the chosen import option\nIf anything besides 'Cancel' is selected, this dialog will not show up anymore.\nTo change this, go to the settings and modify \"Tag Import Option\".\n\nIf the \"Import\" option is chosen, the global setting will stay on \"Ask\".": "Seçilen içe aktarma seçeneğini hatırlayın\n'İptal' dışında bir şey seçilirse bu iletişim kutusu bir daha görünmez.\nBunu değiştirmek için ayarlara gidip \"Etiket İçe Aktarma Seçeneği\"ni değiştirin.\n\n\"İçe Aktar\" seçeneği seçilirse genel ayar \"Sor\" olarak kalır.",

@@ -89,7 +89,7 @@ function inspectContainer(source, path, limits) {
         }
         if (isArray && key === 'length') continue;
         if (RESERVED_KEY_SET.has(key)) {
-            throw new ImportCodecError('reserved_key', `Reserved key "${key}" at ${path}.`, { key, path });
+            throw new ImportCodecError('reserved_key', formatLocaleSlots(uiText('Reserved key "${0}" at ${1}.'), key, path), { key, path });
         }
         const descriptor = Object.getOwnPropertyDescriptor(source, key);
         if (!descriptor?.enumerable || !Object.prototype.hasOwnProperty.call(descriptor, 'value')) {
@@ -103,7 +103,7 @@ function inspectContainer(source, path, limits) {
 
     if (isArray) {
         if (source.length > limits.maxNodes || dataKeys.length !== source.length) {
-            throw new ImportCodecError('invalid_json_value', `Sparse or excessive array at ${path}.`);
+            throw new ImportCodecError('invalid_json_value', formatLocaleSlots(uiText('Sparse or excessive array at ${0}.'), path));
         }
         dataKeys.sort((left, right) => Number(left) - Number(right));
     }
@@ -129,14 +129,14 @@ export function inspectJsonValue(value, options = {}) {
         if (nodeCount > limits.maxNodes) {
             throw new ImportCodecError(
                 'too_many_nodes',
-                `JSON source exceeds the ${limits.maxNodes}-node limit.`,
+                formatLocaleSlots(uiText('JSON source exceeds the ${0}-node limit.'), limits.maxNodes),
                 { nodeCount, maxNodes: limits.maxNodes },
             );
         }
         if (frame.depth > limits.maxDepth) {
             throw new ImportCodecError(
                 'too_deep',
-                `JSON source exceeds the maximum depth of ${limits.maxDepth}.`,
+                formatLocaleSlots(uiText('JSON source exceeds the maximum depth of ${0}.'), limits.maxDepth),
                 { depth: frame.depth, maxDepth: limits.maxDepth, path: frame.path },
             );
         }
@@ -149,7 +149,7 @@ export function inspectJsonValue(value, options = {}) {
         }
         if (typeof source === 'number') {
             if (!Number.isFinite(source)) {
-                throw new ImportCodecError('invalid_json_value', `Non-finite number at ${frame.path}.`);
+                throw new ImportCodecError('invalid_json_value', formatLocaleSlots(uiText('Non-finite number at ${0}.'), frame.path));
             }
             frame.parent[frame.key] = Object.is(source, -0) ? 0 : source;
             continue;

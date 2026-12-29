@@ -13,6 +13,7 @@ import { ARGUMENT_TYPE, SlashCommandArgument, SlashCommandNamedArgument } from '
 import { commonEnumProviders } from '../../slash-commands/SlashCommandCommonEnumsProvider.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from '../../popup.js';
 import { debounce_timeout, MEDIA_DISPLAY, MEDIA_SOURCE, MEDIA_TYPE, SCROLL_BEHAVIOR } from '../../constants.js';
+import { uiText } from '../../ui-text.js';
 export { MODULE_NAME };
 
 const MODULE_NAME = 'caption';
@@ -117,7 +118,7 @@ async function wrapCaptionTemplate(caption) {
             { rows: 8, okButton: 'Send' });
 
         if (!messageText) {
-            throw new Error('User aborted the caption sending.');
+            throw new Error(uiText('User aborted the caption sending.'));
         }
     }
 
@@ -146,7 +147,7 @@ async function captionExistingMessage(message, mediaIndex) {
     }
 
     if (mediaAttachment.type === MEDIA_TYPE.VIDEO && !isVideoCaptioningAvailable()) {
-        throw new Error('Captioning videos is not supported for the current source.');
+        throw new Error(uiText('Captioning videos is not supported for the current source.'));
     }
 
     const imageData = await fetch(mediaAttachment.url);
@@ -239,7 +240,7 @@ async function doCaptionRequest(base64Img, fileData, externalPrompt) {
         case 'multimodal':
             return await captionMultimodal(fileData, externalPrompt);
         default:
-            throw new Error('Unknown caption source.');
+            throw new Error(uiText('Unknown caption source.'));
     }
 }
 
@@ -256,7 +257,7 @@ async function captionLocal(base64Img) {
     });
 
     if (!apiResult.ok) {
-        throw new Error('Failed to caption image via local pipeline.');
+        throw new Error(uiText('Failed to caption image via local pipeline.'));
     }
 
     const data = await apiResult.json();
@@ -276,7 +277,7 @@ async function captionHorde(base64Img) {
     });
 
     if (!apiResult.ok) {
-        throw new Error('Failed to caption image via Horde.');
+        throw new Error(uiText('Failed to caption image via Horde.'));
     }
 
     const data = await apiResult.json();
@@ -341,7 +342,7 @@ async function onSelectImage(e, prompt, quiet) {
 async function getCaptionForFile(file, prompt, quiet) {
     try {
         if (file.type.startsWith('video/') && !isVideoCaptioningAvailable()) {
-            throw new Error('Video captioning is not available for the current source.');
+            throw new Error(uiText('Video captioning is not available for the current source.'));
         }
 
         setSpinnerIcon();

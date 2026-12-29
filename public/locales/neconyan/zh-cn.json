@@ -14464,7 +14464,7 @@
   "Enables system prompt.": "启用系统提示词。",
   "Disables system prompt": "禁用系统提示词",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "获取当前系统提示词状态。如果提供了参数，则设置系统提示词状态。",
-  "Generic system message. User `text` parameter to override the contents": "通用系统消息。使用 `text` 参数覆盖内容",
+  "Generic system message. Use `text` parameter to override the contents": "通用系统消息。使用 `text` 参数覆盖内容",
   "Character ${0} not found.": "未找到角色 ${0}。",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "你已有现存标签。如果备份中包含这些标签，是否允许备份覆盖它们的设置（名称、颜色、文件夹状态等）？",
   "Tag map for key ${0} is invalid: ${1}.": "键 ${0} 的标签映射无效：${1}。",

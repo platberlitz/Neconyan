@@ -13,6 +13,10 @@ import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { slashCommandReturnHelper } from './slash-commands/SlashCommandReturnHelper.js';
 import { isTrueBoolean } from './utils.js';
 import { createReasoningReplayRecord } from './custom-reasoning-protocol.js';
+import { uiText } from './ui-text.js';
+import { formatLocaleSlots } from './localization-format.js';
+import { t } from './i18n.js';
+import { shownError } from './shown-error.js';
 
 /**
  * @typedef {object} ToolInvocation
@@ -327,7 +331,7 @@ export class ToolManager {
     static async invokeFunctionTool(name, parameters, context = undefined) {
         try {
             if (!this.#tools.has(name)) {
-                throw new Error(`No tool with the name "${name}" has been registered.`);
+                throw new Error(formatLocaleSlots(uiText('No tool with the name "${0}" has been registered.'), String(name)));
             }
 
             const invokeParameters = this.#parseParameters(parameters);
@@ -869,7 +873,7 @@ export class ToolManager {
      */
     static showToolCallError(errors) {
         toastr.error('A tool the assistant tried to use failed. Click here for details.', 'Tool Calling', {
-            onclick: () => Popup.show.text('Tool Calling Errors', DOMPurify.sanitize(errors.map(e => `${e.cause}: ${e.message}`).join('<br>'))),
+            onclick: () => Popup.show.text('Tool Calling Errors', DOMPurify.sanitize(errors.map(e => `${e.cause}: ${shownError(e)}`).join('<br>'))),
             timeOut: 5000,
         });
     }
@@ -883,7 +887,7 @@ export class ToolManager {
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             name: 'tools-list',
             aliases: ['tool-list'],
-            helpString: 'Gets a list of all registered tools in the OpenAI function JSON format. Use the <code>return</code> argument to specify the return value type.',
+            helpString: t`Gets a list of all registered tools in the OpenAI function JSON format. Use the <code>return</code> argument to specify the return value type.`,
             returns: 'A list of all registered tools.',
             namedArgumentList: [
                 SlashCommandNamedArgument.fromProps({
@@ -907,7 +911,7 @@ export class ToolManager {
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             name: 'tools-invoke',
             aliases: ['tool-invoke'],
-            helpString: 'Invokes a registered tool by name. The <code>parameters</code> argument MUST be a JSON-serialized object.',
+            helpString: t`Invokes a registered tool by name. The <code>parameters</code> argument MUST be a JSON-serialized object.`,
             namedArgumentList: [
                 SlashCommandNamedArgument.fromProps({
                     name: 'parameters',
@@ -1050,25 +1054,25 @@ export class ToolManager {
                 const { name, displayName, description, parameters, formatMessage, shouldRegister, stealth } = args;
 
                 if (!(action instanceof SlashCommandClosure)) {
-                    throw new Error('The unnamed argument must be a closure.');
+                    throw new Error(uiText('The unnamed argument must be a closure.'));
                 }
                 if (typeof name !== 'string' || !name) {
-                    throw new Error('The "name" argument must be a non-empty string.');
+                    throw new Error(uiText('The "name" argument must be a non-empty string.'));
                 }
                 if (typeof description !== 'string' || !description) {
-                    throw new Error('The "description" argument must be a non-empty string.');
+                    throw new Error(uiText('The "description" argument must be a non-empty string.'));
                 }
                 if (typeof parameters !== 'string' || !isJson(parameters)) {
-                    throw new Error('The "parameters" argument must be a JSON-serialized object.');
+                    throw new Error(uiText('The "parameters" argument must be a JSON-serialized object.'));
                 }
                 if (displayName && typeof displayName !== 'string') {
-                    throw new Error('The "displayName" argument must be a string.');
+                    throw new Error(uiText('The "displayName" argument must be a string.'));
                 }
                 if (formatMessage && !(formatMessage instanceof SlashCommandClosure)) {
-                    throw new Error('The "formatMessage" argument must be a closure.');
+                    throw new Error(uiText('The "formatMessage" argument must be a closure.'));
                 }
                 if (shouldRegister && !(shouldRegister instanceof SlashCommandClosure)) {
-                    throw new Error('The "shouldRegister" argument must be a closure.');
+                    throw new Error(uiText('The "shouldRegister" argument must be a closure.'));
                 }
 
                 const actionFunc = closureToFunction(action, x => x);
@@ -1106,7 +1110,7 @@ export class ToolManager {
             ],
             callback: async (_, name) => {
                 if (typeof name !== 'string' || !name) {
-                    throw new Error('The unnamed argument must be a non-empty string.');
+                    throw new Error(uiText('The unnamed argument must be a non-empty string.'));
                 }
 
                 ToolManager.unregisterFunctionTool(name);

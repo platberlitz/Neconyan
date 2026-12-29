@@ -12,6 +12,8 @@ import { ButtonUi } from './src/ui/ButtonUi.js';
 import { SettingsUi } from './src/ui/SettingsUi.js';
 import { selected_group } from '../../group-chats.js';
 import { debounceAsync, debug, log, warn } from './src/shared.js';
+import { uiText } from '../../ui-text.js';
+import { formatLocaleSlots } from '../../localization-format.js';
 // Re-exported so that any existing `from '.../quick-reply/index.js'` imports
 // keep working. Internally the other src/ modules should import from
 // './shared.js' directly to avoid a circular back-edge — see shared.js.
@@ -221,7 +223,7 @@ async function doInit() {
         if (qr && qr.onExecute) {
             return await qr.execute(args, false, true, options);
         } else {
-            throw new Error(`No Quick Reply found for "${name}".`);
+            throw new Error(formatLocaleSlots(uiText('No Quick Reply found for "${0}".'), name));
         }
     };
 

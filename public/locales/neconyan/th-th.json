@@ -16769,7 +16769,7 @@
   "Enables system prompt.": "เปิดใช้งาน system prompt",
   "Disables system prompt": "ปิดใช้งาน system prompt",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "ดึงสถานะ system prompt ปัจจุบัน หากระบุอาร์กิวเมนต์ จะเป็นการตั้งค่าสถานะ system prompt",
-  "Generic system message. User `text` parameter to override the contents": "ข้อความระบบทั่วไป ใช้พารามิเตอร์ `text` เพื่อเขียนทับเนื้อหา",
+  "Generic system message. Use `text` parameter to override the contents": "ข้อความระบบทั่วไป ใช้พารามิเตอร์ `text` เพื่อเขียนทับเนื้อหา",
   "Character ${0} not found.": "ไม่พบตัวละคร ${0}",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "คุณมีแท็กอยู่แล้ว หากข้อมูลสำรองมีแท็กเหล่านี้ คุณต้องการให้เขียนทับการตั้งค่าเดิม (ชื่อ สี สถานะโฟลเดอร์ ฯลฯ) หรือไม่?",
   "Tag map for key ${0} is invalid: ${1}.": "Tag map สำหรับคีย์ ${0} ไม่ถูกต้อง: ${1}",

@@ -192,12 +192,12 @@ function buildBatchPillsHtml(agent, companion, batchSummary) {
         }));
     }
     if (batchSummary?.mismatched?.has(agent.id)) {
-        pills.push(buildPillHtml('batch: settings differ', {
+        pills.push(buildPillHtml(t`batch: settings differ`, {
             title: 'Linked for batching, but its connection, model or context settings differ from a partner, so they run in separate requests.',
             modifier: 'ica--card-pill--warning',
         }));
     } else if (!group && companion.batch) {
-        pills.push(buildPillHtml(isAgentEnabledForCurrentScope(agent) ? 'batch: runs alone' : 'batch', {
+        pills.push(buildPillHtml(isAgentEnabledForCurrentScope(agent) ? t`batch: runs alone` : translate('batch', 'scoped.ica.pill_batch', { fallbackKey: 'batch' }), {
             title: 'Batching is on, but no enabled companion linked to it can share its request.',
         }));
     }

@@ -16636,7 +16636,7 @@
   "Enables system prompt.": "Bật prompt hệ thống.",
   "Disables system prompt": "Tắt prompt hệ thống",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "Lấy trạng thái prompt hệ thống hiện tại. Nếu có đối số, lệnh sẽ đặt trạng thái prompt hệ thống.",
-  "Generic system message. User `text` parameter to override the contents": "Tin nhắn hệ thống chung. Dùng tham số `text` để ghi đè nội dung",
+  "Generic system message. Use `text` parameter to override the contents": "Tin nhắn hệ thống chung. Dùng tham số `text` để ghi đè nội dung",
   "Character ${0} not found.": "Không tìm thấy nhân vật ${0}.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "Bạn đã có sẵn một số tag. Nếu bản sao lưu cũng chứa các tag đó, bạn có muốn bản sao lưu ghi đè cài đặt của chúng (Tên, màu sắc, trạng thái thư mục, v.v.) không?",
   "Tag map for key ${0} is invalid: ${1}.": "Ánh xạ tag cho khóa ${0} không hợp lệ: ${1}.",

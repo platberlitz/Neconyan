@@ -1772,7 +1772,7 @@ async function _save(job) {
             }), { refreshCsrfToken, signal }));
             // Neconyan: surface metadata-save failures so chat rename can roll back consistently.
             if (!response.ok || account !== getCurrentUserHandle()) {
-                throw new Error(`Could not save group ${groupId}.`);
+                throw new Error(formatLocaleSlots(uiText('Could not save group ${0}.'), groupId));
             }
             if (groups.includes(group)) {
                 const evidence = { account: roleplayAccountStamp().account, source: response.data.roleplay.source };
@@ -5563,7 +5563,7 @@ export async function renameGroupChat(groupId, oldChatId, newChatId) {
     const group = groups.find(x => x.id === groupId);
 
     if (!group || !group.chats.includes(oldChatId)) {
-        throw new Error(`Group chat ${oldChatId} is not registered in group ${groupId}.`);
+        throw new Error(formatLocaleSlots(uiText('Group chat ${0} is not registered in group ${1}.'), String(oldChatId), String(groupId)));
     }
 
     const previousChatId = group.chat_id;

@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
 import { claimChatOpenRequest, followRenamedCharacter } from '../public/scripts/chat-open-requests.js';
 import { normalizeCharacterChatName } from '../public/scripts/character-chat-resolver.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { uiText } from '../public/scripts/ui-text.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(path.join(repoRoot, ...parts), 'utf8').replace(/\r\n/g, '\n');
@@ -567,7 +569,7 @@ describe('Neconyan save behaviour', () => {
         const { context, status, timers } = saveContext();
         Object.assign(context, {
             groups: [{ id: 'a', name: 'First' }, { id: 'b', name: 'Second' }],
-            openGroupId: 'a', groupSaveStates: new Map(), groupMetadataSaveQueue: Promise.resolve(), pendingGroupMetadataSaves: new Map(),
+            formatLocaleSlots, uiText, openGroupId: 'a', groupSaveStates: new Map(), groupMetadataSaveQueue: Promise.resolve(), pendingGroupMetadataSaves: new Map(),
             GROUP_SAVE_STATUS_COPY: { draft: 'Draft, not saved', unsaved: 'Unsaved changes', saving: 'Saving...', saved: 'Saved', error: 'Could not save' },
             getRequestHeaders: () => ({}), getCharacters: jest.fn(), printCharacters: jest.fn(), fetch: jest.fn(async () => ({ ok: true })),
             debounce_timeout: { relaxed: 1 },

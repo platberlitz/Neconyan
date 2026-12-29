@@ -1,4 +1,5 @@
 import { escapeHtml } from '../../../utils.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 import { CONFIRMABLE_TOOLS } from './pathfinder-tool-bridge.js';
 import { getSettings } from './tree-store.js';
 
@@ -57,8 +58,9 @@ export async function confirmToolCall(displayName, args, signal = null) {
     }
 
     const preview = formatToolArgsPreview(args);
+    const question = ctx.translate?.('Allow ${0}?', 'scoped.pathfinder.allow_tool', { fallbackKey: 'Allow ${0}?' }) ?? 'Allow ${0}?';
     const content = `
-        <h4>Allow ${escapeHtml(String(displayName ?? ''))}?</h4>
+        <h4>${escapeHtml(formatLocaleSlots(question, String(displayName ?? '')))}</h4>
         ${preview ? `<pre class="justifyLeft">${escapeHtml(preview)}</pre>` : ''}
     `;
 

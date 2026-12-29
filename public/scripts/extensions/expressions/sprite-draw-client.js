@@ -1,10 +1,11 @@
 import { getRequestHeaders } from '../../../script.js';
+import { uiText } from '../../ui-text.js';
 
 async function request(url, options) {
     const response = await fetch(url, { headers: getRequestHeaders(), cache: 'no-cache', ...options });
     const result = await response.json().catch(() => null);
     if (!response.ok) {
-        const error = new Error(result?.error || 'The server did not answer. Check your connection and try again.');
+        const error = new Error(result?.error || uiText('The server did not answer. Check your connection and try again.'));
         error.code = result?.code;
         error.status = response.status;
         throw error;

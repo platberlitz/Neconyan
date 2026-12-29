@@ -16173,7 +16173,7 @@
   "Enables system prompt.": "Active le prompt système.",
   "Disables system prompt": "Désactive le prompt système",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "Obtient l'état actuel du prompt système. Si un argument est fourni, définit l'état du prompt système.",
-  "Generic system message. User `text` parameter to override the contents": "Message système générique. Utilise le paramètre `text` pour remplacer le contenu",
+  "Generic system message. Use `text` parameter to override the contents": "Message système générique. Utilise le paramètre `text` pour remplacer le contenu",
   "Character ${0} not found.": "Personnage ${0} introuvable.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "Tu as déjà des tags existants. Si la sauvegarde contient certains de ces tags, veux-tu qu'elle écrase leurs paramètres (nom, couleur, état du dossier, etc.) ?",
   "Tag map for key ${0} is invalid: ${1}.": "La table de tags pour la clé ${0} est invalide : ${1}.",

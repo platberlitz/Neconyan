@@ -9,6 +9,7 @@
 import { createReplyKeepAlive } from './background-keep-alive.js';
 import { GENERATION_CONNECTION_LOST } from './generation-outcome.js';
 import { getNativeAppLifecycle, isNativeAppBackgrounded, onNativeAppLifecycle } from './native-app-lifecycle.js';
+import { uiText } from './ui-text.js';
 
 const GENERATION_ID_HEADER = 'X-Generation-Id';
 const GENERATION_CONTEXT_HEADER = 'X-Generation-Context';
@@ -407,12 +408,12 @@ class ResumableRequest {
             if (this.received > 0) {
                 // Neconyan: part of the reply arrived and the server no longer holds the rest (it
                 // restarted, usually). Say so, instead of leaving a half reply that looks complete.
-                throw connectionLostError('The server no longer holds the rest of this reply.', cause);
+                throw connectionLostError(uiText('The server no longer holds the rest of this reply.'), cause);
             }
             if (isDroppedConnection(cause)) {
                 // Neconyan: nothing arrived and the connection was aborted without the caller asking,
                 // usually by the watchdog here. Passing that AbortError on would read as Stop.
-                throw connectionLostError('The connection to the server was lost before the reply finished.', cause);
+                throw connectionLostError(uiText('The connection to the server was lost before the reply finished.'), cause);
             }
             // The reply never arrived. Let the original failure surface.
             throw cause;

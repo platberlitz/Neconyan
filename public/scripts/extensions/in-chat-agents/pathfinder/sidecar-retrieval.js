@@ -11,6 +11,8 @@ import { isCardExcludedEntry } from '../../../world-info-eligibility.js';
 import { loadRetrievalEntries, runPipeline } from './prompts/pipeline-runner.js';
 import { isSummaryMemoryEntry, markSummaryMemoryInjected } from './summary-memory-store.js';
 import { fitRetrievalEntries, formatRetrievalContext } from './retrieval-budget.js';
+import { uiText } from '../../../ui-text.js';
+import { formatLocaleSlots } from '../../../localization-format.js';
 
 const RETRIEVAL_PROMPT_KEY = 'pathfinder_sidecar_retrieval';
 const PIPELINE_RETRIEVAL_KEY = 'pathfinder_pipeline_retrieval';
@@ -58,7 +60,7 @@ async function ensureReadableBookTrees(bookNames, signal) {
         const bookData = await ctx?.loadWorldInfo?.(bookName);
         throwIfAborted(signal);
         if (!bookData?.entries) {
-            throw new Error(`Could not build a tree for "${bookName}" because no lorebook entries were found.`);
+            throw new Error(formatLocaleSlots(uiText('Could not build a tree for "${0}" because no lorebook entries were found.'), bookName));
         }
         // A cached canonical tree only needs its entry data recorded for card views.
         if (cached && getTree(bookName) === cached) attachPathfinderTreeEntries(cached, bookData);

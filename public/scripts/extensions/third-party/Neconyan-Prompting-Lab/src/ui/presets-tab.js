@@ -481,7 +481,7 @@ export function createPresetsTab({ onChanged = null, onPromptSaved = null } = {}
         pasteButton.disabled = !held;
         pasteButton.title = held
             ? hostT`Paste "${shownModuleName(held.prompt)}", copied from ${held.sourceName}`
-            : 'Copy a prompt from another preset first';
+            : translate('Copy a prompt from another preset first');
     }
 
     function renderPromptModules() {

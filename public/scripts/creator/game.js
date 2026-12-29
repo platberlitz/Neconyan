@@ -12,33 +12,33 @@ export const GAME_MODULES = Object.freeze({
 });
 
 export function createGameState(modules) {
-    if (!Array.isArray(modules) || modules.some(key => !Object.hasOwn(GAME_MODULES, key))) throw new Error('Choose supported game modules.');
+    if (!Array.isArray(modules) || modules.some(key => !Object.hasOwn(GAME_MODULES, key))) throw new Error(uiText('Choose supported game modules.'));
     return { revision: 0, values: Object.assign({}, ...modules.map(key => structuredClone(GAME_MODULES[key].initial))), events: [] };
 }
 
 /** Preview state changes are explicit, bounded and idempotent, including zero values. */
 export function applyGameEvent(state, event) {
-    if (!event || typeof event.id !== 'string' || !event.id || event.id.length > 100) throw new Error('Give each state change a unique ID.');
+    if (!event || typeof event.id !== 'string' || !event.id || event.id.length > 100) throw new Error(uiText('Give each state change a unique ID.'));
     const previous = state.events.find(item => item.id === event.id);
     if (previous) {
-        if (JSON.stringify(previous.event) !== JSON.stringify(event)) throw new Error('That action ID already belongs to a different change.');
+        if (JSON.stringify(previous.event) !== JSON.stringify(event)) throw new Error(uiText('That action ID already belongs to a different change.'));
         return structuredClone(state);
     }
-    if (event.revision !== state.revision) throw new Error('The state changed. Review the action against the current revision.');
-    if (!Object.hasOwn(state.values, event.key)) throw new Error('This game module does not define that value.');
+    if (event.revision !== state.revision) throw new Error(uiText('The state changed. Review the action against the current revision.'));
+    if (!Object.hasOwn(state.values, event.key)) throw new Error(uiText('This game module does not define that value.'));
     const next = structuredClone(state);
     if (event.operation === 'add') {
-        if (!Number.isFinite(next.values[event.key]) || !Number.isFinite(event.value)) throw new Error('Numeric changes need finite numbers.');
+        if (!Number.isFinite(next.values[event.key]) || !Number.isFinite(event.value)) throw new Error(uiText('Numeric changes need finite numbers.'));
         const value = next.values[event.key] + event.value;
-        if (!Number.isFinite(value) || (['coins', 'stamina', 'scene'].includes(event.key) && value < 0)) throw new Error('This action would leave an invalid balance.');
+        if (!Number.isFinite(value) || (['coins', 'stamina', 'scene'].includes(event.key) && value < 0)) throw new Error(uiText('This action would leave an invalid balance.'));
         next.values[event.key] = value;
     } else if (event.operation === 'append') {
-        if (!Array.isArray(next.values[event.key]) || typeof event.value !== 'string' || event.value.length > 1000) throw new Error('List changes need a short text value.');
+        if (!Array.isArray(next.values[event.key]) || typeof event.value !== 'string' || event.value.length > 1000) throw new Error(uiText('List changes need a short text value.'));
         next.values[event.key].push(event.value);
-    } else throw new Error('Choose add for a number or append for a list.');
+    } else throw new Error(uiText('Choose add for a number or append for a list.'));
     next.revision++;
     next.events.push({ id: event.id, event: structuredClone(event) });
-    if (next.events.length > 100) throw new Error('Reset the simulator before testing more than 100 actions.');
+    if (next.events.length > 100) throw new Error(uiText('Reset the simulator before testing more than 100 actions.'));
     return next;
 }
 

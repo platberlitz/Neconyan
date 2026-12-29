@@ -7,6 +7,7 @@ import { getRetrievalOutputLimit } from './retrieval-budget.js';
 import { isGenerationLengthFinish } from '../../../generation-request-controls.js';
 import { extension_settings } from '../../../extensions.js';
 import { isDecisionModel } from '../../../mewmory/jev-presets.js';
+import { uiText } from '../../../ui-text.js';
 
 // Throttled so a multi-stage pipeline failure doesn't stack toasts
 let lastSidecarIssueToastAt = 0;
@@ -74,7 +75,7 @@ export async function sidecarGenerateWithProfile(prompt, systemPrompt = '', prof
                 signal,
             }, temperatureOverride), signal);
             signal?.throwIfAborted();
-            if (result?.lengthLimited || isGenerationLengthFinish(result)) throw knownReplyError('The retrieval reply reached its output limit.');
+            if (result?.lengthLimited || isGenerationLengthFinish(result)) throw knownReplyError(uiText('The retrieval reply reached its output limit.'));
             const text = typeof result === 'string' ? result : extractProfileResponseText(result);
             if (!text.trim()) throw knownReplyError('Sidecar generation failed; Pawthfinder retrieval was skipped.');
             return text;

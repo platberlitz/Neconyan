@@ -386,7 +386,8 @@ function renderScanResult(container, result, stale) {
     );
     heading.append(element('code', {
         className: 'sbwil-fingerprint',
-        text: `Result ID: ${result.fingerprint ?? 'unavailable'}`,
+        text: result.fingerprint === undefined || result.fingerprint === null
+            ? translate('Result ID: unavailable') : hostT`Result ID: ${result.fingerprint}`,
     }));
     section.append(heading);
 
@@ -1243,7 +1244,7 @@ export function createWorkbench({
             runButton.disabled = availability?.ok === false;
             checkCompatibilityButton.hidden = availability?.ok !== false;
             if (availability?.ok === false) {
-                runButton.title = 'Update Neconyan or World Info Lab, then reload.';
+                runButton.title = translate('Update Neconyan or World Info Lab, then reload.');
                 if (!runController) {
                     runStatus.textContent = hostT`Lorebook scanning is unavailable. Update Neconyan or World Info Lab, then reload. Technical details: ${availability.reason ?? 'Compatibility check failed.'}`;
                 }

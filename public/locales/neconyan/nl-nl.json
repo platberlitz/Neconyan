@@ -16625,7 +16625,7 @@
   "Enables system prompt.": "Schakelt systeemprompt in.",
   "Disables system prompt": "Schakelt systeemprompt uit",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "Haalt de huidige status van de systeemprompt op. Als er een argument wordt opgegeven, wordt de status van de systeemprompt ingesteld.",
-  "Generic system message. User `text` parameter to override the contents": "Algemeen systeembericht. Gebruik de parameter `text` om de inhoud te overschrijven",
+  "Generic system message. Use `text` parameter to override the contents": "Algemeen systeembericht. Gebruik de parameter `text` om de inhoud te overschrijven",
   "Character ${0} not found.": "Personage ${0} niet gevonden.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "Je hebt al bestaande tags. Als de back-up een van die tags bevat, wil je dan dat de back-up hun instellingen overschrijft (naam, kleur, mapstatus, enz.)?",
   "Tag map for key ${0} is invalid: ${1}.": "Tag-toewijzing voor sleutel ${0} is ongeldig: ${1}.",

@@ -4,6 +4,8 @@ import { callGenericPopup, POPUP_TYPE } from '../popup.js';
 import { escapeHtml } from '../utils.js';
 import { enumIcons } from './SlashCommandCommonEnumsProvider.js';
 import { enumTypes, SlashCommandEnumValue } from './SlashCommandEnumValue.js';
+import { uiText } from '../ui-text.js';
+import { formatLocaleSlots } from '../localization-format.js';
 
 /** @typedef {'pipe'|'object'|'chat-html'|'chat-text'|'popup-html'|'popup-text'|'toast-html'|'toast-text'|'console'|'none'} SlashCommandReturnType */
 
@@ -75,7 +77,7 @@ export const slashCommandReturnHelper = {
             case 'none':
                 return '';
             default:
-                throw new Error(`Unknown return type: ${type}`);
+                throw new Error(formatLocaleSlots(uiText('Unknown return type: ${0}'), type));
         }
     },
 };

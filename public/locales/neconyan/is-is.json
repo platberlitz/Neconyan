@@ -16605,7 +16605,7 @@
   "Enables system prompt.": "Virkjar kerfisskipun.",
   "Disables system prompt": "Gerir kerfisskipun óvirka",
   "Gets the current system prompt state. If an argument is provided, it will set the system prompt state.": "Sækir stöðu kerfisskipunar. Ef gildi er gefið upp stillir það stöðu kerfisskipunar.",
-  "Generic system message. User `text` parameter to override the contents": "Almenn kerfisskilaboð. Notaðu `text`-færibreytu til að hnekkja innihaldinu",
+  "Generic system message. Use `text` parameter to override the contents": "Almenn kerfisskilaboð. Notaðu `text`-færibreytu til að hnekkja innihaldinu",
   "Character ${0} not found.": "Persónan ${0} fannst ekki.",
   "You have existing tags. If the backup contains any of those tags, do you want the backup to overwrite their settings (Name, color, folder state, etc)?": "Þú ert með fyrirliggjandi merki. Ef öryggisafritið inniheldur einhver af þeim merkjum, viltu að öryggisafritið skrifir yfir stillingar þeirra (nafn, lit, stöðu möppu o.s.frv.)?",
   "Tag map for key ${0} is invalid: ${1}.": "Merkjavörpun fyrir lykil ${0} er ógild: ${1}.",

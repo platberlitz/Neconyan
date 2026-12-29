@@ -1,6 +1,7 @@
 import { resolveConnectionProfile } from './extensions/in-chat-agents/agent-store.js';
 import { isAbortLikeError } from './util/abort-error.js';
 import { CUSTOM_CSS_AI_PALETTE_VARIABLES, buildCustomCssAIMessages as buildCustomCssMessages } from './neconyan-custom-css-core.js';
+import { uiText } from './ui-text.js';
 
 export { isAbortLikeError };
 
@@ -47,7 +48,7 @@ export async function generateCustomCssWithAI({
     onProgress,
 } = {}) {
     if (!String(instruction ?? '').trim()) {
-        throw new Error('Instruction is required to generate custom CSS.');
+        throw new Error(uiText('Instruction is required to generate custom CSS.'));
     }
     const [{ getOperationClient }, core, { getCurrentUserHandle }] = await Promise.all([
         import('./operations-client.js'), import('../script.js'), import('./user.js')]);
@@ -56,7 +57,7 @@ export async function generateCustomCssWithAI({
     const record = await client.run('custom-css', { instruction, paletteSnapshot, mode, profileId }, {
         scope: 'custom-css', signal, onProgress,
         prepareInput: async input => {
-            if (!await core.saveSettings(0, { returnResult: true })) throw new Error('Save your settings before generating custom CSS.');
+            if (!await core.saveSettings(0, { returnResult: true })) throw new Error(uiText('Save your settings before generating custom CSS.'));
             return profileId ? input : { ...input, acknowledgement: core.getActiveGenerationAcknowledgement() };
         },
     });

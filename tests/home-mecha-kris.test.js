@@ -678,6 +678,7 @@ describe('Bundled Home roleplay character: Mecha-Kris', () => {
             ).then(() => null, reason => reason);
             expect(stringFailure).toBeInstanceOf(Error);
             expect(stringFailure.message).toBe('workspace swapped Expression settings could not be restored; retry before reloading.');
+            expect([...stringFailure.messageParts]).toEqual(['workspace swapped', 'Expression settings could not be restored; retry before reloading.']);
             expect(extension_settings.expressionOverrides).toEqual([]);
             expect(calls.filter(entry => Array.isArray(entry) && entry[0] === 'saveSettings')).toEqual([
                 ['saveSettings', true],
@@ -696,6 +697,7 @@ describe('Bundled Home roleplay character: Mecha-Kris', () => {
             ).then(() => null, reason => reason);
             expect(errorFailure).toBe(workspaceError);
             expect(errorFailure.message).toBe('workspace swapped Expression settings could not be restored; retry before reloading.');
+            expect([...errorFailure.messageParts]).toEqual(['workspace swapped', 'Expression settings could not be restored; retry before reloading.']);
             expect(extension_settings.expressionOverrides).toEqual([]);
             expect(calls.filter(entry => Array.isArray(entry) && entry[0] === 'saveSettings')).toEqual([
                 ['saveSettings', true],

@@ -460,7 +460,7 @@ test('Canvas node dialogs preserve unknown fields and prevent malformed geometry
     const context = vm.createContext({ h: element, field: (label, input) => element('label', { text: label }, input),
         changeCanvasDocument: changed,
         callGenericPopup: async (content, _type, _value, options) => { popup = { content, options }; },
-        POPUP_RESULT: { AFFIRMATIVE: 1 }, POPUP_TYPE: { CONFIRM: 1 },
+        POPUP_RESULT: { AFFIRMATIVE: 1 }, POPUP_TYPE: { CONFIRM: 1 }, translate: text => text,
         t: (strings, ...values) => strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '') });
     vm.runInContext(functionSource(dialogs, 'editCanvasNode'), context);
     await context.editCanvasNode(document, document.nodes[0], () => current, applied);

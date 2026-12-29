@@ -173,7 +173,7 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
         pending = retained(scope);
         if (previous && previous.key !== pending?.key) {
             if (!pending && previous.state === 'completed') return previous;
-            if (!pending) throw Object.assign(new Error('The retained distillation changed. Check its current status.'), { code: 'DISTILL_CHANGED', phase: 'observation' });
+            if (!pending) throw Object.assign(new Error(uiText('The retained distillation changed. Check its current status.')), { code: 'DISTILL_CHANGED', phase: 'observation' });
             return performDistill(input, { ...options, scope, retryUncertain, expectedPreviousKey: actionKey, prepareInput });
         }
         // A competing tab's winning attempt is observed, never replaced by this stale consent.
