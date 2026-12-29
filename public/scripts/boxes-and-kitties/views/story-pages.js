@@ -533,6 +533,9 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         // Last of all on a sideways screen the notice lies on the scene, where it may still give way to one button.
         const lieOnScene = () => {
             if (!noticeText || !shortLandscape.matches || notice.dataset.bkTight !== '') return false;
+            // Only a cramped open page sends the notice to the scene.
+            const open = pages[Math.min(pager.index(), pages.length - 1)];
+            if (!open?.className?.includes('bk-page--full-content')) return false;
             notice.dataset.bkTight = 'scene';
             tightFor = boxOf();
             return true;
