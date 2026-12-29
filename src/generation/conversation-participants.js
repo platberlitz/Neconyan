@@ -366,7 +366,9 @@ export async function buildConversationParticipantSnapshot(request, current, tar
     } });
     let assistantKnowledgeTokens = null;
     if (isNeconyanAssistant(character)) {
-        assistantKnowledgeTokens = usable ? getAssistantKnowledgeBudget(usable) : FALLBACK_ASSISTANT_KNOWLEDGE_TOKENS;
+        assistantKnowledgeTokens = Number.isFinite(limit) && limit > 0
+            ? getAssistantKnowledgeBudget(limit)
+            : FALLBACK_ASSISTANT_KNOWLEDGE_TOKENS;
         const knowledge = await buildAssistantKnowledge({ character, messages: promptMessages, maxTokens: assistantKnowledgeTokens });
         if (knowledge.text) system = `${system}\n\n${knowledge.text}`;
     }
