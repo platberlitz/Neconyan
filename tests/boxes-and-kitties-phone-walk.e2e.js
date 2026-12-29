@@ -230,6 +230,14 @@ async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop
     const open = kind === 'kamige' ? () => openKamige(page) : () => openMode(page);
     await open();
     if (kind === 'kamige') {
+        if (desktop) {
+            // The look decides whether the story turns pages: choose NVL Overlay as the player would.
+            await press(page, page.locator(`${ROOT} .bk-hall .bk-studio-open`), false);
+            await expect(page.locator(`${ROOT} .bk-studio`)).toBeVisible({ timeout: 30000 });
+            await press(page, page.locator(`${ROOT} .bk-studio-preset[data-bk-preset='nvl-overlay']`), false);
+            await press(page, page.locator(`${ROOT} .bk-studio-back`), false);
+            await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
+        }
         await beginStory(page, 'Twelve for Supper', true);
         await closeStageCard(page, true);
     } else {
