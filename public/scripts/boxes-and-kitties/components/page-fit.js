@@ -62,7 +62,8 @@ export function splitToFit(text, fits, live = false, wholeWords = false, guess =
     return parts;
 }
 
-const hasOverflow = slide => [slide, ...slide.querySelectorAll('.bk-aside-box')].some(box => box.scrollHeight - box.clientHeight > 1);
+/** A page on screen may be a rounded pixel over; a measuring copy may not, as that pixel is a card's border. */
+const hasOverflow = (slide, slack = 1) => [slide, ...slide.querySelectorAll('.bk-aside-box')].some(box => box.scrollHeight - box.clientHeight > slack);
 
 /** What was measured for each pager: reading a height lays the page out, and most of a turn has not changed since the last time. */
 const MEASURED = new WeakMap();
@@ -92,10 +93,10 @@ export const forgetMeasured = pager => MEASURED.delete(pager.track);
 const keyOf = probe => `${probe.outerHTML}${[...probe.querySelectorAll('img')].map(img => `${img.naturalWidth}x${img.naturalHeight}`)}`;
 
 function measured(probe) {
-    if (typeof probe.outerHTML !== 'string') return { over: hasOverflow(probe) };
+    if (typeof probe.outerHTML !== 'string') return { over: hasOverflow(probe, 0) };
     const key = keyOf(probe);
     let entry = known.get(key);
-    if (!entry) known.set(key, entry = { over: hasOverflow(probe) });
+    if (!entry) known.set(key, entry = { over: hasOverflow(probe, 0) });
     return entry;
 }
 
