@@ -232,7 +232,7 @@ body.bk-open #bk-delete-confirm .menu_button:focus-visible { outline: 2px solid 
 /* Table view */
 #bk-root[data-bk-view='table'] { overflow: hidden; }
 #bk-root .bk-table-view { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-#bk-root .bk-topbar { position: relative; z-index: 2; display: flex; flex: 0 0 auto; align-items: center; gap: .75rem; height: max(var(--bk-topbar-height), 2.75rem); padding-inline: .75rem; border-bottom: 1px solid var(--bk-rule); background: var(--bk-page); }
+#bk-root .bk-topbar { position: relative; z-index: 10; display: flex; flex: 0 0 auto; align-items: center; gap: .75rem; height: max(var(--bk-topbar-height), 2.75rem); padding-inline: .75rem; border-bottom: 1px solid var(--bk-rule); background: var(--bk-page); }
 #bk-root .bk-icon-btn { flex: 0 0 auto; min-width: 44px; min-height: 44px; }
 #bk-root .bk-topbar-titles { display: grid; flex: 1 1 auto; min-width: 0; }
 #bk-root .bk-topbar-title { overflow: hidden; font-family: var(--sb-font-display, inherit); font-size: 1.125rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }

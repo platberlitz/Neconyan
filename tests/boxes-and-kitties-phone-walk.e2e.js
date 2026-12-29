@@ -520,3 +520,36 @@ test('a swipe onto a page that narrows its column rests on whole words, and neve
     const { index, problems } = await readPage(page);
     expect({ index, problems }).toEqual({ index: choices.index + 1, problems: [] });
 });
+
+for (const kind of ['kamige', 'campaign']) {
+    test(`the open table menu lies above the story in every layout: ${kind}`, async ({ app }, info) => {
+        test.setTimeout(420000);
+        const { page, show } = await openTurn(app, kind, false);
+        const button = page.locator(`${ROOT} .bk-menu-button`);
+        const menu = page.locator(`${ROOT} .bk-menu`);
+        for (const [w, h] of [[852, 393], [1280, 900]]) {
+            for (const layout of LAYOUTS) {
+                const view = `${layout} at ${w}x${h}`;
+                await show(w, h, '100%', layout);
+                await button.tap();
+                await expect(menu.locator('[role="menuitem"]').first(), view).toBeVisible();
+                await expect.poll(() => menu.evaluate(open => [...open.querySelectorAll('[role^="menuitem"]')].filter(entry => entry.getClientRects().length).flatMap(entry => {
+                    entry.scrollIntoView({ block: 'nearest' });
+                    const box = entry.getBoundingClientRect();
+                    const covered = [[.5, .5], [.06, .5], [.94, .5], [.5, .1], [.5, .9]]
+                        .some(([x, y]) => !entry.contains(document.elementFromPoint(box.left + box.width * x, box.top + box.height * y)));
+                    return covered ? [entry.textContent.trim()] : [];
+                })), { message: `${view}: entries under something else` }).toEqual([]);
+                await button.tap();
+                await expect(menu, view).toBeHidden();
+            }
+            await button.tap();
+            if (w === 852) await screenshot(page, info, `table-menu-${kind}-sideways`);
+            await menu.getByRole('menuitem', { name: 'Table Studio' }).tap();
+            const leave = page.locator(`${ROOT} .bk-studio-back`);
+            await expect(leave, `${w}x${h}: Table Studio opens`).toBeVisible({ timeout: 30000 });
+            await leave.tap();
+            await expect(button).toBeVisible({ timeout: 30000 });
+        }
+    });
+}
