@@ -2,6 +2,7 @@ import { getLabClient, labRecordCaption, mountLabRecovery } from '../../../../la
 import { getContext } from './host.js';
 import { entryId } from './constants.js';
 import { shownError, translate } from './ui/dom.js';
+import { uiText } from '../../../../ui-text.js';
 
 export function savedChatLocator(context = getContext()) {
     const chat = context?.getCurrentChatId?.();
@@ -33,7 +34,7 @@ export async function runWorldInfoLab(kind, input, { signal, onProgress } = {}) 
 }
 
 export async function applyWorldInfoLab(preview, { signal } = {}) {
-    if (!preview?.labRecord) throw new Error('Reload the saved native preview before applying it.');
+    if (!preview?.labRecord) throw new Error(uiText('Reload the saved native preview before applying it.'));
     const client = await getLabClient();
     const record = await client.run('apply', { proposalKey: preview.labRecord.key, resultHash: preview.labRecord.resultHash },
         { scope: `apply:${preview.labRecord.key}`, signal });

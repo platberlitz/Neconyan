@@ -40,6 +40,8 @@ import { roleplayFocusFromLocator, showRoleplayRecoveryToast } from '../roleplay
 import { LOST_ANSWER_DELAYS, isUnconfirmedSubmission, unconfirmedSubmissionError, waitForLostAnswer } from '../submission-outcome.js';
 import { waitForSettingsSetup } from '../settings-setup.js';
 import { STORY_DIRECTION_KEY, STORY_RULES_KEY } from '../story-prompt-keys.js';
+import { uiText } from '../ui-text.js';
+import { formatLocaleSlots } from '../localization-format.js';
 
 const WORKFLOW_EVENT = 'neconyan:roleplay-workflow-finished';
 const IMAGE_REFUSED_EVENT = 'neconyan:image-input-refused';
@@ -183,7 +185,7 @@ export function finalModelMessageIndex() {
 
 function messageRevisionAt(index, name) {
     const message = chat[index];
-    if (!message) throw new Error('The message this workflow answers is no longer in the chat.');
+    if (!message) throw new Error(uiText('The message this workflow answers is no longer in the chat.'));
     return getRoleplaySourceMessageRevision(message, name);
 }
 
@@ -388,7 +390,7 @@ async function dialogueColorsReady() {
     const runtime = globalThis.__dialogueColorsRuntime_v1;
     if (!runtime && typeof globalThis.DialogueColorsInterceptor !== 'function') return false;
     await runtime?.ready;
-    if (!runtime?.initialized) throw new Error('Dialogue Colors did not finish loading. Reload the page before trying again.');
+    if (!runtime?.initialized) throw new Error(uiText('Dialogue Colors did not finish loading. Reload the page before trying again.'));
     return true;
 }
 
@@ -413,7 +415,7 @@ async function loadedDialogueColorsMacro() {
     if (!await dialogueColorsReady()) return '';
     const { resolveDialogueColorsMacro } = await loadDialogueColorsModule();
     const value = resolveDialogueColorsMacro();
-    if (typeof value !== 'string') throw new Error('Dialogue Colors could not prepare its prompt instruction.');
+    if (typeof value !== 'string') throw new Error(uiText('Dialogue Colors could not prepare its prompt instruction.'));
     return value;
 }
 
@@ -543,7 +545,7 @@ async function postSubmission(payload, account, url = '/api/roleplay/workflow/su
     // Its origin is the chat this request was for (payload.source.locator), not the chat open when the refusal arrives. The error is
     // recorded as shown first, so Send treats it as handled (isReportedImageRefusal) instead of raising it again.
     if (!response.ok) {
-        const error = Object.assign(new Error(body?.error || `The ${payload.name} workflow was refused (${response.status}).`), { status: response.status, body });
+        const error = Object.assign(new Error(body?.error || formatLocaleSlots(uiText('The ${0} workflow was refused (${1}).'), payload.name, response.status)), { status: response.status, body });
         if (isImageInputIssue(body)) {
             markImageRefusalShown(error);
             globalThis.dispatchEvent(new CustomEvent(IMAGE_REFUSED_EVENT, { detail: imageInputIssueDetail(body, roleplayImageOrigin(payload.source?.locator, account)) }));
@@ -552,7 +554,7 @@ async function postSubmission(payload, account, url = '/api/roleplay/workflow/su
     }
     if (!body) {
         // The answer arrived but its body was lost on the way back, which says nothing about the job.
-        return answerLostSubmission(payload, account, Object.assign(new Error(`The ${payload.name} workflow gave an unreadable answer.`), { status: response.status, body: null }));
+        return answerLostSubmission(payload, account, Object.assign(new Error(formatLocaleSlots(uiText('The ${0} workflow gave an unreadable answer.'), payload.name)), { status: response.status, body: null }));
     }
     return body;
 }
@@ -572,7 +574,7 @@ async function readReceipt(key, account, signal) {
     );
     signal?.throwIfAborted();
     if (account !== getCurrentUserHandle()) throw new Error('account_changed');
-    if (!response.ok) throw Object.assign(new Error(body?.error || 'The workflow receipt could not be read.'), { status: response.status, body });
+    if (!response.ok) throw Object.assign(new Error(body?.error || uiText('The workflow receipt could not be read.')), { status: response.status, body });
     return body;
 }
 
@@ -1599,7 +1601,7 @@ export async function runRoleplayAgentAction({ mode, agentIds = [], companionId 
  */
 export async function submitRoleplayGroupTurn({ groupId, forcedAvatars, generationId, directorReason = '', signal = null, account = getCurrentUserHandle() }) {
     const chatName = String(getCurrentChatId() || '').replace(/\.jsonl$/, '');
-    if (!chatName || !groupId) throw new Error('Open a saved group chat before generating.');
+    if (!chatName || !groupId) throw new Error(uiText('Open a saved group chat before generating.'));
     preloadRoleplayPreview();
     const locator = { chat: chatName, group: true, groupId: String(groupId) };
     // Captured once, so the settings-proof retry replays the same instruction.

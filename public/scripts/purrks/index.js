@@ -42,6 +42,7 @@ import { getCurrentLocale, t, translate } from '../i18n.js';
 import { formatInterfaceCount, formatLocaleSlots } from '../localization-format.js';
 import { purrkDepthCaption, purrkDisplayLabel } from './captions.js';
 import { escapeHtml } from '../utils.js';
+import { uiText } from '../ui-text.js';
 
 const SCENE_DIRECTOR_TIMEOUT_MS = 20000;
 const NORMAL_TURN_TYPES = new Set([undefined, null, '', 'normal']);
@@ -1012,7 +1013,7 @@ export function updateBottomChatPurrksBadge() {
 
 function combineSignals(signal, timeoutMs) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(new Error('Scene AI took too long.')), timeoutMs);
+    const timer = setTimeout(() => controller.abort(new Error(uiText('Scene AI took too long.'))), timeoutMs);
     const onAbort = () => controller.abort(signal?.reason);
     if (signal?.aborted) controller.abort(signal.reason);
     else signal?.addEventListener?.('abort', onAbort, { once: true });

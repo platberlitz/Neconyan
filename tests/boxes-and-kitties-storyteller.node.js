@@ -199,8 +199,10 @@ async function playFirstBattle(accountRoot, id) {
     const rounds = [];
     let completed = null;
     let sealed = false;
+    let lastView = null;
     const stop = subscribe(accountRoot, id, event => {
         if (event.type === 'sealed') sealed = true;
+        if (event.view) lastView = event.view;
         const battle = event.view?.state?.battle;
         if (battle?.narration && !rounds.some(entry => entry.round === battle.round && entry.narration === battle.narration)) {
             rounds.push({ round: battle.round, narration: battle.narration, source: battle.narrationSource });
@@ -209,10 +211,22 @@ async function playFirstBattle(accountRoot, id) {
     });
     try {
         await fightOnTheQuay(accountRoot, id);
-        for (let step = 0; step < 200; step += 1) {
+        for (let step = 0; step < 200 && !sealed; step += 1) {
             await testing.idle();
             if (completed || sealed) break;
-            const { state } = await getCampaign(accountRoot, id);
+            let view;
+            try {
+                view = await getCampaign(accountRoot, id);
+            } catch (error) {
+                if (error?.code === 'campaign_sealed') {
+                    sealed = true;
+                    break;
+                }
+                throw error;
+            }
+            lastView = view;
+            const { state } = view;
+            if (state.status !== 'active' || state.battles.length) break;
             assert.equal(state.battle?.encounterId, BATTLE_ENCOUNTER, `active battle for seed ${BATTLE_SEED}`);
             assert.equal(state.phase, 'awaiting-choice', `battle phase for seed ${BATTLE_SEED}`);
             const pick = state.choices.offered[0];
@@ -222,7 +236,17 @@ async function playFirstBattle(accountRoot, id) {
     } finally {
         stop();
     }
-    return { rounds, completed };
+    let view = lastView;
+    if (!sealed || !view) {
+        try {
+            view = await getCampaign(accountRoot, id);
+        } catch (error) {
+            if (error?.code !== 'campaign_sealed' || !lastView) throw error;
+            view = lastView;
+        }
+    }
+    completed ??= view?.state?.battles?.[0] ?? lastView?.state?.battles?.[0];
+    return { rounds, completed, view };
 }
 
 function assertBattleCalls(calls) {

@@ -1,3 +1,5 @@
+import { uiText } from '../../ui-text.js';
+
 /**
  * Shared planning and merging for post-generation prompt transforms, used by
  * the browser runner and the native Roleplay pipeline.
@@ -351,7 +353,7 @@ async function runParallelStages(options) {
         if (new Set(rewrites.map(item => item.text)).size > 1) {
             const result = await runSynthesis(text, rewrites, draft);
             if (shouldStop() || result?.stop) return { draft: createPromptTransformDraft(text), stopped: true };
-            if (typeof result?.text !== 'string' || !result.text.trim()) throw new Error('The combined Agent reply was empty.');
+            if (typeof result?.text !== 'string' || !result.text.trim()) throw new Error(uiText('The combined Agent reply was empty.'));
             draft.body = unescapeSynthesisQuotes(result.text, [text, ...rewrites.map(item => item.text)]);
         } else {
             draft.body = rewrites.at(-1).text;

@@ -11,6 +11,7 @@ import { getContext } from '../../../extensions.js';
 import { deleteSwipe, deleteMessage } from '../../../../script.js';
 import { getSettings, EXTENSION_NAME } from './config.js';
 import { isValidMessageId, canDeleteSwipe, clearEditMessage } from './utils.js';
+import { uiText } from '../../../ui-text.js';
 
 /**
  * Register slash commands for Deep Swipe
@@ -25,7 +26,7 @@ export async function registerSlashCommands(dswipeBack, dswipeForward) {
 
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             name: 'dswipe',
-            helpString: 'Deep Swipe - Generate or navigate swipes. Usage: /dswipe back|forward [messageId]',
+            helpString: uiText('Deep Swipe - Generate or navigate swipes. Usage: /dswipe back|forward [messageId]'),
             returns: 'string',
             aliases: ['ds'],
             splitUnnamedArgument: true,
@@ -87,7 +88,7 @@ export async function registerSlashCommands(dswipeBack, dswipeForward) {
         // Register delete swipe command
         SlashCommandParser.addCommandObject(SlashCommand.fromProps({
             name: 'ddelswipe',
-            helpString: 'Deep Swipe - Delete the current swipe from a message. Usage: /ddelswipe [messageId]',
+            helpString: uiText('Deep Swipe - Delete the current swipe from a message. Usage: /ddelswipe [messageId]'),
             returns: 'string',
             aliases: ['dds'],
             unnamedArgumentList: [

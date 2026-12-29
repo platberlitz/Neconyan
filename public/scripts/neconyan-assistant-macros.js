@@ -1,5 +1,6 @@
 import { normaliseBrowserMacroDraft } from './neconyan-assistant-macro-schema.js';
 import { areVariablesReadOnly } from './variable-read-only.js';
+import { uiText } from './ui-text.js';
 
 const failed = (status, message) => ({ status, committed: false, message });
 const cancelled = (declined, message) => ({ ...failed('cancelled', message), declined });
@@ -74,7 +75,7 @@ export function createBrowserMacroAuthoring(loadRuntime) {
 async function browserRuntime({ account: requestedAccount } = {}) {
     const context = () => globalThis.SillyTavern?.getContext();
     const ctx = context();
-    if (!ctx) throw new Error('Open Neconyan in a browser to save this macro.');
+    if (!ctx) throw new Error(uiText('Open Neconyan in a browser to save this macro.'));
     const account = requestedAccount ?? ctx.currentUserHandle;
     const [store, registrar, gate, sandboxModule, chatState, readOnly, review] = await Promise.all([
         import('./extensions/third-party/MacroEnhanced/src/custom/store.js'),
@@ -89,12 +90,12 @@ async function browserRuntime({ account: requestedAccount } = {}) {
         account,
         getAccount: () => context()?.currentUserHandle,
         assertAvailable() {
-            if (!account) throw new Error('Sign in before saving a browser macro.');
+            if (!account) throw new Error(uiText('Sign in before saving a browser macro.'));
             if (readOnly.areVariablesReadOnly()) throw new Error('Macros cannot be saved during a read-only preview.');
             const problem = store.getBrowserStoreProblem({ account });
             if (problem) throw new Error(problem);
             const registered = context()?.macros?.registry?.getMacro('me-listpick');
-            if (!gate.isEngineAvailable() || registered?.source?.name !== 'MacroEnhanced') throw new Error('Enable Macro Enhanced and the experimental macro setting in User Settings first.');
+            if (!gate.isEngineAvailable() || registered?.source?.name !== 'MacroEnhanced') throw new Error(uiText('Enable Macro Enhanced and the experimental macro setting in User Settings first.'));
         },
         getDefs: () => store.getBrowserDefs({ account }),
         saveDefs: defs => store.saveBrowserDefs(defs, { account }),

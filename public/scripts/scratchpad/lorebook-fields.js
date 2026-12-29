@@ -5,6 +5,8 @@
  * modules and tests can load it cleanly.
  */
 import { parseWorldInfoKeyRegex } from '../world-info-scan-core.js';
+import { uiText } from '../ui-text.js';
+import { formatLocaleSlots } from '../localization-format.js';
 
 export const LOREBOOK_POSITIONS = Object.freeze({
     0: 'Before Char Defs',
@@ -193,7 +195,7 @@ function keywordLengthCaption(field) {
 }
 
 function keywordCountMessage(label) {
-    return `${label} cannot have more than ${MAX_LIST_ITEMS} items.`;
+    return formatLocaleSlots(uiText('${0} cannot have more than ${1} items.'), label, MAX_LIST_ITEMS);
 }
 
 function validateKeywordArray(value, field, { allowCommaString = false } = {}, fail) {
@@ -205,11 +207,11 @@ function validateKeywordArray(value, field, { allowCommaString = false } = {}, f
         if (list.some(item => item.length > MAX_KEY_LENGTH)) tooLong();
         return list;
     }
-    if (!Array.isArray(value)) fail(`${label} must be a list of strings.`);
+    if (!Array.isArray(value)) fail(formatLocaleSlots(uiText('${0} must be a list of strings.'), label));
     if (value.length > MAX_LIST_ITEMS) fail(keywordCountMessage(label));
     const clean = [];
     for (const item of value) {
-        if (typeof item !== 'string') fail(`${label} must contain only strings.`);
+        if (typeof item !== 'string') fail(formatLocaleSlots(uiText('${0} must contain only strings.'), label));
         const trimmed = item.trim();
         if (trimmed.length > MAX_KEY_LENGTH) tooLong();
         if (trimmed) clean.push(trimmed);

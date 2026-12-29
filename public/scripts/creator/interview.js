@@ -168,7 +168,7 @@ export async function renderInterview(workspace, main) {
             choose: key => {
                 current();
                 const profile = available().find(item => item.id === key);
-                if (!profile) throw new Error('Choose an available assistant.');
+                if (!profile) throw new Error(uiText('Choose an available assistant.'));
                 workspace.edit(next => { next.interview.assistants.push(copyAssistant(profile)); });
             },
         });

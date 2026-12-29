@@ -859,7 +859,7 @@ function pagination(root) {
     actions.append(button('Previous', () => move(-80), { disabled: ui.offset === 0 }),
         localizedNode('span', 'mewmory-caption', formatLocaleSlots(translate('${0}–${1} of ${2}', 'scoped.mewmory.page_range'),
             ui.offset + 1, Math.min(ui.offset + 80, view.total), view.total)),
-        button('Next', () => move(80), { disabled: ui.offset + 80 >= view.total }));
+        button(translate('Next', 'scoped.pager.next', { fallbackKey: 'Next' }), () => move(80), { disabled: ui.offset + 80 >= view.total }));
     root.append(actions);
 }
 

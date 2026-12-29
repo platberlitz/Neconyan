@@ -574,7 +574,7 @@ export async function openTimeMachine() {
         // The diff renderers return the empty-state div exactly when nothing differs.
         if (live !== null && diffNode.classList.contains('sbctm-empty')) {
             restore.disabled = true;
-            restore.title = 'This version is identical to the current one';
+            restore.title = translate('This version is identical to the current one');
         }
         bar.append(restore);
         if (kept) {

@@ -6,6 +6,8 @@ import { commonEnumProviders } from './slash-commands/SlashCommandCommonEnumsPro
 import { enumTypes, SlashCommandEnumValue } from './slash-commands/SlashCommandEnumValue.js';
 import { SlashCommandParser } from './slash-commands/SlashCommandParser.js';
 import { isFalseBoolean, isTrueBoolean } from './utils.js';
+import { uiText } from './ui-text.js';
+import { t } from './i18n.js';
 
 /**
  * @param {'enable' | 'disable' | 'toggle'} action - The action to perform on the extension
@@ -14,7 +16,7 @@ import { isFalseBoolean, isTrueBoolean } from './utils.js';
  */
 function getExtensionActionCallback(action) {
     return async (args, extensionName) => {
-        if (args?.reload instanceof SlashCommandClosure) throw new Error('\'reload\' argument cannot be a closure.');
+        if (args?.reload instanceof SlashCommandClosure) throw new Error(uiText('\'reload\' argument cannot be a closure.'));
         if (typeof extensionName !== 'string') throw new Error('Extension name must be a string. Closures or arrays are not allowed.');
         if (!extensionName) {
             toastr.warning(`Extension name must be provided as an argument to ${action} this extension.`);
@@ -43,7 +45,9 @@ function getExtensionActionCallback(action) {
         }
 
         if (reload) {
-            toastr.info(`${action.charAt(0).toUpperCase() + action.slice(1)}ing extension ${extension.name} and reloading...`);
+            toastr.info(action === 'enable'
+                ? t`Enabling extension ${extension.name} and reloading...`
+                : t`Disabling extension ${extension.name} and reloading...`);
 
             // Clear input, so it doesn't stay because the command didn't "finish",
             // and wait for a bit to both show the toast and let the clear bubble through.
@@ -170,7 +174,7 @@ export function registerExtensionSlashCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'extension-toggle',
         callback: async (args, extensionName) => {
-            if (args?.state instanceof SlashCommandClosure) throw new Error('\'state\' argument cannot be a closure.');
+            if (args?.state instanceof SlashCommandClosure) throw new Error(uiText('\'state\' argument cannot be a closure.'));
             if (typeof extensionName !== 'string') throw new Error('Extension name must be a string. Closures or arrays are not allowed.');
 
             const action = isTrueBoolean(args?.state?.toString()) ? 'enable' :

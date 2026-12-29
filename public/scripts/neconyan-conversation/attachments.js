@@ -645,7 +645,7 @@ async function postConversationSubmissionAnswered(payload, account) {
         try {
             const accepted = await postConversationSubmission(payload, account);
             if (accepted?.job) return accepted;
-            lastFailure = new Error('The Conversation reply gave an unreadable answer.');
+            lastFailure = new Error(uiText('The Conversation reply gave an unreadable answer.'));
         } catch (error) {
             const rateLimitedRepeat = attempt > 0 && error?.status === 429;
             if (!rateLimitedRepeat && (error?.message === 'account_changed' || Number.isInteger(error?.status))) throw error;

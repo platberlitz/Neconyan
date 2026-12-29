@@ -90,19 +90,19 @@ export function validateReplay(value) {
     if (!value || typeof value !== 'object' || Array.isArray(value) || value.schemaVersion !== TEST_CASE_VERSION) {
         throw new TypeError(uiText('This saved test uses an incompatible replay format. Recreate it with this version of World Info Lab.'));
     }
-    const stringArray = (items, name) => {
+    const stringArray = (items, message) => {
         if (!Array.isArray(items) || items.some(item => typeof item !== 'string')) {
-            throw new TypeError(`Saved test ${name} must be a list of text values.`);
+            throw new TypeError(message);
         }
         return [...items];
     };
-    const referenceArray = (items, name) => {
+    const referenceArray = (items, message) => {
         if (!Array.isArray(items) || items.some(item => (
             !item || typeof item !== 'object' || Array.isArray(item)
             || typeof item.id !== 'string' || !item.id
             || typeof item.hash !== 'string' || !item.hash
         ))) {
-            throw new TypeError(`Saved test ${name} must contain entry IDs and hashes.`);
+            throw new TypeError(message);
         }
         return clone(items);
     };
@@ -110,66 +110,66 @@ export function validateReplay(value) {
     if (!plan || typeof plan !== 'object' || ['chat', 'persona', 'character', 'global', 'all'].some(key => (
         !Array.isArray(plan[key]) || plan[key].some(item => typeof item !== 'string')
     ))) {
-        throw new TypeError('Saved test lorebook sources are invalid.');
+        throw new TypeError(uiText('Saved test lorebook sources are invalid.'));
     }
     const orderedSources = ['chat', 'persona', 'character', 'global'].flatMap(key => plan[key]);
     if (orderedSources.some(name => !name)
         || new Set(orderedSources).size !== orderedSources.length
         || JSON.stringify(plan.all) !== JSON.stringify(orderedSources)) {
-        throw new TypeError('Saved test lorebook sources must be unique and match their saved source order.');
+        throw new TypeError(uiText('Saved test lorebook sources must be unique and match their saved source order.'));
     }
     if (!['chat', 'text'].includes(value.mode)) {
-        throw new TypeError('Saved test input mode is invalid.');
+        throw new TypeError(uiText('Saved test input mode is invalid.'));
     }
     if (!value.settings || typeof value.settings !== 'object'
         || Object.keys(DEFAULT_SCAN_SETTINGS).some(key => !(key in value.settings))) {
-        throw new TypeError('Saved test lorebook settings are incomplete.');
+        throw new TypeError(uiText('Saved test lorebook settings are incomplete.'));
     }
     const maxContext = Number(value.maxContext);
     if (!Number.isFinite(maxContext) || maxContext <= 0) {
-        throw new TypeError('Saved test context size is invalid.');
+        throw new TypeError(uiText('Saved test context size is invalid.'));
     }
     if (!GENERATION_TRIGGERS.includes(value.trigger)) {
-        throw new TypeError('Saved test generation trigger is invalid.');
+        throw new TypeError(uiText('Saved test generation trigger is invalid.'));
     }
     if (!Number.isInteger(value.seed) || value.seed < 0 || value.seed > 0xffffffff) {
-        throw new TypeError('Saved test random seed is invalid.');
+        throw new TypeError(uiText('Saved test random seed is invalid.'));
     }
     if (!value.timedEffects || typeof value.timedEffects !== 'object' || Array.isArray(value.timedEffects)) {
-        throw new TypeError('Saved test timed effects are invalid.');
+        throw new TypeError(uiText('Saved test timed effects are invalid.'));
     }
     const character = value.character;
     if (!character || typeof character !== 'object' || Array.isArray(character)
         || typeof character.filename !== 'string'
         || !Array.isArray(character.tags) || character.tags.some(tag => typeof tag !== 'string')
         || typeof character.tagsAvailable !== 'boolean') {
-        throw new TypeError('Saved test character data is invalid.');
+        throw new TypeError(uiText('Saved test character data is invalid.'));
     }
     const globalScanData = value.globalScanData;
     if (!globalScanData || typeof globalScanData !== 'object' || Array.isArray(globalScanData)
         || Object.values(globalScanData).some(item => typeof item !== 'string')) {
-        throw new TypeError('Saved test character-card scan data is invalid.');
+        throw new TypeError(uiText('Saved test character-card scan data is invalid.'));
     }
     const macroSnapshot = value.macroSnapshot;
     if (!macroSnapshot || typeof macroSnapshot !== 'object' || Array.isArray(macroSnapshot)
         || Object.entries(macroSnapshot).some(([key, item]) => !validMacroKey(key) || typeof item !== 'string')) {
-        throw new TypeError('Saved test macro values are invalid.');
+        throw new TypeError(uiText('Saved test macro values are invalid.'));
     }
     if (!['legacy', 'experimental'].includes(value.macroEngine) || value.macroReplaySafe !== true) {
-        throw new TypeError('Saved test macro replay settings are invalid. Recreate this saved test.');
+        throw new TypeError(uiText('Saved test macro replay settings are invalid. Recreate this saved test.'));
     }
     return {
         ...clone(value),
         sourcePlan: clone(plan),
-        messages: stringArray(value.messages, 'messages'),
-        injections: stringArray(value.injections, 'injections'),
+        messages: stringArray(value.messages, uiText('Saved test messages must be a list of text values.')),
+        injections: stringArray(value.injections, uiText('Saved test injections must be a list of text values.')),
         settings: normalizeScanSettings(value.settings),
         maxContext,
-        forcedRefs: referenceArray(value.forcedRefs, 'forced entries'),
+        forcedRefs: referenceArray(value.forcedRefs, uiText('Saved test forced entries must contain entry IDs and hashes.')),
         timedEffects: {
-            sticky: referenceArray(value.timedEffects.sticky, 'sticky effects'),
-            cooldown: referenceArray(value.timedEffects.cooldown, 'cooldown effects'),
-            delay: referenceArray(value.timedEffects.delay, 'delay effects'),
+            sticky: referenceArray(value.timedEffects.sticky, uiText('Saved test sticky effects must contain entry IDs and hashes.')),
+            cooldown: referenceArray(value.timedEffects.cooldown, uiText('Saved test cooldown effects must contain entry IDs and hashes.')),
+            delay: referenceArray(value.timedEffects.delay, uiText('Saved test delay effects must contain entry IDs and hashes.')),
         },
         character: clone(character),
         globalScanData: clone(globalScanData),

@@ -115,6 +115,7 @@ import { saveFailureKind, settingsSaveFailureMessage } from './save-failure-word
 import { followRenamedCharacter, markChatOpenRequests } from './chat-open-requests.js';
 import { ACCENT_GRADIENT_PRIMARY_SHARE, ACCENT_GRADIENT_SECONDARY_SHARE, getAccentPastelChannels, syncAccentTextToken } from './accent-gradient-contrast.js';
 import { styleUrl } from './style-url.js';
+import { uiText } from './ui-text.js';
 
 export const toastPositionClasses = [
     'toast-top-left',
@@ -6551,7 +6552,7 @@ jQuery(async () => {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'resetpanels',
         callback: doResetPanels,
-        helpString: 'resets UI panels to original state',
+        helpString: uiText('resets UI panels to original state'),
         aliases: ['resetui'],
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -6637,7 +6638,9 @@ jQuery(async () => {
 
             const elements = document.querySelectorAll(targetSelector);
             if (elements.length === 0) {
-                toastr.error(`No elements found for ${args.to ?? 'chat'} with selector "${targetSelector}"`);
+                toastr.error(args.to === undefined || args.to === null
+                    ? `No elements found for chat with selector "${targetSelector}"`
+                    : `No elements found for ${args.to} with selector "${targetSelector}"`);
                 return;
             }
 
@@ -6709,7 +6712,7 @@ jQuery(async () => {
                 enumProvider: () => movingUIPresets.map(preset => new SlashCommandEnumValue(preset.name)),
             }),
         ],
-        helpString: 'activates a movingUI preset by name',
+        helpString: uiText('activates a movingUI preset by name'),
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'stop-strings',
@@ -6762,7 +6765,7 @@ jQuery(async () => {
 
             const parsedValue = ((x) => { try { return JSON.parse(x.toString()); } catch { return null; } })(value);
             if (!parsedValue || !Array.isArray(parsedValue)) {
-                throw new Error('Invalid list format. The value must be a JSON-serialized array of strings.');
+                throw new Error(uiText('Invalid list format. The value must be a JSON-serialized array of strings.'));
             }
             parsedValue.forEach((item, index) => {
                 parsedValue[index] = String(item);

@@ -28,6 +28,7 @@ import {
     listRemovedConversationTargets,
     mergeConversationStore,
 } from './store-sync-utils.js';
+import { uiText } from '../ui-text.js';
 
 const STORE_GET_ENDPOINT = '/api/neconyan-conversation/store/get';
 const STORE_SAVE_ENDPOINT = '/api/neconyan-conversation/store/save';
@@ -94,12 +95,12 @@ export function captureConversationStore(store, version) {
 }
 
 function validateVersion(version) {
-    if (!Number.isSafeInteger(version) || version < 0) throw new Error('Invalid Conversation store version.');
+    if (!Number.isSafeInteger(version) || version < 0) throw new Error(uiText('Invalid Conversation store version.'));
 }
 
 function responseStore(body) {
     validateVersion(body?.version);
-    if (!body?.store || typeof body.store !== 'object' || Array.isArray(body.store)) throw new Error('Invalid Conversation store response.');
+    if (!body?.store || typeof body.store !== 'object' || Array.isArray(body.store)) throw new Error(uiText('Invalid Conversation store response.'));
     return body.store;
 }
 

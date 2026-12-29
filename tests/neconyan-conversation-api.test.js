@@ -3111,6 +3111,44 @@ describe('Neconyan Conversation REST API', () => {
         expect(JSON.stringify(readConversationStore())).not.toContain('Neconyan help reference');
     });
 
+    test('marked assistant message/send sizes help from max_context without subtracting default reply_max_tokens', async () => {
+        const assistant = { name: 'Miso', extensions: { neconyan_assistant: { id: 'miso-neutral', version: 0 } } };
+        const buildGeneration = maxContext => ({
+            backend: 'chat',
+            payload: {
+                chat_completion_source: CHAT_COMPLETION_SOURCES.CUSTOM,
+                custom_url: upstreamUrl.replace(/\/$/, ''),
+                model: 'test-model',
+                max_context: maxContext,
+            },
+        });
+        const tinyResponse = await postJson('/message/send', {
+            avatar: 'nova.png',
+            text: 'How do I change dialogue colours?',
+            version: readSettings()._version,
+            character: assistant,
+            generation: buildGeneration(50),
+        });
+        expect(tinyResponse.status).toBe(500);
+        expect(upstreamRequests).toHaveLength(0);
+        for (const [index, maxContext] of [8192, 16384].entries()) {
+            const response = await postJson('/message/send', {
+                avatar: 'nova.png',
+                text: 'How do I change dialogue colours?',
+                version: readSettings()._version,
+                character: assistant,
+                generation: buildGeneration(maxContext),
+            });
+            expect(response.status).toBe(200);
+            expect(upstreamRequests).toHaveLength(index + 1);
+            const systemPrompt = upstreamRequests[index].messages
+                .filter(message => message.role === 'system')
+                .map(message => message.content)
+                .join('\n');
+            expect(systemPrompt).toContain('[Neconyan help reference');
+        }
+    });
+
     test('message/send supports the text completion backend adapter', async () => {
         upstreamReplyText = 'Text backend reply.';
         const response = await postJson('/message/send', {

@@ -8,7 +8,7 @@ export function creatorFieldValue(draft, target) {
     if (target === 'depth_prompt') return draft.card.data.extensions?.depth_prompt?.prompt ?? '';
     const match = /^(alternate_greetings|group_only_greetings|tags):(\d+)$/.exec(target);
     if (match && typeof draft.card.data[match[1]]?.[Number(match[2])] === 'string') return draft.card.data[match[1]][Number(match[2])];
-    throw new Error('This character field is no longer available.');
+    throw new Error(uiText('This character field is no longer available.'));
 }
 
 export function buildCreatorFieldRequest(draft, target, { referenceBooks = [] } = {}) {

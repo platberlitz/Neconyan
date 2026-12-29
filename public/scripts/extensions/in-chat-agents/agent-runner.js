@@ -3599,7 +3599,7 @@ function serializeChatContext(chatMessages) {
 function parseChatContext(value) {
     const parsed = JSON.parse(value);
     if (!Array.isArray(parsed) || parsed.length === 0) {
-        throw new Error('Intercepted chat context must be a non-empty JSON array of chat messages.');
+        throw new Error(uiText('Intercepted chat context must be a non-empty JSON array of chat messages.'));
     }
 
     const allowedRoles = new Set(['system', 'user', 'assistant', 'tool']);
@@ -3608,17 +3608,17 @@ function parseChatContext(value) {
     let hasUsableContent = false;
     for (const [index, message] of parsed.entries()) {
         if (!message || typeof message !== 'object' || Array.isArray(message)) {
-            throw new Error(`Intercepted chat message at index ${index} must be an object.`);
+            throw new Error(formatLocaleSlots(uiText('Intercepted chat message at index ${0} must be an object.'), index));
         }
 
         if (!allowedRoles.has(message.role)) {
-            throw new Error(`Intercepted chat message at index ${index} has an unsupported role.`);
+            throw new Error(formatLocaleSlots(uiText('Intercepted chat message at index ${0} has an unsupported role.'), index));
         }
 
         const hasContent = typeof message.content === 'string' || (Array.isArray(message.content) && message.content.length > 0);
         const hasToolCalls = Array.isArray(message.tool_calls) && message.tool_calls.length > 0;
         if (!hasContent && !hasToolCalls) {
-            throw new Error(`Intercepted chat message at index ${index} must include content or tool_calls.`);
+            throw new Error(formatLocaleSlots(uiText('Intercepted chat message at index ${0} must include content or tool_calls.'), index));
         }
         if (Array.isArray(message.content)) {
             for (const part of message.content) {
@@ -3628,7 +3628,7 @@ function parseChatContext(value) {
                     || (part.type === 'input_audio' && typeof part.input_audio?.data === 'string' && typeof part.input_audio?.format === 'string')
                     || (part.type === 'file' && (typeof part.file?.file_id === 'string' || typeof part.file?.file_data === 'string'))
                 );
-                if (!validPart) throw new Error(`Intercepted chat message at index ${index} has an invalid content part.`);
+                if (!validPart) throw new Error(formatLocaleSlots(uiText('Intercepted chat message at index ${0} has an invalid content part.'), index));
                 hasUsableContent ||= part.type !== 'text' || Boolean(part.text.trim());
             }
         } else if (typeof message.content === 'string') {
@@ -3636,20 +3636,20 @@ function parseChatContext(value) {
         }
         if (message.role === 'tool') {
             if (typeof message.tool_call_id !== 'string' || !pendingCalls.delete(message.tool_call_id)) {
-                throw new Error(`Intercepted chat message at index ${index} has no matching tool call.`);
+                throw new Error(formatLocaleSlots(uiText('Intercepted chat message at index ${0} has no matching tool call.'), index));
             }
         } else if (pendingCalls.size) {
-            throw new Error('Intercepted chat context is missing a tool result.');
+            throw new Error(uiText('Intercepted chat context is missing a tool result.'));
         }
         if (message.tool_calls !== undefined) {
             if (message.role !== 'assistant' || !hasToolCalls) {
-                throw new Error(`Intercepted chat message at index ${index} has invalid tool_calls.`);
+                throw new Error(formatLocaleSlots(uiText('Intercepted chat message at index ${0} has invalid tool_calls.'), index));
             }
             for (const call of message.tool_calls) {
                 if (!call || typeof call.id !== 'string' || !call.id.trim() || seenCalls.has(call.id)
                     || call.type !== 'function' || typeof call.function?.name !== 'string' || !call.function.name.trim()
                     || typeof call.function.arguments !== 'string') {
-                    throw new Error(`Intercepted chat message at index ${index} has an invalid tool call.`);
+                    throw new Error(formatLocaleSlots(uiText('Intercepted chat message at index ${0} has an invalid tool call.'), index));
                 }
                 pendingCalls.add(call.id);
                 seenCalls.add(call.id);
@@ -3657,7 +3657,7 @@ function parseChatContext(value) {
             hasUsableContent = true;
         }
     }
-    if (!hasUsableContent || pendingCalls.size) throw new Error('Intercepted chat context is empty or missing a tool result.');
+    if (!hasUsableContent || pendingCalls.size) throw new Error(uiText('Intercepted chat context is empty or missing a tool result.'));
 
     return parsed;
 }
@@ -4052,7 +4052,7 @@ function getUserFinalPromptTransformMessages(promptMessages, options = {}) {
 async function requestMainModelPromptTransform(context, promptMessages, maxTokens, options = {}, signal = null) {
     const generate = context?.generateRawData ?? context?.generateRaw;
     if (typeof generate !== 'function') {
-        throw new Error('The main connection does not support isolated agent requests. Choose a saved connection profile.');
+        throw new Error(uiText('The main connection does not support isolated agent requests. Choose a saved connection profile.'));
     }
     const response = await generate({
         prompt: structuredClone(getUserFinalPromptTransformMessages(promptMessages, options)),
@@ -6340,7 +6340,7 @@ export async function runCompanionOutputPostPasses(companionAgent, initialText, 
         }
         if (promptResult.failed) {
             const failure = promptResult.promptRuns.find(run => run?.status === 'error');
-            throw new Error(failure?.error || 'Companion output prompt transform failed.');
+            throw new Error(failure?.error || uiText('Companion output prompt transform failed.'));
         }
 
         currentText = promptResult.text;

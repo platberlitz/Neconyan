@@ -1,3 +1,5 @@
+import { uiText } from '../../../ui-text.js';
+
 function getContext() {
     return globalThis.window?.SillyTavern?.getContext?.() ?? {};
 }
@@ -39,7 +41,7 @@ export function getRetrievalContextLimit(profileId = '') {
 export async function getRetrievalOutputLimit(messages, requested, profileId = '') {
     const inputTokens = await countRetrievalTokens(messages.map(message => message.content).join('\n\n'));
     const available = getRetrievalContextLimit(profileId) - inputTokens - 64;
-    if (available < 1) throw new Error('The retrieval request exceeds the connection\'s context limit. Shorten its history or entry list.');
+    if (available < 1) throw new Error(uiText('The retrieval request exceeds the connection\'s context limit. Shorten its history or entry list.'));
     return Math.max(1, Math.min(Math.floor(Number(requested) || 2048), available));
 }
 
