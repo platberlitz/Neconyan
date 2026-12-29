@@ -134,6 +134,11 @@ const readPage = page => page.evaluate(() => {
         .filter(node => seen(node) && getComputedStyle(node).opacity !== '0').map(node => node.getBoundingClientRect())
         .map(box => ({ left: box.left, right: box.right, top: box.top, bottom: box.bottom - box.height * 0.15 }));
     if (notice.some(box => small.some(portrait => over(box, portrait)))) problems.push('the notice covers a small portrait');
+    if (root.dataset.bkLayout === 'casebook-column' && window.innerHeight <= 700 && innerWidth < window.innerHeight
+        && root.querySelector('.bk-left').clientWidth <= 18 * parseFloat(getComputedStyle(document.documentElement).fontSize)) {
+        const tiles = [...root.querySelectorAll('.bk-stage .bk-pip-tile')].filter(seen).map(node => node.getBoundingClientRect());
+        if (tiles.some(tile => faces.some(face => over(tile, face)))) problems.push('a party tile covers a face');
+    }
     if (notice.some(box => heading.some(line => over(box, line)))) problems.push('the notice covers the place title');
     if (names.some(box => faces.some(face => over(box, face)))) problems.push('a name covers a face');
     if ((flat?.names ?? names).some(box => (flat?.heading ?? heading).some(line => over(box, line)))) problems.push('a name covers the place title');
