@@ -15,7 +15,7 @@ import { applyWrittenPrompt, forgetFailedAnswer } from '../src/boxes-and-kitties
 import { buildMomentPrompt, buildSceneBackgroundPrompt } from '../src/boxes-and-kitties/art/qig.js';
 import { SPECIALIST_ROLE_IDS, expandRoleChoices, roleForModuleId } from '../src/boxes-and-kitties/model-routing.js';
 import picturePrompt from '../src/boxes-and-kitties/modules/picture-prompt.js';
-import { loadCampaign, readPersona, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, readPersona, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
 import { setConfigFilePath } from '../src/util.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
@@ -389,6 +389,34 @@ test('a turn finishes while the picture writer is still waiting', async t => {
     release();
     await scenesDone(server, id);
     assert.equal(images.length, 1);
+});
+
+test('a scene picture finished after the hero moved on is kept for the place it was ordered for', async t => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    t.after(() => release());
+    const { server, images, writers } = await setup(t, { answer: async request => { await gate; return written(request); } });
+    const id = await begin(server);
+    const sent = await call(server, 'POST', `/campaigns/${id}/assets/generate`, { kind: 'background', slot: 'scene', backgroundJob: true });
+    assert.ok(sent.status < 300, JSON.stringify(sent.data));
+    await until(() => writers().length === 1, 'the writer was asked');
+    const { state, campaign } = loadCampaign(server.root, id);
+    const ordered = state.scene.location;
+    assert.notEqual(ordered, 'harbour-office');
+    commitEvents(server.root, id, state, [{ type: 'scene.updated', turn: state.turn, data: { scene: { location: 'harbour-office' } } }], { campaign });
+    release();
+    await scenesDone(server, id);
+    assert.equal(images.length, 1);
+    const moved = (await call(server, 'GET', `/campaigns/${id}`)).data;
+    const kept = moved.art.assignedSlots[`location:${ordered}`];
+    assert.ok(kept?.url, 'the first place keeps its picture');
+    assert.equal(moved.state.scene.location, 'harbour-office');
+    assert.equal(moved.art.assignedSlots.scene, undefined);
+    assert.notEqual(moved.art.sceneBg, kept.url, 'the new place does not show it');
+
+    const later = loadCampaign(server.root, id);
+    commitEvents(server.root, id, later.state, [{ type: 'scene.updated', turn: later.state.turn, data: { scene: { location: ordered } } }], { campaign: later.campaign });
+    assert.equal((await call(server, 'GET', `/campaigns/${id}`)).data.art.sceneBg, kept.url, 'it shows again on the way back');
 });
 
 test('secrets of story people never reach the writer or the image service', async t => {

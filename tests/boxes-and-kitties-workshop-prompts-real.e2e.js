@@ -154,6 +154,16 @@ async function sceneDrawn(page) {
     await expect.poll(() => backdrop.evaluate(image => image.complete && image.naturalWidth > 0)).toBe(true);
 }
 
+/** Where the hero is, the backdrop there and the pictures kept for each place, as the server has them. */
+function storyArt(page) {
+    return page.evaluate(async () => {
+        const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+        const api = createApi();
+        const { state, art } = await api.campaign((await api.overview()).active[0].id);
+        return { place: state.scene.location, backdrop: art.sceneBg ?? null, slots: art.assignedSlots };
+    });
+}
+
 for (const phone of [true, false]) {
     const device = phone ? 'phone' : 'desktop';
     test(`choosing the Picture prompts model and drawing with it works on ${device}`, async ({ app }, info) => {
@@ -218,6 +228,7 @@ for (const phone of [true, false]) {
             await expect(popup).toHaveCount(0);
 
             // 3. A turn finishes on screen while the writer is still waiting for its model.
+            const { place: ordered } = await storyArt(page);
             const release = providers.holdWriter();
             const drawn = imageCalls.length;
             await press(page, page.locator(`${ROOT} .bk-menu-button`), phone);
@@ -236,6 +247,16 @@ for (const phone of [true, false]) {
             release();
             await expect.poll(() => imageCalls.length, { timeout: 30000 }).toBe(drawn + 1);
             expect(imageCalls.at(-1).prompt).toContain('by mock-writer');
+            // The dice decide whether the turn moves the hero. A picture ordered before a move stays with its own place.
+            const { place } = await storyArt(page);
+            if (place !== ordered) {
+                await expect.poll(async () => (await storyArt(page)).slots[`location:${ordered}`]?.url ?? '', { timeout: 30000 }).not.toBe('');
+                const { backdrop, slots } = await storyArt(page);
+                expect(backdrop).not.toBe(slots[`location:${ordered}`].url);
+                await askForScene(page, phone);
+                await expect.poll(() => imageCalls.length, { timeout: 30000 }).toBe(drawn + 2);
+                expect(imageCalls.at(-1).prompt).toContain('by mock-writer');
+            }
             await sceneDrawn(page);
             await shot('7-scene-drawn');
 
