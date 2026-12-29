@@ -84,6 +84,12 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         return { left: box.left + x - size * wide, right: box.left + x + size * wide, top: box.top + y, bottom: box.top + y + size * tall, chin: box.top + y + size * (head?.chin ?? (head?.guess ? tall : 1)) };
     };
 
+    /** The party's tiles and the Game Master's round portrait, where the layout shows them. */
+    const smallPortraits = () => [...stage.querySelectorAll('.bk-pip-portrait, .bk-crest:has(> [data-bk-portrait="true"])')]
+        .filter(node => shown(node) && getComputedStyle(node).opacity !== '0' && getComputedStyle(node).visibility !== 'hidden')
+        .map(node => node.getBoundingClientRect())
+        .map(({ left, right, top, bottom }) => ({ left, right, top, bottom, chin: bottom }));
+
     /** Where the faces end, for a notice above the story. The lowest one counts for the whole scene, so the story's room does not change from page to page. */
     const markFaces = (jobs, phone, layout) => {
         const style = stage.parentElement?.style;
@@ -100,7 +106,8 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             if (value) style.setProperty('--bk-face-end', value);
             else style.removeProperty('--bk-face-end');
         }
-        if (faces.length) onFaces?.(faces);
+        const small = sidewaysQuery?.matches ? smallPortraits() : [];
+        if (faces.length || small.length) onFaces?.([...faces, ...small]);
     };
 
     /** Names a figure would cover move clear of the faces and of a Persona's initials; the figures stay where they are. */
@@ -279,7 +286,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     };
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
     observer?.observe(stage);
-    for (const part of [plateEl, namesEl]) if (part) observer?.observe(part);
+    for (const part of [plateEl, namesEl, stage.querySelector('.bk-party-pips'), stage.querySelector('.bk-crest')]) if (part) observer?.observe(part);
     const looks = root && typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     looks?.observe(root, { attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-sprite-bias', 'style'] });
     const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;

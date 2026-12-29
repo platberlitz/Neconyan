@@ -114,11 +114,16 @@ const readPage = page => page.evaluate(() => {
     const notice = [...root.querySelectorAll('.bk-table-notice .bk-storyteller-notice')].filter(seen).map(node => node.getBoundingClientRect());
     const names = [...root.querySelectorAll('.bk-stage-cast > span')].filter(seen).flatMap(lines);
     if (notice.some(box => faces.some(face => over(box, face)))) problems.push('the notice covers a face');
+    // The party's tiles and the Game Master's round portrait, less the last edge below the chin.
+    const small = window.innerHeight > 540 ? [] : [...root.querySelectorAll('.bk-stage .bk-pip-portrait, .bk-stage .bk-crest:has(> [data-bk-portrait="true"])')]
+        .filter(node => seen(node) && getComputedStyle(node).opacity !== '0').map(node => node.getBoundingClientRect())
+        .map(box => ({ left: box.left, right: box.right, top: box.top, bottom: box.bottom - box.height * 0.15 }));
+    if (notice.some(box => small.some(portrait => over(box, portrait)))) problems.push('the notice covers a small portrait');
     if (notice.some(box => heading.some(line => over(box, line)))) problems.push('the notice covers the place title');
     if (names.some(box => faces.some(face => over(box, face)))) problems.push('a name covers a face');
     if ((flat?.names ?? names).some(box => (flat?.heading ?? heading).some(line => over(box, line)))) problems.push('a name covers the place title');
     return {
-        problems, place, faces: faces.length, kind: slide.dataset.bkPageKind,
+        problems, place, faces: faces.length, small: small.length, kind: slide.dataset.bkPageKind,
         index: Number(slide.dataset.bkPageIndex), counter: root.querySelector('.bk-story-pager .bk-pager-counter').textContent,
         words: [...slide.querySelectorAll('.bk-bubble:not([data-bk-context]) .bk-bubble-text')].map(node => node.innerText).join(' '),
         choices: [...slide.querySelectorAll('.bk-plaque .bk-plaque-text')].map(node => node.textContent).join(' '),
@@ -317,7 +322,7 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
         test.setTimeout(600000);
         const { page, show } = await openTurn(app, 'kamige', true);
         const [previous, next] = ['prev', 'next'].map(name => page.locator(`${ROOT} .bk-story-pager .bk-pager-${name}`));
-        for (const layout of layouts) for (const [w, h] of [[667, 375], [740, 360]]) {
+        for (const layout of layouts) for (const [w, h] of [[667, 375], [740, 360], [852, 393]]) {
             const view = `${layout} at ${w}x${h}`;
             await show(w, h, '100%', layout);
             await expect(async () => {
@@ -330,7 +335,8 @@ for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
                 await settle(page);
                 await expect.poll(async () => (await readPage(page)).problems, { message: `${view}, page ${turned + 1}` }).toEqual([]);
                 faces += (await readPage(page)).faces;
-                if (layout === 'nvl-overlay') {
+                if (w === 852 && ['casebook-column', 'storybook-folio'].includes(layout)) expect((await readPage(page)).small, `${view}: the small portraits were measured`).toBeGreaterThan(0);
+                if (layout === 'nvl-overlay' && w < 852) {
                     expect(await page.evaluate(() => {
                         const stage = document.querySelector('#bk-root .bk-stage').getBoundingClientRect();
                         const title = document.createRange();

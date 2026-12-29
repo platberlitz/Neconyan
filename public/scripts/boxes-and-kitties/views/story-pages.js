@@ -195,6 +195,20 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         render(lastRenderArgs, limit);
     }
 
+    /** The one button stands at the left, or at the right where only that is clear. Tells whether anything changed. */
+    function toButton(notice, covers) {
+        const { dataset } = notice;
+        const first = dataset.bkTight === '';
+        if (first) delete dataset.bkSide;
+        else if (dataset.bkSide) return false;
+        dataset.bkTight = 'button';
+        if (!covers(notice)) return first;
+        dataset.bkSide = 'end';
+        if (!covers(notice)) return true;
+        delete dataset.bkSide;
+        return first;
+    }
+
     /** A notice over a face takes less room, and the pages follow when the room below the faces changes. */
     function clearFaces(covers) {
         const notice = lastRenderArgs?.notice;
@@ -206,8 +220,7 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
         const shrinks = over && !tight;
         if (shrinks) notice.dataset.bkTight = '';
         // A strip that still lies on a face beside a sideways page shrinks to one button for the rest of the turn.
-        else if (over && shortLandscape.matches && notice.dataset.bkTight === '') notice.dataset.bkTight = 'button';
-        else if (end === facesEnd || !(tight || recovering)) return false;
+        else if (!(over && shortLandscape.matches && toButton(notice, covers)) && (end === facesEnd || !(tight || recovering))) return false;
         facesEnd = end;
         render(lastRenderArgs);
         return shrinks;

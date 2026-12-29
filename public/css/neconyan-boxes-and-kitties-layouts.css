@@ -557,6 +557,7 @@ body.reduced-motion #bk-root .bk-stage-actors, body.reduced-motion #bk-root .bk-
   .bk-storyteller-notice[data-bk-open] { inset: auto 0 0; }
   &[data-bk-tight='button']:not(:has(> :is([data-bk-open], .bk-press-failed))) {
    right: auto; width: max(48px, 2.4rem);
+   &[data-bk-side='end'] { right: 100%; left: auto; }
    .bk-storyteller-notice { grid-template-columns: 1fr; place-items: center; padding: 0; }
    .bk-storyteller-notice-mark { display: block; grid-area: 1 / 1; font-size: 1rem; pointer-events: none; }
    .bk-storyteller-notice-text { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
