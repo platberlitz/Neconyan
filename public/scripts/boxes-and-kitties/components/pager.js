@@ -155,6 +155,34 @@ export function createPager({
         }
     }
 
+    /** A column that changes width leaves the track between two pages: line the open one up again, once no swipe is under way. */
+    let laidWidth = 0;
+    let finger = false;
+    let restTimer = 0;
+    function realign() {
+        const width = track.clientWidth;
+        if (finger || restTimer || !width || width === laidWidth) return;
+        laidWidth = width;
+        if (Math.abs(track.scrollLeft - active * width) > 1) scrollToPage(active, true);
+    }
+    /** The page a swipe opens may narrow the column. The track keeps its width until the swipe rests, or the browser stops at another page. */
+    function rest() {
+        clearTimeout(restTimer);
+        restTimer = 0;
+        if (finger) return;
+        track.style.width = '';
+        realign();
+    }
+    // Safari before 26.2 sends no scrollend.
+    const awaitRest = () => { clearTimeout(restTimer); restTimer = setTimeout(rest, 160); };
+    const hold = event => {
+        finger = event.type === 'touchstart';
+        if (!finger) awaitRest();
+    };
+    const holds = ['touchstart', 'touchend', 'touchcancel'];
+    const widths = typeof ResizeObserver === 'function' ? new ResizeObserver(realign) : null;
+    widths?.observe(track);
+
     function next() {
         return go(active + 1);
     }
@@ -172,11 +200,14 @@ export function createPager({
         // Only a swipe turns the page: WebKit re-snaps after layout changes.
         if (Date.now() - touched > 1500) return void go(active, { instant: true, silent: true });
         active = nextIndex;
+        track.style.width = `${width}px`;
+        awaitRest();
         syncUi(true);
         onChange?.(active, entries[active] ?? null);
     }
 
     function onScroll() {
+        if (restTimer) awaitRest();
         if (rafId) return;
         const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : cb => setTimeout(cb, 16);
         rafId = schedule(() => {
@@ -192,6 +223,7 @@ export function createPager({
             settleTimer = null;
         }
         readScrollIndex();
+        rest();
     }
 
     function onKeyDown(event) {
@@ -268,15 +300,19 @@ export function createPager({
     track.addEventListener('scroll', onScroll, { passive: true });
     track.addEventListener('scrollend', onScrollEnd, { passive: true });
     for (const type of inputs) track.addEventListener(type, touch, { passive: true });
+    for (const type of holds) track.addEventListener(type, hold, { passive: true });
     if (bindKeys) track.addEventListener('keydown', onKeyDown);
 
     setPages(entries, { jumpTo: startIndex, instant: true, silent: true });
 
     function destroy() {
+        widths?.disconnect();
         track.removeEventListener('scroll', onScroll);
         track.removeEventListener('scrollend', onScrollEnd);
         for (const type of inputs) track.removeEventListener(type, touch);
+        for (const type of holds) track.removeEventListener(type, hold);
         if (bindKeys) track.removeEventListener('keydown', onKeyDown);
+        clearTimeout(restTimer);
         if (settleTimer) clearTimeout(settleTimer);
         if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
     }

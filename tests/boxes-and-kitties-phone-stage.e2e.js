@@ -1440,6 +1440,44 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         }
     }
 
+    if (!phone) test('every open page stands in its own place in every desktop layout, in the story, the choices and a Talk', async ({ app }, info) => {
+        test.setTimeout(420000);
+        const { page } = await begin(app, phone);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        const beside = () => page.locator(ACTIVE).evaluate(slide => {
+            const track = slide.parentElement.getBoundingClientRect();
+            const box = slide.getBoundingClientRect();
+            return Math.max(Math.abs(box.left - track.left), Math.abs(box.right - track.right));
+        });
+        const walk = async (layout, part) => {
+            await toFirst(page, phone);
+            const kinds = new Set();
+            for (let i = 0; i < 60; i++) {
+                await expect.poll(beside, { message: `${layout}, ${part}, page ${i + 1} is whole at both edges` }).toBeLessThanOrEqual(1);
+                kinds.add((await open(page)).kind);
+                if (await pager(page, 'next').isDisabled()) break;
+                await press(page, pager(page, 'next'), phone);
+            }
+            await expect(pager(page, 'next'), `${layout}, ${part}: the last page is reached`).toBeDisabled();
+            await expect(page.locator('#bk-root'), 'the layout under test is still the one in use').toHaveAttribute('data-bk-layout', layout);
+            return kinds;
+        };
+        const dress = async layout => {
+            await page.evaluate(id => { document.querySelector('#bk-root').dataset.bkLayout = id; }, layout);
+            await settle(page);
+        };
+        for (const layout of LAYOUTS) {
+            await dress(layout);
+            expect([...await walk(layout, 'story')]).toContain('choices');
+        }
+        await openTalk(page, phone);
+        for (const layout of LAYOUTS) {
+            await dress(layout);
+            await walk(layout, 'Talk');
+            await screenshot(page, info, `page-place-talk-${layout}`);
+        }
+    });
+
     test(`everyone stands on the stage under his own name, and the whole scene can be read, on ${size}`, async ({ app }, info) => {
         test.setTimeout(420000);
         const { page, id, sprites } = await begin(app, phone);

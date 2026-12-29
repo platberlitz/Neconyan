@@ -183,6 +183,13 @@ function talkReplies(page) {
     return page.locator(`${ROOT} :is(.bk-talk, .bk-page[data-bk-page-kind='talk']) .bk-say`);
 }
 
+/** Waits until the talk takes answers again, then opens the page with the reply. */
+async function openReply(page, phone) {
+    await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='false']`).first()).toBeAttached();
+    await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='true']`)).toHaveCount(0);
+    await goToChoice(page, talkReplies(page).first(), phone);
+}
+
 async function pressTalk(page, target, phone) {
     await goToChoice(page, target, phone);
     await press(page, target, phone);
@@ -326,7 +333,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             await pressTalk(page, lineToPick, phone);
             await lineDone;
             const replies = talkReplies(page);
-            await goToChoice(page, replies.first(), phone);
+            await openReply(page, phone);
             await expect(page.locator(`${ROOT} :is(.bk-talk, .bk-page[data-bk-page-kind='talk']) .bk-bubble[data-bk-role='party'] .bk-bubble-name`).first()).toHaveText('Maren');
             expect((await replies.allTextContents()).join(' ')).not.toMatch(/\bc-[a-f0-9]{10,}\b/);
             await settlePips(page);
@@ -338,7 +345,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             await expect(page.locator(`${ROOT} .bk-bag-ask[aria-label='Show it to'] .bk-bag-prompt`)).toHaveText('Show it to Maren');
             await press(page, page.locator(`${ROOT} .bk-bag-slot[data-bk-key='tin-1']`), phone);
             expect((await (await wrong).json()).result.result).not.toBe('matched');
-            await goToChoice(page, replies.first(), phone);
+            await openReply(page, phone);
 
             await wrap.hold();
             const right = itemAnswer(page);
@@ -362,7 +369,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             const gmLineDone = chooseAnswer(page);
             await pressTalk(page, page.locator(`${ROOT} .bk-talk-line`).first(), phone);
             await gmLineDone;
-            await goToChoice(page, replies.first(), phone);
+            await openReply(page, phone);
             await expect(page.locator(`${ROOT} :is(.bk-talk, .bk-page[data-bk-page-kind='talk']) .bk-bubble[data-bk-role='gm'] .bk-bubble-name`).first()).toHaveText('Beau');
             expect((await replies.allTextContents()).join(' ')).not.toMatch(/npc-gm-avatar|gm:table/);
             await settlePips(page);
@@ -519,6 +526,8 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             await press(page, tell, phone);
             const thinking = page.locator(`${ROOT} .bk-talk-wait`);
             await expect(thinking).toBeAttached({ timeout: 1000 });
+            if (!phone) await expect(thinking).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='true']`).first()).toBeAttached();
             expect(Date.now() - clicked, 'the line shows before the answer').toBeLessThan(1400);
             await expect(page.locator(`${ROOT} .bk-talk-act`)).toHaveText(tellText);
             await expect(thinking.locator('span').first()).toHaveText('Thinking');
@@ -533,6 +542,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             }
             const toldBody = await (await told).json();
             expect(toldBody.dialogue).toMatchObject({ npc: 'ada', kind: 'tell', cost: 1, ended: null });
+            await openReply(page, phone);
             await expect(talkReplies(page).first()).toContainText(toldBody.dialogue.reply.text.slice(0, 20));
             expect(await pips(page)).toEqual(['on', 'on', 'on', 'lost']);
             await expect(tell).toHaveCount(0);
@@ -557,8 +567,10 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             await page.waitForTimeout(700);
             await screenshot(page, info, `dialogue-${device}-grand-roll`);
             await expect(thinking).toBeAttached();
+            if (!phone) await expect(thinking).toBeVisible();
             await expect(theatre).toHaveCount(0, { timeout: 4000 });
             await expect(thinking).toHaveCount(0);
+            await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending='true']`)).toHaveCount(0);
             expect(await pips(page)).toEqual(['on', 'on', 'lost', 'off']);
             await fastReplies();
 
@@ -573,7 +585,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             const wrongBody = await (await wrong).json();
             expect(wrongBody.result.result).not.toBe('matched');
             await expect(page.locator(`${ROOT} .bk-talk-act`)).toHaveText('Tin of good biscuits');
-            await goToChoice(page, talkReplies(page).first(), phone);
+            await openReply(page, phone);
             expect(await pips(page)).toEqual(['on', 'lost', 'off', 'off']);
             expect((await stored(app)).state.adventure.talk.patience).toBe(1);
             await goToChoicesPage(page, phone);
@@ -635,7 +647,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
             const typedBody = await (await typed).json();
             expect(posts.at(-1)).toEqual({ seq: expect.any(Number), freeAction: 'What is going on here?' });
             expect(typedBody.dialogue).toMatchObject({ npc: 'ada', topic: 'ask-here', cost: 1 });
-            await goToChoice(page, talkReplies(page).first(), phone);
+            await openReply(page, phone);
             expect(await pips(page)).toEqual(['on', 'lost']);
 
             // The wrong show spends the last pip: the talk ends by patience.
@@ -718,7 +730,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
                 await expect(replies.first()).toContainText(WRITTEN_REPLY.slice(0, 24), { timeout: 15000 });
                 await expect(thinking).toHaveCount(0);
                 await expect.poll(async () => (await stored(app)).state.adventure.talk?.reply?.source, { timeout: 15000 }).toBe('model');
-                await goToChoice(page, replies.first(), phone);
+                await openReply(page, phone);
                 await screenshot(page, info, `dialogue-${device}-written-reply-landed`);
                 expect(errors).toEqual([]);
             } finally {

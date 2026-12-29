@@ -225,6 +225,40 @@ describe('Boxes & Kitties beat auto-pagination and stage actor continuity', () =
         expect(fight.querySelector('.bk-plaque-text').textContent).toBe(caption);
     });
 
+    test('gives the costs and the odds of a choice pages of their own when its words have no room beside them', () => {
+        const doc = installFakeDom();
+        const create = doc.createElement;
+        doc.createElement = tag => {
+            const node = create(tag);
+            node.clientHeight = 74;
+            // The odds leave the words beside them no whole line, and the costs take one below.
+            Object.defineProperty(node, 'scrollHeight', {
+                get: () => {
+                    const words = node.querySelector('.bk-plaque-text')?.textContent.length || 0;
+                    const odds = node.querySelector('.bk-odds');
+                    return (words && odds ? 80 : words > 14 ? 90 : 60) + (words && node.querySelector('.bk-plaque-meta') ? 30 : 0);
+                },
+            });
+            return node;
+        };
+        const track = h('div', { class: 'bk-pages' });
+        const element = h('div', { class: 'bk-story-pager' }, [track]);
+        h('div', { class: 'bk-table-view' }, [element]);
+        const caption = 'Ride hard down the steep gully';
+        const choice = h('button', { class: 'bk-plaque' }, [
+            h('span', { class: 'bk-plaque-text', text: caption }),
+            h('span', { class: 'bk-odds', text: '40%, Standard' }),
+            h('span', { class: 'bk-plaque-meta', text: 'Could cost: Health' }),
+        ]);
+        const node = h('div', { class: 'bk-page-choices' }, [h('div', { class: 'bk-choices' }, [choice])]);
+        const { pages, restore } = fitControls([{ node, kind: 'choices', className: 'bk-page--choices' }], { track, element, index: () => 0 });
+        expect(pages.some(page => page.className.includes('bk-page--full-content'))).toBe(false);
+        expect(pages.map(page => page.node.textContent).join(' ')).toBe(`40%, Standard Could cost: Health ${caption}`);
+        expect(pages.at(-1).node.querySelector('button')).toBe(choice);
+        restore();
+        expect(choice.textContent).toBe(`${caption}40%, StandardCould cost: Health`);
+    });
+
     test('leaves out the reminder above an aside when both cannot fit, and never gives it a page', () => {
         const spoken = { tag: 'say', text: 'We can go back when the watch returns. I left the light on by the stairs.', speakerName: 'Ada' };
         const aside = { tag: 'aside', text: 'She means the stairs next to the pantry. The other stairs were bricked up when the foundations slipped.', speakerName: 'Ada' };

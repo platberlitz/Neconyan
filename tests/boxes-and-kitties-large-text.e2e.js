@@ -691,6 +691,20 @@ test('a line that is still sliding in never costs the stage its height', async (
     }
 });
 
+/** Whether the fight's name and its round can be read in full, and how many rows they take. */
+const fightHead = page => page.locator(`${ROOT} .bk-battle-head`).evaluate(head => {
+    const plate = head.getBoundingClientRect();
+    const whole = node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const words = range.getBoundingClientRect();
+        return words.width > 0 && words.left >= plate.left - 1 && words.right <= plate.right + 1
+            && node.scrollWidth <= node.clientWidth + 1 && node.scrollHeight <= node.clientHeight + 2;
+    };
+    const [heading, dial] = ['.bk-battle-heading', '.bk-round-dial'].map(selector => head.querySelector(selector).getBoundingClientRect());
+    return { name: whole(head.querySelector('.bk-battle-title')), round: whole(head.querySelector('.bk-round-text')), rows: dial.top >= heading.bottom - 1 ? 2 : 1 };
+});
+
 for (const kind of ['kamige', 'campaign', 'battle']) {
     test(`large text fits the top bar of a phone: ${kind}`, async ({ app }, info) => {
         test.setTimeout(180000);
@@ -715,12 +729,19 @@ for (const kind of ['kamige', 'campaign', 'battle']) {
             expect(await titleFirst(page), 'the title comes before the difficulty at 852x393').toBe(true);
             expect(await page.locator(`${ROOT} .bk-topbar-title`).evaluate(title => title.scrollWidth - title.clientWidth)).toBeLessThanOrEqual(1);
         }
+        if (kind === 'battle') {
+            await page.setViewportSize({ width: 360, height: 640 });
+            await settle(page);
+            await screenshot(page, info, 'battle-head-360-150');
+            expect(await fightHead(page), 'the fight has its name at 360x640').toEqual({ name: true, round: true, rows: 2 });
+        }
         await page.setViewportSize({ width: 393, height: 852 });
         for (const zoom of ['100%', '125%']) {
             await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
             await settleCssTransitions(page);
             await settle(page);
             await screenshot(page, info, `${kind}-top-bar-${parseInt(zoom)}`);
+            if (kind === 'battle' && zoom === '100%') expect(await fightHead(page), 'the fight and its round share a row').toEqual({ name: true, round: true, rows: 1 });
             problems.push(...(await outOfPlace(page)).map(problem => `393x852 at ${zoom}: ${problem}`));
             if (kind === 'kamige') continue;
             const apart = await page.locator(`${ROOT} .bk-topbar`).evaluate(bar => {

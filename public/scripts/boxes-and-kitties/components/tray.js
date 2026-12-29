@@ -21,7 +21,7 @@ export function tray(turn, names = {}, { open = false, kittyless = false } = {})
     const lines = effectLines(turn.effects || [], names);
     const hasRoll = Number.isInteger(turn.roll);
     const skill = skillLabel(turn.skill || chosenChoice(turn)?.skill || '');
-    const freeText = typeof turn.freeAction?.text === 'string' ? turn.freeAction.text.trim() : '';
+    const freeText = String(turn.freeAction?.rawText || turn.freeAction?.text || '').trim();
     const dataset = { bkOutcome: outcomeKey(turn.outcome) };
     if (turn.callout) {
         dataset.bkCallout = 'true';

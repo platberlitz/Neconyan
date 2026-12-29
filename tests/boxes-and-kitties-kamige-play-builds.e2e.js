@@ -315,6 +315,10 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         // Playing it also keeps it, so this comes after Keep.
         await tap(page.locator(`${ROOT} .bk-back:visible`));
         await expect(page.locator(BUILDER)).toBeHidden();
+        // The Maker leads back to the open setup, which a reload would bring back too.
+        await setupOpen(page);
+        await tap(page.locator(`${ROOT} .bk-back:visible`));
+        await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
         await reload();
         await gallery('surprise');
         await tap(card(id).locator('[data-bk-build-play]'));

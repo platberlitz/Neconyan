@@ -54,16 +54,19 @@ async function startCrownCampaign(page, { phone, name = 'Pippa Briar' }) {
     await settleCssTransitions(page);
 }
 
-for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
+const LAYOUTS = ['phantom-stage', 'storybook-folio', 'classic-adv', 'nvl-overlay', 'cinema-dock', 'casebook-column', 'pantheon-plaque', 'standing-stage', 'tactical-minimal'];
+
+for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of [
     { device: 'phone', stayOnRuling: true, caseName: 'keeps the reader in place through every chunk and fits the completed turn after a listed choice' },
     { device: 'phone', stayOnRuling: true, typedMove: true, caseName: 'keeps the reader in place through every chunk and fits the completed turn after a typed move' },
     { device: 'phone', stayOnRuling: true, slowZoom: '100%', caseName: 'keeps the page being read while a slow model writes and updates its notes at 100% text' },
     { device: 'phone', stayOnRuling: true, typedMove: true, slowZoom: '125%', caseName: 'keeps the page being read while a slow model writes and updates its notes at 125% text' },
+    { device: 'phone', stayOnRuling: true, everyPage: true, caseName: 'keeps every word readable beside the waiting card on small screens' },
     { device: 'phone', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
     { device: 'desktop', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
 ]) {
     test(`${caseName} on ${device}`, async ({ app }, info) => {
-        test.setTimeout(slowZoom ? 240000 : 180000);
+        test.setTimeout(everyPage ? 600000 : slowZoom ? 240000 : 180000);
         const phone = device === 'phone';
         let activeNpc = { id: 'wil-harrow', name: 'Wil Harrow' };
         let streamHeld = false;
@@ -71,6 +74,8 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
         let sawProofreader = false;
         let finishNarrationStream = null;
         let releaseNotes = null;
+        let releaseChoices = null;
+        let choiceTries = 0;
         const declaredMove = 'I slip the lamp behind the stone gatepost and try to lift the brass latch without letting it ring against the iron. I lean on the gate just enough to take the weight off the hinge, keep an eye on the rain-filled rut where someone has already passed, and listen for the person on the far side before I push it open.';
         const firstSentence = stayOnRuling
             ? 'The brass latch is wet, but there is fresh candle wax on the far side.'
@@ -96,7 +101,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
                 streamHeld = true;
                 return {
                     first: `@say ${activeNpc.id} (grim):${phone ? '' : ` ${liveLine}`}`,
-                    rest: stayOnRuling
+                    rest: everyPage ? '' : stayOnRuling
                         ? `\n@narrate: ${narration}\n@aside ${activeNpc.id} (thinking): They know we can hear them now.`
                         : `\n@narrate: ${narration}\n@aside ${activeNpc.id} (smug): Still thinks the rusted bolt will hold.\n@aside: Beau watches the rain pool along the flagstones with polite alarm (´・ω・\`)`,
                 };
@@ -116,6 +121,11 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
             let content = '{}';
             if (slowZoom && !releaseNotes && prompt.includes('Leave out a key when nothing about it changed.')) {
                 await new Promise(resolve => { releaseNotes = resolve; });
+            }
+            // The second try for the next choices waits, with the card saying so.
+            if (everyPage && prompt.includes('Use only these skills:')) {
+                choiceTries += 1;
+                if (choiceTries === 2) await new Promise(resolve => { releaseChoices = resolve; });
             }
             if (typedMove && /Adjudicate the player.s declared free action inside/i.test(prompt)) {
                 adjudicatedDeclaredMove = prompt.includes(declaredMove);
@@ -470,6 +480,108 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
             await longNoteHolds(`slow-writing-minute-${parseInt(slowZoom)}`);
         }
 
+        const asideLine = 'They know we can hear them now.';
+        const plain = text => text.replace(/[‘’\s]/g, '');
+        /** Reads every page with Next alone and checks what a reader sees on each. */
+        const readBesideCard = async (view, { writing = true } = {}) => {
+            await expect(async () => {
+                while (await previous.isEnabled()) await press(page, previous, phone);
+                await expect(activeSlide).toHaveAttribute('data-bk-page-index', '0', { timeout: 1000 });
+            }).toPass({ timeout: 20000 });
+            const read = [];
+            const places = new Set();
+            for (let turned = 0; turned < 60; turned += 1) {
+                if (await activeSlide.getAttribute('data-bk-page-kind') === 'choices') break;
+                await expect.poll(() => activeSlide.evaluate((slide, writing) => {
+                    const table = slide.closest('.bk-table-view');
+                    const problems = [];
+                    if (slide.scrollHeight > slide.clientHeight + 1) problems.push(`${slide.scrollHeight - slide.clientHeight} px do not fit the page`);
+                    if (table.querySelector('.bk-scroll').scrollTop) problems.push('the table is scrolled');
+                    for (const name of slide.querySelectorAll('.bk-bubble-name')) {
+                        if (name.scrollWidth > name.clientWidth + 1) problems.push(`the name ${name.textContent} is cut`);
+                    }
+                    for (const text of slide.querySelectorAll('.bk-bubble-text')) {
+                        const words = document.createRange();
+                        words.selectNodeContents(text);
+                        const lines = [...words.getClientRects()].filter(box => box.width > 1 && box.height > 1);
+                        if (!lines.length) problems.push('a page of speech without words');
+                        for (const line of lines) {
+                            for (const down of [0.3, 0.7]) {
+                                const top = document.elementFromPoint(line.left + Math.min(line.width / 2, 40), line.top + line.height * down);
+                                if (!text.closest('.bk-bubble').contains(top)) problems.push(`${top?.className || 'nothing'} lies over: ${text.textContent.slice(0, 40)}`);
+                            }
+                        }
+                    }
+                    const tabs = table.querySelector('.bk-tabs').getBoundingClientRect().top;
+                    const card = table.querySelector('.bk-working-dock:not([hidden]) .bk-working');
+                    if (writing && !card?.getClientRects().length) problems.push('nothing says that the reply is being written');
+                    const controls = [...table.querySelectorAll('.bk-story-pager :is(.bk-pager-prev, .bk-pager-next)'), ...(card?.querySelectorAll('.bk-working-actions button') ?? [])];
+                    for (const control of controls) {
+                        const box = control.getBoundingClientRect();
+                        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+                        if (box.height < 43 || box.width < 43 || box.left < 0 || box.right > window.innerWidth || box.bottom > tabs + 1 || !control.contains(hit) || !control.textContent.trim()) problems.push(`${control.className} is out of reach`);
+                    }
+                    return problems;
+                }, writing), { message: `${view}, page ${turned + 1}` }).toEqual([]);
+                read.push(...await activeSlide.locator('.bk-bubble:not([data-bk-context]) .bk-bubble-text').allInnerTexts());
+                places.add(JSON.stringify(await Promise.all([previous, next].map(control => control.evaluate(node => {
+                    const { left, top } = node.getBoundingClientRect();
+                    return [Math.round(left), Math.round(top)];
+                })))));
+                if (!await next.isEnabled()) break;
+                const index = Number(await activeSlide.getAttribute('data-bk-page-index'));
+                await press(page, next, phone);
+                await expect(activeSlide, `${view}: one tap, one page`).toHaveAttribute('data-bk-page-index', String(index + 1));
+            }
+            expect(plain(read.join('')), `${view}: every word once, in order`).toBe(plain(`${liveLine}${narration}${asideLine}`));
+            expect([...places], `${view}: Previous and Next keep their place`).toHaveLength(1);
+        };
+        const showAs = async (width, height, zoom, layout) => {
+            await page.setViewportSize({ width, height });
+            await page.evaluate(([value, name]) => {
+                document.documentElement.style.fontSize = value;
+                document.querySelector('#bk-root').dataset.bkLayout = name;
+            }, [zoom, layout]);
+            await settleCssTransitions(page);
+            await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', layout);
+        };
+        /** Sets the waiting card's time, which then stands still while the pages are read. */
+        const waitedFor = ms => page.evaluate(waited => {
+            window.bkClock ??= Date.now;
+            window.bkWrote ??= window.bkClock.call(Date);
+            Date.now = () => window.bkWrote + waited;
+        }, ms);
+        const row = page.locator(`${ROOT} .bk-working-dock .bk-working[data-bk-tight="row"]`);
+        const cardWords = page.locator(`${ROOT} .bk-working-dock .bk-working-template > span`);
+        if (everyPage) {
+            app.provider.mode.writeStream(`\n@narrate: ${narration}\n@aside ${activeNpc.id} (thinking): ${asideLine}`);
+            await expect(slides.locator('.bk-aside-box').first()).toBeAttached();
+            await waitedFor(25000);
+            for (const layout of ['storybook-folio', 'phantom-stage']) {
+                // Where the card and the words fit, the card keeps its written-out button.
+                await showAs(852, 393, '100%', layout);
+                await readBesideCard(`852x393 at 100%, ${layout}`);
+                await expect(row).toHaveCount(0);
+                expect(parseFloat(await cardWords.evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThan(8);
+                await showAs(852, 393, '125%', layout);
+                await readBesideCard(`852x393 at 125%, ${layout}`);
+                await screenshot(page, info, `waiting-card-852-125-${layout}`);
+            }
+            for (const [width, height] of [[852, 393], [360, 640]]) {
+                for (const layout of LAYOUTS) {
+                    await showAs(width, height, '150%', layout);
+                    await readBesideCard(`${width}x${height} at 150%, ${layout}`);
+                }
+                await screenshot(page, info, `waiting-card-${width}-150`);
+            }
+            await waitedFor(301000);
+            await expect(page.locator(`${ROOT} .bk-working-cue`)).toContainText('This is taking too long.');
+            for (const [width, height, zoom] of [[360, 640, '150%'], [852, 393, '150%'], [852, 393, '125%']]) {
+                await showAs(width, height, zoom, 'phantom-stage');
+                await readBesideCard(`too long, ${width}x${height} at ${zoom}`);
+            }
+        }
+
         // Confirm the provider stream is STILL open while we captured all live assertions.
         expect(typeof finishNarrationStream).toBe('function');
         await screenshot(page, info, `live-stream-midstream-${device}`);
@@ -497,6 +609,37 @@ for (const { device, stayOnRuling, typedMove, slowZoom, caseName } of [
             await screenshot(page, info, `slow-scene-notes-${parseInt(slowZoom)}`);
             await longNoteHolds(`slow-scene-notes-minute-${parseInt(slowZoom)}`);
             releaseNotes();
+        }
+        if (everyPage) {
+            await expect.poll(() => Boolean(releaseChoices), { timeout: 60000 }).toBe(true);
+            await expect(page.locator(`${ROOT} .bk-working-detail`)).toHaveText(/^Retrying with the model/);
+            for (const [width, height, zoom, layout] of [[852, 393, '100%', 'phantom-stage'], [852, 393, '100%', 'storybook-folio'], [852, 393, '125%', 'phantom-stage'], [852, 393, '150%', 'phantom-stage'], [360, 640, '100%', 'phantom-stage'], [360, 640, '125%', 'phantom-stage'], [360, 640, '150%', 'phantom-stage']]) {
+                const view = `trying again, ${width}x${height} at ${zoom}, ${layout}`;
+                await showAs(width, height, zoom, layout);
+                await readBesideCard(view);
+                // The player sees that the model is being tried again, with the time and the way out whole.
+                await expect.poll(() => page.locator(`${ROOT} .bk-working-dock .bk-working`).evaluate(card => {
+                    const frame = card.getBoundingClientRect();
+                    const seen = node => {
+                        const words = document.createRange();
+                        words.selectNodeContents(node);
+                        const lines = [...words.getClientRects()].filter(box => box.width > 1);
+                        return lines.length > 0 && lines.every(box => box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1
+                            && node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)));
+                    };
+                    const told = [...card.querySelectorAll('.bk-working-detail, .bk-working-again')].filter(seen).map(node => node.textContent);
+                    return { told: told.length === 1 && /^Retrying .*\(attempt \d+\)$/.test(told[0]), time: seen(card.querySelector('.bk-working-timer')) };
+                }), { message: view }).toEqual({ told: true, time: true });
+            }
+            await screenshot(page, info, 'waiting-card-retry');
+            await turnTo(slides.locator('.bk-aside-box').first());
+            releaseChoices();
+            await page.evaluate(() => { Date.now = window.bkClock; });
+            await waitForChoices(page);
+            await expect(activeSlide, 'the passage being read stays when the turn is finished').toContainText(firstWords(asideLine));
+            await readBesideCard('the finished turn', { writing: false });
+            await redraws.dispose();
+            return;
         }
         if (redraws) {
             // The browser must answer after the actual saved turn arrives, even if a redraw loop

@@ -197,14 +197,19 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
     /** A notice over a face takes less room, and the pages follow when the room below the faces changes. */
     function clearFaces(covers) {
         const notice = lastRenderArgs?.notice;
-        if (!drawnFor || editingChoices()) return;
+        if (!drawnFor || editingChoices()) return false;
         const style = pager.element.closest('.bk-left')?.style;
         const end = ['--bk-face-end', '--bk-plate-end', '--bk-names-end'].map(name => style?.getPropertyValue(name) || '').join('|');
         const tight = Boolean(notice?.textContent) && 'bkTight' in notice.dataset;
-        if (notice?.textContent && !tight && covers(notice)) notice.dataset.bkTight = '';
-        else if (end === facesEnd || !(tight || recovering)) return;
+        const over = Boolean(notice?.textContent) && !notice.querySelector('[data-bk-open]') && covers(notice);
+        const shrinks = over && !tight;
+        if (shrinks) notice.dataset.bkTight = '';
+        // A strip that still lies on a face beside a sideways page shrinks to one button for the rest of the turn.
+        else if (over && shortLandscape.matches && notice.dataset.bkTight === '') notice.dataset.bkTight = 'button';
+        else if (end === facesEnd || !(tight || recovering)) return false;
         facesEnd = end;
         render(lastRenderArgs);
+        return shrinks;
     }
 
     /** After a new text size the passages are measured one at a time, so the page answers in between; then they are laid out. */
@@ -465,7 +470,8 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             : stored?.[0] === baseKey && stored[3] ? stored[1]
                 : lastTalkKey === phoneTalk.key && baseKey === lastBaseKey ? reading : null);
         const canGive = box => Boolean(box) && !('bkTight' in box.dataset);
-        const draft = canGive(dockWorking && workingNode) || canGive(noticeText && notice);
+        const canRow = () => Boolean(dockWorking) && workingNode.dataset.bkTight === '';
+        const draft = canGive(dockWorking && workingNode) || canGive(noticeText && notice) || canRow();
         passages = pages.map(page => ({ ...page, node: page.node.cloneNode(true) }));
         if (drawnFor && pageFit && hasChoices && choicesPageIndex < 0 && slowest > 120 && passages.length > 1 && !measuredAhead) {
             finishing = setTimeout(finishAhead, 0, passages);
@@ -489,8 +495,14 @@ export function createStoryPages({ choicesBox, kittyless = false, onBeatChange, 
             box.dataset.bkTight = '';
             return true;
         };
+        // The card gives way twice: last of all it shrinks to a single row.
+        const giveRow = () => {
+            if (!canRow()) return false;
+            workingNode.dataset.bkTight = 'row';
+            return true;
+        };
         recovering = cramped();
-        if (recovering && (giveWay(dockWorking && workingNode) || giveWay(noticeText && notice))) {
+        if (recovering && (giveWay(dockWorking && workingNode) || giveWay(noticeText && notice) || giveRow())) {
             return render(args, limit && pager.track.clientHeight, { focus });
         }
         // A combined ruling and first line may become two pages as the reply grows or seals.
