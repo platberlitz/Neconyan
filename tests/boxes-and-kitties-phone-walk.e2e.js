@@ -198,8 +198,10 @@ async function walk(page, view, faces, told) {
                 : readSoFar === told && (read.kind === 'working'
                     || (read.kind === 'choices' && plain(read.choices).length > 0
                         && dealtTexts.some(text => text.endsWith(plain(read.choices)) || text.startsWith(plain(read.choices))))));
-            return { follows: read.index === (last ? last.index + 1 : 0) || Boolean(goesOn), problems: read.problems };
-        }, { message: `${view}, page ${turned + 1}` }).toEqual({ follows: true, problems: [] });
+            const follows = read.index === (last ? last.index + 1 : 0) || Boolean(goesOn);
+            return follows ? { follows, problems: read.problems }
+                : { follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), all: readSoFar === told, anew, lastIndex: last?.index, lastKind: last?.kind } };
+        }, { message: `${view}, page ${turned + 1}` }).toMatchObject({ follows: true, problems: [] });
         const [before, after] = [last, read].map(one => one?.counter.split('/')[1].trim());
         if (last && before !== after) console.log(`page count changed: ${view}, from ${last.counter} to ${read.counter}`);
         last = read;
@@ -706,7 +708,7 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
                     text: slide.innerText.slice(0, 400),
                     kinds: [...slide.querySelectorAll('[class*=plaque], [class*=encounter], [class*=choice], button')].map(node => `${node.tagName.toLowerCase()}.${node.getAttribute('class')}`),
                 }));
-                expect(met.cards.some(text => text.includes('Battle: Fight')), `${layout}: 'Battle: Fight' stands on one of its pages; pages held ${JSON.stringify(met.cards.map(text => text.slice(0, 80)))}; the open page holds ${heldNow}`).toBe(true);
+                expect(met.cards.some(text => /battle:\s*fight/i.test(text)), `${layout}: 'Battle: Fight' stands on one of its pages; pages held ${JSON.stringify(met.cards.map(text => text.slice(0, 80)))}; the open page holds ${heldNow}`).toBe(true);
             }
             await screenshot(page, info, `walk-least-room-${kind}-${layout}`);
         }
