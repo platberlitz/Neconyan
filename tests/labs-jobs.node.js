@@ -38,6 +38,7 @@ const { capturePromptingRequests } = await import('../src/labs/prompting-request
 const { capturePromptingSuite } = await import('../src/labs/prompting-suites.js');
 const { analysePromptingRun } = await import('../src/labs/prompting-compute.js');
 const { wrapMewmoryContext } = await import('../public/scripts/mewmory/prompt-proof.js');
+const { setDirectoriesResolver, testExports } = await import('../src/jobs/runner.js');
 const roots = [];
 after(() => { cancelAutoSaves(); roots.forEach(root => fs.rmSync(root, { recursive: true, force: true })); });
 
@@ -1703,4 +1704,109 @@ test('capturePromptingContext and prompting.suite use Character name (nickname) 
     assert.equal(withSavedChat.environment.characterName, 'Nova');
     assert.equal(withSavedChat.records[0].character_name, 'SavedSpeaker');
     assert.equal(withSavedChat.records[1].name, 'SavedSpeaker');
+});
+
+async function importFile(f, key, text) {
+    const accepted = await acceptLabJob(f.request, { key, kind: 'prompting.transfer', operation: 'import', text });
+    await testExports.runJob(getJob(f.base.directories, accepted.job.id));
+    return getJob(f.base.directories, accepted.job.id);
+}
+
+async function exportedSuite(f) {
+    setDirectoriesResolver(() => f.base.directories);
+    await savedSuite(f);
+    const accepted = await acceptLabJob(f.request, { key: 'good-export', kind: 'prompting.transfer', operation: 'export', suiteId: 'suite' });
+    await runLabJob(f.context(accepted));
+    return readLabRecord(f.base, 'good-export').result.text;
+}
+
+const suiteCount = async f => (await readPromptingStorage(f.base, f.account, 'listSuites')).value.length;
+
+test('damaged suite files do not use up Labs storage, and a good one still imports', async () => {
+    const f = fixture();
+    const text = await exportedSuite(f);
+    for (let index = 0; index < 10; index++) assert.equal((await importFile(f, `damaged-${index}`, '{ damaged')).state, 'failed');
+    assert.equal((await importFile(f, 'good', text)).state, 'completed');
+    assert.equal(await suiteCount(f), 2);
+    // The failed records are kept as they were; only their spare room is given back.
+    const kept = readLabRecord(f.base, 'damaged-0');
+    assert.equal(kept.state, 'accepted');
+    assert.equal(kept.plan.text, '{ damaged');
+});
+
+test('suite transfers that can still run keep their room, and an ended one gives it back', async () => {
+    const f = fixture();
+    await savedSuite(f);
+    const submit = key => acceptLabJob(f.request, { key, kind: 'prompting.transfer', operation: 'import', text: '{}' });
+    const live = [];
+    for (let index = 0; index < 7; index++) live.push(await submit(`live-${index}`));
+    await assert.rejects(submit('one-too-many'), /Labs storage/);
+    updateJob(f.base.directories, live[0].job.id, job => ({ ...job, state: 'cancelled' }));
+    assert.equal((await submit('after-cancel')).created, true);
+});
+
+test('a half-finished import can still be recovered when retries have filled the store', async () => {
+    const f = fixture();
+    const text = await exportedSuite(f);
+    const submit = (key, body = '{}') => acceptLabJob(f.request, { key, kind: 'prompting.transfer', operation: 'import', text: body });
+    const setState = (accepted, state) => updateJob(f.base.directories, accepted.job.id, job => ({ ...job, state }));
+    const half = await submit('half', text);
+    await assert.rejects(runLabJob(f.context(half), { beforeStoragePublish: () => { throw new Error('lost import acknowledgement'); } }), /lost import acknowledgement/);
+    setState(half, 'failed');
+    const retried = await submit('retried');
+    setState(retried, 'failed');
+    for (let index = 0; index < 7; index++) await submit(`live-${index}`);
+    // Retry from job history reserves again without a room check, so the store is now over its limit.
+    setState(retried, 'queued');
+    await assert.rejects(submit('one-too-many'), /Labs storage/);
+    assert.deepEqual(listLabRecovery(f.base).map(record => record.key), ['half']);
+    assert.equal(recoverLabPublication(f.base, 'half').state, 'completed');
+    assert.equal(await suiteCount(f), 2);
+});
+
+const jobListPath = f => path.join(f.base.directories.root, 'jobs', 'index.json');
+const transferRequest = key => ({ key, kind: 'prompting.transfer', operation: 'import', text: `{ "unsaved": "${key}"` });
+function labRecord(f, key) {
+    const filename = path.join(roleplayStoreDirectory(f.base), 'labs', `${roleplayHash([f.account.accountId, key])}.json`);
+    return { filename, value: JSON.parse(fs.readFileSync(filename)) };
+}
+
+test('imports whose job could not be saved do not use up Labs storage', async () => {
+    const f = fixture();
+    const text = await exportedSuite(f);
+    fs.writeFileSync(jobListPath(f), '{ damaged');
+    for (let index = 0; index < 7; index++) {
+        await assert.rejects(acceptLabJob(f.request, transferRequest(`unsaved-${index}`)), { code: 'JOB_STORE_RECOVERABLE' });
+    }
+    fs.rmSync(jobListPath(f));
+    assert.equal((await importFile(f, 'good', text)).state, 'completed');
+    assert.equal(await suiteCount(f), 2);
+    // The records are kept as they were; only their spare room is given back.
+    assert.equal(labRecord(f, 'unsaved-0').value.state, 'preparing');
+});
+
+test('a suite transfer whose job was saved but not linked keeps its room while that job can still run', async () => {
+    const f = fixture();
+    await savedSuite(f);
+    const submit = key => acceptLabJob(f.request, transferRequest(key));
+    const unlinked = await submit('unlinked');
+    const { filename, value } = labRecord(f, 'unlinked');
+    fs.writeFileSync(filename, JSON.stringify({ ...value, state: 'preparing', jobId: null }));
+    for (let index = 0; index < 6; index++) await submit(`live-${index}`);
+    await assert.rejects(submit('one-too-many'), /Labs storage/);
+    updateJob(f.base.directories, unlinked.job.id, job => ({ ...job, state: 'cancelled' }));
+    assert.equal((await submit('after-cancel')).created, true);
+});
+
+test('a damaged job list does not stop other Labs records being read or saved', async () => {
+    const f = fixture();
+    await savedSuite(f);
+    await acceptLabJob(f.request, transferRequest('linked'));
+    await assert.rejects(async () => {
+        fs.writeFileSync(jobListPath(f), '{ damaged');
+        await acceptLabJob(f.request, transferRequest('unsaved'));
+    }, { code: 'JOB_STORE_RECOVERABLE' });
+    assert.equal(readLabRecord(f.base, 'linked').state, 'accepted');
+    assert.equal(readLabRecord(f.base, 'unsaved').state, 'preparing');
+    assert.equal(refuseLabSubmission(f.base, f.account, { key: 'refused', kind: 'distill' }, 'Refused.'), true);
 });

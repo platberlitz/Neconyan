@@ -1,5 +1,5 @@
 import { createOperationRecords } from '../jobs/operation-records.js';
-import { getJob, providerRecoverySteps, registerJobHistoryLifecycle, requestCancellation, updateJob } from '../jobs/store.js';
+import { getJob, providerRecoverySteps, registerJobHistoryLifecycle, requestCancellation, selectJobs, TERMINAL_STATES, updateJob } from '../jobs/store.js';
 import { readArtifact } from '../jobs/artifacts.js';
 import { abortJob, isJobRunning } from '../jobs/runner.js';
 import { roleplayAccountBase, roleplayHash, roleplayLease, roleplayStoreDirectory, withExistingRoleplayAccount } from '../roleplay-store.js';
@@ -10,11 +10,30 @@ import { uiText } from '../../public/scripts/ui-text.js';
 
 export const LAB_RECORD_LIMIT = 16 * 1024 * 1024;
 export const LAB_STORE_LIMIT = 512 * 1024 * 1024;
+// Suite imports and exports ask no model, so one with no job left to run keeps only what it has on disk.
+function idleTransfer(value, base) {
+    if (value.kind !== 'prompting.transfer' || isJobRunning(value.jobId)) return false;
+    try {
+        if (value.state === 'accepted') {
+            const job = getJob(base.directories, value.jobId);
+            return !job || TERMINAL_STATES.includes(job.state);
+        }
+        if (value.state !== 'preparing') return false;
+        // A job can be saved before its record is linked to it, so look for the key it was submitted under.
+        const submissionKey = `labs:${value.account.accountId}:${value.key}`;
+        return !selectJobs(base.directories, job => job.submissionKey === submissionKey && !TERMINAL_STATES.includes(job.state)).length;
+    } catch (error) {
+        // An unreadable job list proves nothing: the room stays held and the Labs action in hand carries on.
+        if (error.code?.startsWith('JOB_STORE_')) return false;
+        throw error;
+    }
+}
+
 const records = createOperationRecords({ namespace: 'labs', label: 'Labs', errorCode: 'LAB_WORK_CHANGED',
     recordLimit: kind => kind === 'prompting.transfer' ? 64 * 1024 * 1024 : LAB_RECORD_LIMIT,
     planLimit: kind => kind === 'prompting.transfer' ? 24 * 1024 * 1024 : 8 * 1024 * 1024,
     storeLimit: LAB_STORE_LIMIT,
-    reserves: value => ['preparing', 'accepted'].includes(value.state)
+    reserves: (value, base) => ['preparing', 'accepted'].includes(value.state) && !idleTransfer(value, base)
         && (value.kind !== 'distill' || !value.lifecycle?.retired || isJobRunning(value.jobId)),
     canRelease: (_context, value) => value.kind !== 'distill' || !value.lifecycle?.retired,
     reconcile: (value, lease) => value.kind === 'distill' && reconcileDistillation(value, roleplayLease(lease).scope),

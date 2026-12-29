@@ -199,7 +199,7 @@ export function createOperationRecords({ namespace, label, errorCode, recordLimi
             || roleplayHash(value.account) !== roleplayHash(identity.account)
             || value.kind !== context.job.type.slice(namespace.length + 1)) throw labError('This job does not belong to that Labs record.');
             let wasOpen = reserves(value, base);
-            return operation({ lease, value, save: () => { file = save(base, filename, value, file, { wasOpen }); wasOpen = reserves(value, base); }, base, account: identity.account });
+            return operation({ lease, value, save: ({ roomHeld = false } = {}) => { file = save(base, filename, value, file, { wasOpen: wasOpen || roomHeld }); wasOpen = reserves(value, base); }, base, account: identity.account });
         });
     }
 
@@ -276,7 +276,7 @@ export function createOperationRecords({ namespace, label, errorCode, recordLimi
         if (ready) releaseJob(context.directories, context.job.id);
     }
 
-    function finishLabJob(context, result) {
+    function finishLabJob(context, result, options) {
         return withLabRecord(context, ({ value, save }) => {
             if (value.state === 'completed') return value.result;
             if (value.state !== 'accepted' || Object.values(value.effects).some(effect => effect.state !== 'done')) throw labError('A Labs change still needs repair before it can continue.');
@@ -284,7 +284,7 @@ export function createOperationRecords({ namespace, label, errorCode, recordLimi
             value.resultHash = roleplayHash(result);
             value.state = 'completed';
             if (namespace === 'labs' && value.kind === 'distill') delete value.partial;
-            save();
+            save(options);
             return result;
         });
     }

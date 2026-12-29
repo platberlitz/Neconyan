@@ -6,6 +6,8 @@ export async function runPromptingLab(kind, input, { signal = null, onProgress =
     const client = await getLabClient();
     const record = await client.run(`prompting.${kind}`, input, {
         scope: `prompting:${kind}:${input.operation || input.suiteId || ''}`, signal,
+        // Suite imports and exports ask no model, so the file or suite chosen now is the one that counts.
+        newestWins: kind === 'transfer',
         onProgress: async (progress, job) => {
             await onProgress?.(progress);
             if (onUpdate && job.intent?.labs?.key) {

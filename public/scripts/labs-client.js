@@ -223,7 +223,7 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
         }
     }
 
-    async function run(kind, input, { scope = kind, prepareInput = value => value, validateSubmission, key: presetKey, releaseFinished = false, ...options } = {}) {
+    async function run(kind, input, { scope = kind, prepareInput = value => value, validateSubmission, key: presetKey, releaseFinished = false, newestWins = false, ...options } = {}) {
         options.signal?.throwIfAborted();
         const storageKey = `${storagePrefix}:${account}:${scope}`;
         const raw = storage.getItem(storageKey);
@@ -241,10 +241,22 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
                 }
             } catch (error) { if (error.status !== 404) throw error; }
         }
+        // newestWins is for free work: a kept unanswered request never stands in for a different choice.
+        if (newestWins && pending?.body && JSON.stringify({ ...await prepareInput(input), kind, key: pending.key }) !== JSON.stringify(pending.body)) {
+            storage.removeItem(storageKey);
+            pending = null;
+        }
         const replaying = Boolean(pending && !pending.body);
+        const startAgain = () => run(kind, input, { scope, prepareInput, key: presetKey, releaseFinished, newestWins, ...options });
         let record;
-        if (replaying) record = await read(pending.key);
-        else {
+        if (replaying) {
+            try { record = await read(pending.key); } catch (error) {
+                // Only "no such record" or "from an earlier account state" frees the slot; offline and server faults keep it.
+                if (!newestWins || !(error.status === 404 || error.code === 'LAB_WORK_CHANGED')) throw error;
+                storage.removeItem(storageKey);
+                return startAgain();
+            }
+        } else {
             if (!pending) {
                 const body = { ...await prepareInput(input), kind, key: presetKey ?? uuid() };
                 options.signal?.throwIfAborted();
@@ -260,7 +272,7 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
                     ...(validateSubmission ? { beforeSend: () => { options.signal?.throwIfAborted(); validateSubmission(pending.body, pending.key); } } : {}) });
                 record = accepted.record;
             } catch (error) {
-                if (error.notAccepted === true) storage.removeItem(storageKey);
+                if (error.notAccepted === true || newestWins && error.code === 'LAB_WORK_CHANGED') storage.removeItem(storageKey);
                 throw error;
             }
             storage.setItem(storageKey, JSON.stringify({ key: pending.key }));
@@ -276,10 +288,10 @@ export function createLabClient({ request, observeJob, account, storage, uuid = 
             const failedScan = ['archive-inventory', 'archive-search'].includes(kind) && ended;
             // Short helper prompts opt in: work that ended without a reply has nothing
             // left to recover, so a new click asks the model again instead of replaying it.
-            const finished = releaseFinished && ended;
+            const finished = (releaseFinished || newestWins) && ended || newestWins && error.refused;
             if (error.cancelled || error.refused || failedScan || finished) storage.removeItem(storageKey);
             if (finished && replaying && !error.cancelled) {
-                return run(kind, input, { scope, prepareInput, key: presetKey, releaseFinished, ...options });
+                return startAgain();
             }
             throw error;
         }
