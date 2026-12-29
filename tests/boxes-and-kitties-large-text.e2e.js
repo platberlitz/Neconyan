@@ -984,6 +984,7 @@ for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6
         const captions = page.locator(`${choices} .bk-plaque-text`);
         const expected = (await captions.allTextContents()).map(text => text.trim()).join(' ');
         expect(expected).toContain(plan);
+        const uncut = await captions.count();
         const firstChoices = async () => {
             while (await active.count()) {
                 await expect(previous).toBeEnabled();
@@ -999,6 +1000,7 @@ for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6
                 await settleCssTransitions(page);
                 await expect.poll(async () => await page.locator(choices).count(), { message: layout }).toBeGreaterThan(1);
                 await expect.poll(async () => (await captions.allTextContents()).map(text => text.trim()).join(' ')).toBe(expected);
+                if (height === 393) expect(await captions.count(), `${layout}: the long choice is split`).toBeGreaterThan(uncut);
                 await firstChoices();
                 let read = 0;
                 let actions = 0;
@@ -1010,6 +1012,7 @@ for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6
                         await action.focus();
                         await expect(action).toBeFocused();
                         await expect(action).toBeInViewport({ ratio: 0.99 });
+                        expect(await action.evaluate(button => button.getBoundingClientRect().bottom - button.closest('.bk-page').getBoundingClientRect().bottom), `${layout} at ${width}x${height}: the lower border is on the page`).toBeLessThanOrEqual(0.5);
                         actions++;
                     }
                     read++;
