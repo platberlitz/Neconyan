@@ -28,8 +28,6 @@
 #bk-root:not([data-bk-layout='storybook-folio']):not([data-bk-layout='tactical-minimal']) .bk-stage .bk-crest { opacity: 0; pointer-events: none }
 #bk-root .bk-table-notice:empty { display: none }
 #bk-root .bk-left:has(> .bk-table-notice:not(:empty)) { position: relative; }
-#bk-root .bk-ruling-more .bk-roll-strip[open] { padding-bottom: 0; }
-#bk-root .bk-ruling-more .bk-die-line { padding-top: 0; }
 
 /* Party status pips (shown in Casebook Column corner) */
 #bk-root .bk-party-pips { display: none; position: absolute; inset-inline-start: .625rem; inset-block-end: .625rem; z-index: 3; gap: .375rem; align-items: flex-end; pointer-events: none }
@@ -418,12 +416,12 @@
  /* Beside the scene, a loose notice stays in the story column: above the story it would sit behind the header. */
  #bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty) { position: static; order: -1; margin: 0 0 .25rem; }
  /* A tight notice in the story column takes its room there, even when opened. */
- #bk-root#bk-root:not([data-bk-mode='battle']) [data-bk-flow='pages'] [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty) { position: relative; inset: auto; order: -1; flex: 0 1 auto; margin: 0 0 .25rem; }
- #bk-root#bk-root:not([data-bk-mode='battle']) [data-bk-flow='pages'] [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty):has(> [data-bk-open]) { height: auto; }
- #bk-root#bk-root:not([data-bk-mode='battle']) [data-bk-flow='pages'] [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice[data-bk-tight=''] > .bk-storyteller-notice[data-bk-open] { position: relative; inset: auto; z-index: auto; height: auto; min-height: 0; max-height: none; overflow: visible; }
+ #bk-root#bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty) { position: relative; inset: auto; order: -1; flex: 0 1 auto; margin: 0 0 .25rem; }
+ #bk-root#bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty):has(> [data-bk-open]) { height: auto; }
+ #bk-root#bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice[data-bk-tight=''] > .bk-storyteller-notice[data-bk-open] { position: relative; inset: auto; z-index: auto; height: auto; min-height: 0; max-height: none; overflow: visible; }
  /* On the shortest sideways phones a tight notice takes the spare control row, so pager and reader share one row there. */
  @media (max-height: 430px) {
-  #bk-root:not([data-bk-mode='battle']) [data-bk-flow='pages'] [data-bk-small-pages][data-bk-tab='story'] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty)) .bk-story-pager.bk-story-pager {
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty)) .bk-story-pager.bk-story-pager {
    display: grid; grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; column-gap: .25rem; row-gap: 0;
    > :is(.bk-pages, .bk-working-dock, .bk-bond-why) { grid-column: 1 / -1; min-width: 0; }
    > .bk-pages { grid-row: 1; }
@@ -441,8 +439,11 @@
    :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
   }
 
-  #bk-root:not([data-bk-mode='battle']) [data-bk-flow='pages'] [data-bk-small-pages][data-bk-tab='story'] .bk-press-refused { padding: .25rem .5rem; font-size: .8125rem; line-height: 1.25; }
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-press-refused { padding: .25rem .5rem; }
  }
+ /* A ruling split across pages fits its pieces on a short sideways page without the full-page strip padding. */
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-roll-strip[open] { padding-bottom: 0; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-die-line { padding-top: 0; }
  #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] > .bk-tabs { display: grid; }
  /* Where the row below the names is too low for the round frame, it stands at the lower right and rises over the title card. */
  @media (max-width: 768px) {
