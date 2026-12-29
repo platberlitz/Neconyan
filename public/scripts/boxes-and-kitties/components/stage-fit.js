@@ -137,6 +137,29 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
 
     const headings = [...plateEl?.querySelectorAll('.bk-scene-title, .bk-scene-location') ?? []];
     const labelTranslations = new Set();
+    const wrappedHeadings = new Set();
+    const unwrap = node => {
+        for (const property of ['block-size', 'inline-size', 'overflow-wrap']) node.style.removeProperty(property);
+    };
+    const resetLabels = () => {
+        for (const label of labelTranslations) label.style.removeProperty('translate');
+        for (const heading of wrappedHeadings) unwrap(heading);
+        labelTranslations.clear();
+        wrappedHeadings.clear();
+    };
+
+    /** Wrap a blocked heading without adding height to its original grid row. */
+    const wrapHeading = (node, range, room, occupied) => {
+        node.style.blockSize = `${node.getBoundingClientRect().height}px`;
+        node.style.overflowWrap = 'normal';
+        node.style.inlineSize = 'min-content';
+        const box = range.getBoundingClientRect();
+        const spot = nearestClear(box, room, occupied);
+        if (spot) wrappedHeadings.add(node);
+        else unwrap(node);
+        return { box, spot };
+    };
+
     /** Move only covered labels around the painted art, keeping its size and layer. */
     const clearPaintedLabels = (writing) => {
         const visible = node => shown(node) && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0;
@@ -168,15 +191,19 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const range = document.createRange();
             range.selectNodeContents(node);
             const box = headings.includes(node) ? range.getBoundingClientRect() : node.getBoundingClientRect();
-            return { node, box };
+            return { node, range, box };
         }).filter(({ box }) => box.width && box.height);
         const clear = ({ box }) => box.left >= room.left && box.right <= room.right
             && box.top >= room.top && box.bottom <= room.bottom && !art.some(block => meet(box, block));
         const occupied = [...art, ...labels.filter(clear).map(({ box }) => box)];
-        for (const { node, box } of labels.filter(label => !clear(label))) {
-            const spot = nearestClear(box, room, occupied);
+        for (const { node, range, box } of labels.filter(label => !clear(label))) {
+            let source = box;
+            let spot = nearestClear(box, room, occupied);
+            if (!spot && !writing && headings.includes(node)) {
+                ({ box: source, spot } = wrapHeading(node, range, room, occupied));
+            }
             if (spot) {
-                node.style.translate = `${spot.left - box.left}px ${spot.top - box.top}px`;
+                node.style.translate = `${spot.left - source.left}px ${spot.top - source.top}px`;
                 labelTranslations.add(node);
             }
             occupied.push(spot ?? box);
@@ -338,8 +365,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         });
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
-        for (const label of labelTranslations) label.style.removeProperty('translate');
-        labelTranslations.clear();
+        resetLabels();
         bringNamesHome();
         const kamige = root?.dataset.bkKind === 'kamige';
         const narrowPortrait = shortPortrait?.matches
@@ -429,6 +455,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             if (frame) cancelAnimationFrame(frame);
             frame = 0;
             observer?.disconnect();
+            resetLabels();
             looks?.disconnect();
             swaps?.disconnect();
             for (const img of imgs) {

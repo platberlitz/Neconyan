@@ -401,7 +401,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1877.375 KiB (1,922,352 B measured) to settle the page after a swipe.
         // Then to 1880.75 KiB (1,925,804 B measured) to keep short Tactical labels clear of the art.
         // Then to 1881.375 KiB (1,926,428 B measured) to keep short Phantom cast names clear during writing.
-        expect(total).toBeLessThanOrEqual(1881.375 * KIB);
+        // Then to 1882.5 KiB (1,927,540 B measured) to wrap blocked Tactical titles without moving the art.
+        expect(total).toBeLessThanOrEqual(1882.5 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

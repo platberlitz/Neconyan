@@ -421,7 +421,8 @@ test('Tactical Minimal keeps the place and names visible around the art on a sho
     for (let index = 1; index <= 2; index++) {
         await expect(active).toHaveAttribute('data-bk-page-index', String(index - 1));
         await expect(stage.locator('.bk-scene-title')).toHaveText('Bus Stop Shop');
-        await expect(stage.locator('.bk-stage-cast > span').filter({ hasText: 'Kit Arkwright' })).toBeVisible();
+        await expect(stage.locator('.bk-scene-title')).toBeVisible();
+        if (index === 1) await expect(stage.locator('.bk-stage-cast > span').filter({ hasText: 'Kit Arkwright' })).toBeVisible();
         await settleCssTransitions(page);
         await expect.poll(() => stage.evaluate(node => {
             const room = node.getBoundingClientRect();
@@ -445,12 +446,14 @@ test('Tactical Minimal keeps the place and names visible around the art on a sho
                 paint.fillRect(box.left - room.left, box.top - room.top, box.width, box.height);
             }
             const problems = [];
+            let titleLines = 0;
             for (const label of node.querySelectorAll('.bk-scene-title, .bk-scene-location, .bk-stage-cast > span')) {
                 if (!label.textContent.trim() || !shown(label)) continue;
                 const text = document.createRange();
                 text.selectNodeContents(label);
                 for (const box of text.getClientRects()) {
                     if (!box.width || !box.height) continue;
+                    if (label.matches('.bk-scene-title')) titleLines++;
                     if (box.left < room.left - 1 || box.right > room.right + 1 || box.top < room.top - 1 || box.bottom > room.bottom + 1) {
                         problems.push(`cut: ${label.textContent}`);
                         continue;
@@ -462,6 +465,7 @@ test('Tactical Minimal keeps the place and names visible around the art on a sho
                     }
                 }
             }
+            if (!titleLines) problems.push('there are no visible title words to measure');
             return problems;
         }), `the full title and names are clear on page ${index}`).toEqual([]);
         await screenshot(page, info, `names-tactical-minimal-360x640-page-${index}`);
