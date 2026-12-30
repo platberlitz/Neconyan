@@ -262,6 +262,7 @@
 - The French interface has been read through and corrected: it says "vous" instead of "tu", a character card is always a **fiche**, a greeting a **message d'accueil**, and help texts name buttons as they appear on screen. **Meownuscript** is not included yet.
 - In **Kamige Maker**, invite a larger cast, chat with your invited characters in **My party**, and play with the shop, levelling and length the author set. Both story modes have a 'New' badge on Home and let you choose the text model for Quick Image Gen under **Picture prompts** in **Models & profiles**. Stories end their pages on the scene itself, without asking what you'll do next. Special-moment pictures now fit whole beneath their caption, so **Back to the scene** stays in reach.
 - I added four stories to **Boxes & Kitties**: help Mecha-Kris keep his flat or find a missing delivery robot, then try two quieter stories about opening a workroom and finding who a parcel belongs to.
+- Turn any character in your library into a campaign or a kamige with **Make from a character**: pick the opening and the lorebooks, and bring friends or a whole group along.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -532,6 +533,7 @@
 - PR #1389 (2026-12-30) `fix(bk): keep the phone stage and story pages readable`
 - PR #1390 (2026-12-30) `feat(bk): improve Kamige Maker and story prompts`
 - PR #1391 (2026-12-28) `fix(chat): stop one chat being saved over another`
+- PR #1392 (2026-12-30) `feat(bk): make a story from a character card`
 - PR #1393 (2026-12-30) `feat(boxes-and-kitties): add four stories`
 - PR #1394 (2026-12-28) `perf: open chats, load history and start replies faster`
 - PR #1395 (2026-12-28) `fix(secrets): restore encrypted API key storage on Node 24`
