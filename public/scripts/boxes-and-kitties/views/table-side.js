@@ -248,7 +248,6 @@ export function createTableSide({
     let offFaces = false;
     let overStage = false;
 
-    /** A closed notice leaves faces clear: one laid over the scene goes to the story, where it can take less room. Touching a chin is fine, except where large text lets it take less room anyway. */
     function clearFaces(faces) {
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
         const large = noticeOverlay.parentElement?.clientWidth <= 20 * rem;

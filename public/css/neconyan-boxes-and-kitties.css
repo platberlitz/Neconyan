@@ -1188,6 +1188,11 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
       #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) .bk-manuscript:has(+ .bk-table-notice:not(:empty)) { margin-top: 0; }
     }
   }
+  @media (min-height: 701px) {
+    @container bk-reading (width < calc(999rem - 15984px)) {
+      #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle']) .bk-manuscript:has(+ .bk-table-notice:not(:empty)) .bk-page[data-bk-active='true'] { max-height: calc(min(25rem, 48dvh) - max(48px, 2.6rem) - 1rem); }
+    }
+  }
 }
 #bk-root#bk-root:is([data-bk-perf='lite'], [data-bk-motion='off']) :is(.bk-plaque, .bk-bust-motion, .bk-medallion, .bk-table-notice > *, .bk-right),
 #bk-root#bk-root:is([data-bk-perf='lite'], [data-bk-motion='off']) .bk-actor .bk-medallion::after,

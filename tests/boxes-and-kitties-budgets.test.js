@@ -129,7 +129,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 135.625 KiB (138,821 B measured) with character card conversion.
         // Then to 139.5 KiB (142,758 B measured) so large text on an NVL desktop keeps its notice in a row above the story while the default font keeps the notice outside the reading page.
         // Raised to 139.625 KiB (142,863 B measured) with both together.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.625 * KIB);
+        // Then to 139.75 KiB (143,085 B measured) so that notice also keeps the pager in the first screen on a tall desktop.
+        // Raised to 139.875 KiB (143,190 B measured) with the phone walking and stage fixes together.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.875 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -162,7 +164,9 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 65.5 KiB (67,029 B measured) so that correction applies only to short, narrow desktops in pages flow, and the Folio notice rule reaches its column.
         // Then to 66.75 KiB (68,173 B measured) so a short desktop gives the NVL page and ruling their room and scrolls the secondary controls below.
         // Then to 70.125 KiB (71,573 B measured) so a tight sideways notice sits in its story column in pages flow, shares the shortest screens' control row, and keeps split ruling cards, dice and other parts compact there without changing refusal text size.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.125 * KIB);
+        // Then to 70.25 KiB (71,843 B measured) so a short desktop at large text keeps its small portrait beside the readable NVL story.
+        // Then to 70.375 KiB (71,969 B measured) so a short desktop at large text keeps its small portrait beside the readable NVL story and still guards battle and scrolling.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.375 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -247,7 +251,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together within 1,932.125 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together within 1,931.875 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -463,6 +467,7 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1884.375 KiB (1,929,763 B measured) so a strip that wrapped gives its rows to the words while the card shows.
         // Then to 1884.75 KiB (1,929,910 B measured) so the strip gives way at large text too.
         // Then to 1885 KiB (1,930,223 B measured) so stage labels, notices and choices stay whole on small phones.
+        // Then to 1885.875 KiB (1,931,039 B measured) so faces stay clear above an aside and Phantom labels keep their places.
         // Raised to 1898 KiB (1,943,497 B measured after trimming two comment lines) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
         // Raised to 1902.625 KiB (1,948,269 B measured) with the written cast, Workroom stories, choices-page faces and Character size.
         // Raised to 1904.625 KiB (1,950,271 B measured) with both together.
@@ -472,7 +477,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1897.5 KiB (1,942,978 B measured) with the written cast, Workroom stories, choices-page faces and Character size.
         // Raised to 1924.75 KiB (1,970,915 B measured) with character card conversion.
         // Raised to 1932.125 KiB (1,978,457 B measured) with both together.
-        expect(total).toBeLessThanOrEqual(1932.125 * KIB);
+        // Stayed within 1904.875 KiB (1,950,199 B measured after trimming comments and one duplicate observer) with the aside, label and story fixes together.
+        // Raised to 1931.875 KiB (1,978,136 B measured) with the phone walking and stage fixes together.
+        expect(total).toBeLessThanOrEqual(1931.875 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {
