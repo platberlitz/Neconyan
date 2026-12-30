@@ -9,7 +9,6 @@ const SHOWN_ENTRIES = 50;
 const SUMMARY_SECTIONS = 6;
 
 const KIND_LABEL = Object.freeze({
-    normal: 'Reply',
     continue: 'Continue',
     impersonate: 'Impersonation',
     swipe: 'Swipe',
@@ -100,7 +99,9 @@ export function createLogTab({ tokenLog }) {
             summary.append(
                 element('span', { className: 'sbpl-log-when', text: formatWhen(entry.at) }),
                 element('span', { className: 'sbpl-log-name', text: entry.characterName || entry.api, attributes: { 'data-i18n-ignore': '' } }),
-                element('span', { className: 'sbpl-log-kind', text: KIND_LABEL[entry.kind] ?? entry.kind }),
+                entry.kind === 'normal'
+                    ? element('span', { className: 'sbpl-log-kind', text: translate('Reply', 'scoped.prompting_lab.kind_reply'), attributes: { 'data-i18n': 'scoped.prompting_lab.kind_reply' } })
+                    : element('span', { className: 'sbpl-log-kind', text: KIND_LABEL[entry.kind] ?? entry.kind }),
                 element('span', {
                     className: 'sbpl-log-total',
                     attributes: { 'data-i18n-ignore': '' },

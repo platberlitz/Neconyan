@@ -188,7 +188,7 @@ function validateCharacterBook(book) {
     if (!book || !Array.isArray(book.entries) || !book.entries.every(entry => entry && typeof entry === 'object'
         && typeof entry.content === 'string' && (entry.keys === undefined || Array.isArray(entry.keys) && entry.keys.every(key => typeof key === 'string'))
         && (entry.secondary_keys === undefined || Array.isArray(entry.secondary_keys) && entry.secondary_keys.every(key => typeof key === 'string')))) {
-        throw new TypeError('Unsupported World Info format');
+        throw new TypeError('Unsupported lorebook format');
     }
 }
 
@@ -222,7 +222,7 @@ function importCharacterBook(book, convertCharacterBook, nativeBook) {
 export function parseLorebookImport(json, convertCharacterBook) {
     if (json?.format === 'lorestitch-project') {
         const workspace = json.workspace;
-        if (json.version !== 1 || !workspace || !Array.isArray(workspace.commits)) throw new TypeError('Unsupported World Info format');
+        if (json.version !== 1 || !workspace || !Array.isArray(workspace.commits)) throw new TypeError('Unsupported lorebook format');
         const { activeBook, nativeBook, commits, lintPrefs, ...metadata } = workspace;
         const prefs = sanitizeHealthPrefs(lintPrefs);
         const history = {

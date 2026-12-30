@@ -20838,8 +20838,8 @@ function createUI() {
                             <legend>Sampling</legend>
                             <div class="qig-sampling-grid">
                                 <div class="qig-field" id="qig-sampler-wrap"><label for="qig-sampler">Sampler</label><select id="qig-sampler">${samplerOpts}</select><small>Generation algorithm supported by the active provider.</small></div>
-                                <div class="qig-field" id="qig-a1111-scheduler-wrap"><label for="qig-a1111-scheduler">Schedule</label><select id="qig-a1111-scheduler">${A1111_SCHEDULERS.map(x => `<option value="${x}" ${s.a1111Scheduler === x ? "selected" : ""}>${x}</option>`).join("")}</select><small>Noise schedule (A1111 1.6+).</small></div>
-                                <div class="qig-field" id="qig-comfy-scheduler-wrap"><label for="qig-comfy-scheduler">Schedule</label><select id="qig-comfy-scheduler">${COMFY_SCHEDULERS.map(x => `<option value="${x}" ${s.comfyScheduler === x ? "selected" : ""}>${x}</option>`).join("")}</select><small>Noise schedule for the sampler: karras is popular for DPM++, normal for others.</small></div>
+                                <div class="qig-field" id="qig-a1111-scheduler-wrap"><label for="qig-a1111-scheduler" data-i18n="scoped.qig.noise_schedule">Schedule</label><select id="qig-a1111-scheduler">${A1111_SCHEDULERS.map(x => `<option value="${x}" ${s.a1111Scheduler === x ? "selected" : ""}>${x}</option>`).join("")}</select><small>Noise schedule (A1111 1.6+).</small></div>
+                                <div class="qig-field" id="qig-comfy-scheduler-wrap"><label for="qig-comfy-scheduler" data-i18n="scoped.qig.noise_schedule">Schedule</label><select id="qig-comfy-scheduler">${COMFY_SCHEDULERS.map(x => `<option value="${x}" ${s.comfyScheduler === x ? "selected" : ""}>${x}</option>`).join("")}</select><small>Noise schedule for the sampler: karras is popular for DPM++, normal for others.</small></div>
                             </div>
                         </fieldset>
                         <div class="qig-field"><label for="qig-seed">Seed</label><input id="qig-seed" type="number" value="${esc(activeSeed)}"><small>Use -1 for a random seed.</small></div>
@@ -23927,7 +23927,8 @@ function parseSlashBoolean(value, currentValue = false) {
 
 function normalizeSlashGenerationMode(value) {
     const mode = stringifySlashCommandArgument(value).toLowerCase();
-    return ["palette", "direct", "inject"].includes(mode) ? mode : "palette";
+    if (!mode) return "palette";
+    return ["palette", "direct", "inject"].includes(mode) ? mode : null;
 }
 
 function getQigAutoStatus(settings = getSettings()) {
@@ -23941,6 +23942,11 @@ async function runQigSlashGenerateCommand(args = {}, unnamedPrompt = "") {
     if (isGenerating) return "QIG: generation is already running.";
 
     const mode = normalizeSlashGenerationMode(args?.mode);
+    if (mode === null) {
+        const message = formatLocaleSlots(uiText('Unknown mode "${0}". Use palette, direct or inject.'), stringifySlashCommandArgument(args.mode));
+        qigToast.warning(localizeMessage(message), "", { finalText: true });
+        return "QIG failed: " + message;
+    }
     const oneOffPrompt = stringifySlashCommandArgument(unnamedPrompt);
     const quiet = hasSlashNamedArgument(args, "quiet") ? parseSlashBoolean(args.quiet, false) : false;
     if (quiet === null) return "QIG: quiet must be true or false.";

@@ -356,7 +356,6 @@ export class SlashCommandHandler {
                 this.updateQuickReply(args, message);
                 return '';
             },
-            returns: 'updated quick reply',
             namedArgumentList: [...qrUpdateArgs, ...qrArgs.map(it => {
                 if (it.name == 'label') {
                     const clone = SlashCommandNamedArgument.fromProps(it);

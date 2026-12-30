@@ -60,6 +60,8 @@ const captions = {
     'Scan complete: 1 entry activated.': 'Prüfung fertig: 1 Eintrag aktiv.',
     'Scan complete: ${0} entries activated.': 'Prüfung fertig: ${0} Einträge aktiv.',
     'Scan failed. The previous completed result is still shown. Technical details: ${0}': 'Prüfung gescheitert, das letzte Ergebnis bleibt: ${0}',
+    'The changes could not be completed. ${0}': 'Die Änderungen sind nicht fertig. ${0}',
+    'Recover saved local changes': 'Gesicherte Änderungen holen',
     'Primary key "${0}" matched "${1}" as a whole word.': 'Hauptschlüssel „${0}“ passt als ganzes Wort auf „${1}“.',
     'scoped.world_info_lab.activations_many': '${0} Aktivierungen',
     'scoped.world_info_lab.detail_group': 'Gruppe',
@@ -392,6 +394,57 @@ test('World Info Lab shows scans, their Trace, a saved result and a failure in G
     await expect.soft(trace.locator('.sbwil-match-summary')).toHaveText('Hauptschlüssel „Default“ passt als ganzes Wort auf „default“.');
     await expect.soft(trace.locator('.sbwil-stage-rail')).toContainText('Hauptschlüssel: Default');
     await expect.soft(trace.locator('.sbwil-stage-rail')).toContainText('Gruppe: Default; Grund: einziger Eintrag der Gruppe');
+});
+
+test('World Info Lab offers to recover a batch edit that failed, and offers nothing when there is nothing', async ({ app }) => {
+    const account = await openGerman(app);
+    await account.post('/api/worldinfo/edit', { name: 'Garden', data: { entries: {
+        0: { uid: 0, key: ['rose'], keysecondary: [], content: 'A blue rose.', comment: 'Rose', order: 100, position: 0, disable: false },
+    } } });
+    const page = await openPage(account);
+    let records = [];
+    let lookups = 0;
+    await page.route('**/api/labs/recovery', route => { lookups += 1; return route.fulfill({ json: records }); });
+    await page.evaluate(async path => {
+        const { mountRuntimeUi } = await import(`${path}/Neconyan-WorldInfo-Lab/src/ui/runtime.js`);
+        mountRuntimeUi();
+        document.getElementById('sbwil-menu-item').click();
+    }, extensions);
+    await page.locator('#sbwil-tab-batch').click();
+    const batch = page.locator('#sbwil-panel-batch');
+    await batch.locator('.sbwil-batch-form select').first().selectOption('Garden');
+    await batch.locator('.sbwil-batch-fields input[type="text"]').fill('blue');
+    await batch.locator('.sbwil-batch-form button[type="submit"]').click();
+    await expect(batch.locator('.sbwil-preview-count')).toBeVisible({ timeout: 60000 });
+    await batch.locator('.sbwil-approval input').check();
+
+    const recover = batch.getByRole('button', { name: 'Gesicherte Änderungen holen', exact: true, includeHidden: true });
+    const apply = batch.locator('.sbwil-button-danger');
+    /** Apply fails. The looks that come with the focus are over by then, so only the failure itself can bring the row. */
+    const failWith = async found => {
+        let before;
+        await page.route('**/api/labs/submit', async route => {
+            await new Promise(resolve => setTimeout(resolve, 1000));
+            before = lookups;
+            records = found;
+            await route.fulfill({ status: 503, json: { notAccepted: true } });
+        });
+        await apply.click();
+        await expect(apply).toBeEnabled();
+        await expect(batch.locator('.sbwil-status')).toHaveText('Die Änderungen sind nicht fertig. Anfrage an Labs schlug fehl: 503.');
+        await expect.poll(() => lookups).toBeGreaterThan(before);
+        await page.unroute('**/api/labs/submit');
+    };
+
+    await test.step('nothing to recover', async () => {
+        await failWith([]);
+        await expect(recover).toBeHidden();
+    });
+    await test.step('one record to recover', async () => {
+        await failWith([{ key: 'fixture-record', label: 'Garden' }]);
+        await expect(recover).toBeVisible();
+        await expect(batch.locator('select option', { hasText: 'Garden' }).first()).toBeAttached();
+    });
 });
 
 // ---- Macro Enhanced ----

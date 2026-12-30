@@ -2144,7 +2144,7 @@ export async function init() {
                 defaultValue: '3000',
                 enumList: [
                     new SlashCommandEnumValue('infinite', 'Keep the streaming display open until manually closed', 'command', '♾️'),
-                    new SlashCommandEnumValue(uiText('any delay in seconds'), null, 'number', '⌚', () => true, input => input),
+                    new SlashCommandEnumValue(uiText('any delay in milliseconds'), null, 'number', '⌚', () => true, input => input),
                 ],
             }),
             SlashCommandNamedArgument.fromProps({

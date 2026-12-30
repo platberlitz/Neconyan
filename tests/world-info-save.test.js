@@ -415,7 +415,7 @@ describe('shared World Info saves', () => {
             return url === '/api/worldinfo/edit' && data.entries[2]?.content === 'Fail this external write'
                 ? Promise.resolve({ ok: false, status: 500 }) : fetch(url, options);
         });
-        await expect(host.context.saveWorldInfo('Lore', external, true)).rejects.toThrow('World Info save failed');
+        await expect(host.context.saveWorldInfo('Lore', external, true)).rejects.toThrow('Lorebook save failed');
 
         native.entries[1].content = 'Later native edit';
         await host.context.saveWorldInfo('Lore', native, true);
@@ -462,7 +462,7 @@ describe('shared World Info saves', () => {
         native.entries[0].depth = 8;
         await expect(host.context.saveWorldInfo('Lore', native, true)).resolves.toBeNull();
         held.result.resolve(500);
-        expect(await rejected).toHaveProperty('message', 'World Info save failed with status 500');
+        expect(await rejected).toHaveProperty('message', 'Lorebook save failed with status 500');
         await expect(host.context.saveWorldInfo('Lore', native, true)).resolves.toBe('Lore');
         expect(host.books.get('Lore').entries[0].depth).toBe(8);
     });
@@ -526,7 +526,7 @@ describe('shared World Info saves', () => {
         nativeWrite.result.resolve(200);
         await externalWrite.started.promise;
         externalWrite.result.resolve(500);
-        expect(await rejected).toHaveProperty('message', 'World Info save failed with status 500');
+        expect(await rejected).toHaveProperty('message', 'Lorebook save failed with status 500');
         await latestSave;
         expect(host.books.get('Lore').entries[0].depth).toBe(9);
         expect(host.context.worldInfoCache.get('Lore')).toEqual(host.books.get('Lore'));
@@ -736,7 +736,7 @@ describe('shared World Info saves', () => {
         const rejection = saving.catch(error => error);
         await held.started.promise;
         held.result.resolve(500);
-        expect(await rejection).toHaveProperty('message', 'World Info save failed with status 500');
+        expect(await rejection).toHaveProperty('message', 'Lorebook save failed with status 500');
 
         expect(host.context.worldInfoCache.has('Lore')).toBe(false);
         const retry = await host.context.loadWorldInfo('Lore');
@@ -764,7 +764,7 @@ describe('shared World Info saves', () => {
         const secondSave = host.context.saveWorldInfo('Lore', second, true);
         const optimistic = host.context.worldInfoCache.get('Lore');
         held.result.resolve(500);
-        expect(await rejection).toHaveProperty('message', 'World Info save failed with status 500');
+        expect(await rejection).toHaveProperty('message', 'Lorebook save failed with status 500');
         expect(host.context.worldInfoCache.get('Lore')).toEqual(optimistic);
         await secondSave;
         expect(host.context.worldInfoCache.get('Lore')).toEqual(host.books.get('Lore'));
@@ -783,10 +783,10 @@ describe('shared World Info saves', () => {
         const two = host.context.saveWorldInfo('Lore', data, true);
         const rejectedTwo = two.catch(error => error);
         first.result.resolve(500);
-        expect(await rejectedOne).toHaveProperty('message', 'World Info save failed with status 500');
+        expect(await rejectedOne).toHaveProperty('message', 'Lorebook save failed with status 500');
         await second.started.promise;
         second.result.resolve(500);
-        expect(await rejectedTwo).toHaveProperty('message', 'World Info save failed with status 500');
+        expect(await rejectedTwo).toHaveProperty('message', 'Lorebook save failed with status 500');
         expect(host.context.worldInfoCache.has('Lore')).toBe(false);
         await host.context.loadWorldInfo('Lore');
         await host.context.saveWorldInfo('Lore', data, true);
@@ -1485,7 +1485,7 @@ describe('World Info lifecycle coordination', () => {
         data.entries[0].depth = 17;
         const saving = host.context.saveWorldInfo('Lore', data, true);
         held.result.resolve(500);
-        expect((await settled)?.message).toBe(operation === 'replace' ? 'World Info save failed with status 500' : undefined);
+        expect((await settled)?.message).toBe(operation === 'replace' ? 'Lorebook save failed with status 500' : undefined);
         await expect(saving).resolves.toBe('Lore');
         expect(host.books.get('Lore').entries[0].depth).toBe(17);
         expect(host.context.eventSource.emit.mock.calls.every(([event, , , details]) => event === event_types.WORLDINFO_UPDATED && !details?.replaced)).toBe(true);

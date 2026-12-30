@@ -4,7 +4,7 @@ import { SlashCommandArgument, SlashCommandNamedArgument } from './SlashCommandA
 import { SlashCommandClosure } from './SlashCommandClosure.js';
 import { SlashCommandDebugController } from './SlashCommandDebugController.js';
 import { SlashCommandScope } from './SlashCommandScope.js';
-import { commandText, helpLocaleReady, localizeCommandHelp, renderArgumentValues, t } from './SlashCommandHelp.js';
+import { commandText, helpLocaleReady, localizeCommandHelp, renderArgumentValues, setHelpFrame, t, translate } from './SlashCommandHelp.js';
 
 /**
  * @typedef {NamedArgumentsCapture & {
@@ -276,6 +276,7 @@ export class SlashCommand {
                                     desc.classList.add('argument-description');
                                     desc.innerHTML = arg.description;
                                     localizeCommandHelp(desc);
+                                    if (!arg.isRequired || (arg.defaultValue ?? false)) setHelpFrame(desc, translate('(optional) ${0}', 'scoped.command_help.optional', { fallbackKey: '(optional) ${0}' }));
                                     listItem.append(desc);
                                 }
                                 args.append(listItem);
@@ -311,6 +312,7 @@ export class SlashCommand {
                                     desc.classList.add('argument-description');
                                     desc.innerHTML = arg.description;
                                     localizeCommandHelp(desc);
+                                    if (!arg.isRequired || (arg.defaultValue ?? false)) setHelpFrame(desc, translate('(optional) ${0}', 'scoped.command_help.optional', { fallbackKey: '(optional) ${0}' }));
                                     listItem.append(desc);
                                 }
                                 args.append(listItem);
@@ -342,6 +344,7 @@ export class SlashCommand {
             if (aliasList.length > 0) {
                 const aliases = document.createElement('span'); {
                     aliases.classList.add('aliases');
+                    setHelpFrame(aliases, translate('(alias: ${0})', 'scoped.command_help.alias'));
                     for (const aliasName of aliasList) {
                         const alias = document.createElement('span'); {
                             alias.classList.add('alias');

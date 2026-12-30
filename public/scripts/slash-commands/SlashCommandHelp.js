@@ -30,6 +30,13 @@ export function localizeCommandHelp(root) {
     }
 }
 
+/** Hands the text of a frame such as "(optional) ${0}" to style.css, which draws it before and after the element. */
+export function setHelpFrame(element, frame) {
+    const [before, after = ''] = frame.split('${0}');
+    element.dataset.frameBefore = before;
+    element.dataset.frameAfter = after;
+}
+
 /** Render the values or types alongside an argument, retaining the spans used for separators. */
 export function renderArgumentValues(arg, argumentTitle) {
     const values = document.createElement('span');

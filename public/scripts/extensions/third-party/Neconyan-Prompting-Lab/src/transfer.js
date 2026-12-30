@@ -104,7 +104,7 @@ function plainObject(value) {
 // Whole sentences for each kind of record, so every one of them can be translated.
 const SUITE_MESSAGES = Object.freeze({
     damaged: uiText('The suite in that file is missing or damaged.'),
-    noId: uiText('Every suite in that file needs an identifier.'),
+    noId: uiText('The suite in that file needs an identifier.'),
 });
 const CASE_MESSAGES = Object.freeze({
     damaged: uiText('The test case ${0} in that file is missing or damaged.'),

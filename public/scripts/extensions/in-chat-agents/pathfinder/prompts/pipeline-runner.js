@@ -215,7 +215,7 @@ export async function loadRetrievalEntries(bookName, signal = null, scope = getA
     if (!canReadBook(bookName)) return [];
     // A failed read must not become a cacheable empty selection.
     if (!data?.entries || typeof data.entries !== 'object' || Array.isArray(data.entries)) {
-        throw new Error(formatLocaleSlots(uiText('Lorebook "${0}" has no entries while fetching all content.'), bookName));
+        throw new Error(formatLocaleSlots(uiText('Could not read the entries in lorebook "${0}".'), bookName));
     }
     return Object.values(data.entries)
         .filter(createPathfinderEntryFilter(bookName, scope))

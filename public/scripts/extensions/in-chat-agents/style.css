@@ -6265,6 +6265,11 @@ body.reduced-motion .ica--card-toggle::after {
     .ica--cdash-row .ica--cdash-row-main {
         flex: 1 1 0;
     }
+
+    .ica--cdash-row-failure > span {
+        -webkit-line-clamp: 4;
+        line-clamp: 4;
+    }
 }
 
 /* The Agents page keeps Taro's invitation to one short row, so the agent list starts higher. */

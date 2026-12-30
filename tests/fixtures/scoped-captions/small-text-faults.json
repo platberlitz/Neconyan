@@ -1,0 +1,24 @@
+{
+  "keys": [
+    "scoped.autocomplete_width.chat",
+    "scoped.autocomplete_width.full",
+    "scoped.autocomplete_width.input",
+    "scoped.command_help.alias",
+    "scoped.featherless.top_models",
+    "scoped.hopper.cast_profiles",
+    "scoped.hopper.new_profile",
+    "scoped.hopper.profile",
+    "scoped.prompting_lab.baseline_set",
+    "scoped.prompting_lab.kind_reply",
+    "scoped.qig.noise_schedule"
+  ],
+  "existingExact": [
+    "New profile",
+    "Profile",
+    "Profiles",
+    "Reply",
+    "Schedule",
+    "Set",
+    "Top"
+  ]
+}

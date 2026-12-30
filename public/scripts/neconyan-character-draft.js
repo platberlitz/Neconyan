@@ -38,9 +38,9 @@ export function normaliseCharacterDraft(input) {
     }
     const characterNote = resolveOptional([...ownValues(input, ['characterNote']), ...ownValues(card, ['characterNote'])], '',
         value => typeof value === 'string' && value.length <= 100000,
-        'The character note must be text under 100,000 characters.', 'characterNote');
+        uiText('The character note must be text of up to 100,000 characters.'), 'characterNote');
     const avatarPrompt = input.avatarPrompt ?? '';
-    if (typeof avatarPrompt !== 'string' || avatarPrompt.length > 10000) throw new Error(uiText('The avatar prompt must be text under 10,000 characters.'));
+    if (typeof avatarPrompt !== 'string' || avatarPrompt.length > 10000) throw new Error(uiText('The avatar prompt must be text of up to 10,000 characters.'));
     const alternateGreetings = resolveOptional([
         ...ownValues(input, ['alternateGreetings', 'alternate_greetings']), ...ownValues(card, ['alternateGreetings', 'alternate_greetings']),
     ], [], value => Array.isArray(value) && value.length <= 20 && value.every(item => typeof item === 'string' && item.length <= 100000),

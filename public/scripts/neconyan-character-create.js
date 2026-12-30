@@ -21,7 +21,7 @@ export async function saveCharacterDraft(input, guard, enqueue = task => task())
         const response = await fetch(url.href, { signal: guard.signal });
         if (!response.ok) throw new Error(uiText('The generated avatar could not be loaded.'));
         image = await response.blob();
-        if (!/^image\/(png|jpeg|webp)$/.test(image.type) || image.size > 20 * 1024 * 1024) throw new Error(uiText('The generated avatar must be a PNG, JPEG or WebP under 20 MiB.'));
+        if (!/^image\/(png|jpeg|webp)$/.test(image.type) || image.size > 20 * 1024 * 1024) throw new Error(uiText('The generated avatar must be a PNG, JPEG or WebP file no larger than 20 MiB.'));
     }
     return enqueue(async () => {
         guard.assert();

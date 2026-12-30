@@ -9,6 +9,12 @@ import { isFalseBoolean, isTrueBoolean } from './utils.js';
 import { uiText } from './ui-text.js';
 import { t } from './i18n.js';
 
+const MISSING_NAME = Object.freeze({
+    enable: uiText('Give the name of the extension to enable.'),
+    disable: uiText('Give the name of the extension to disable.'),
+    toggle: uiText('Give the name of the extension to toggle.'),
+});
+
 /**
  * @param {'enable' | 'disable' | 'toggle'} action - The action to perform on the extension
  * @typedef {import('./slash-commands/SlashCommand.js').NamedArguments | import('./slash-commands/SlashCommand.js').NamedArgumentsCapture} NamedArgumentsAssignment
@@ -17,9 +23,9 @@ import { t } from './i18n.js';
 function getExtensionActionCallback(action) {
     return async (args, extensionName) => {
         if (args?.reload instanceof SlashCommandClosure) throw new Error(uiText('\'reload\' argument cannot be a closure.'));
-        if (typeof extensionName !== 'string') throw new Error('Extension name must be a string. Closures or arrays are not allowed.');
+        if (typeof extensionName !== 'string') throw new Error(uiText('Extension name must be a string. Closures or arrays are not allowed.'));
         if (!extensionName) {
-            toastr.warning(`Extension name must be provided as an argument to ${action} this extension.`);
+            toastr.warning(MISSING_NAME[action]);
             return '';
         }
 
@@ -61,8 +67,7 @@ function getExtensionActionCallback(action) {
             await disableExtension(extension.name, reload);
         }
 
-        toastr.success(`Extension ${extension.name} ${action}d.`);
-
+        toastr.success(action === 'enable' ? t`Extension ${extension.name} enabled.` : t`Extension ${extension.name} disabled.`);
 
         console.info(`Extension ${action}ed: ${extension.name}`);
         if (!reload) {
@@ -83,7 +88,7 @@ const extensionNamesEnumProvider = () => extensionNames.map(name => {
     const isThirdParty = name.startsWith('third-party/');
     if (isThirdParty) name = name.slice('third-party/'.length);
 
-    const description = isThirdParty ? 'third party extension' : null;
+    const description = isThirdParty ? uiText('third party extension') : null;
 
     return new SlashCommandEnumValue(name, description, !isThirdParty ? enumTypes.name : enumTypes.enum);
 });
@@ -175,7 +180,7 @@ export function registerExtensionSlashCommands() {
         name: 'extension-toggle',
         callback: async (args, extensionName) => {
             if (args?.state instanceof SlashCommandClosure) throw new Error(uiText('\'state\' argument cannot be a closure.'));
-            if (typeof extensionName !== 'string') throw new Error('Extension name must be a string. Closures or arrays are not allowed.');
+            if (typeof extensionName !== 'string') throw new Error(uiText('Extension name must be a string. Closures or arrays are not allowed.'));
 
             const action = isTrueBoolean(args?.state?.toString()) ? 'enable' :
                 isFalseBoolean(args?.state?.toString()) ? 'disable' :
@@ -233,7 +238,7 @@ export function registerExtensionSlashCommands() {
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
         name: 'extension-state',
         callback: async (_, extensionName) => {
-            if (typeof extensionName !== 'string') throw new Error('Extension name must be a string. Closures or arrays are not allowed.');
+            if (typeof extensionName !== 'string') throw new Error(uiText('Extension name must be a string. Closures or arrays are not allowed.'));
             const extension = findExtension(extensionName);
             if (!extension) {
                 toastr.warning(`Extension ${extensionName} does not exist.`);
@@ -270,7 +275,7 @@ export function registerExtensionSlashCommands() {
         name: 'extension-exists',
         aliases: ['extension-installed'],
         callback: async (_, extensionName) => {
-            if (typeof extensionName !== 'string') throw new Error('Extension name must be a string. Closures or arrays are not allowed.');
+            if (typeof extensionName !== 'string') throw new Error(uiText('Extension name must be a string. Closures or arrays are not allowed.'));
             const extension = findExtension(extensionName);
             return extension !== null ? 'true' : 'false';
         },

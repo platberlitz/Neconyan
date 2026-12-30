@@ -51,7 +51,7 @@ async function historyRequest(name, options = {}) {
     const response = await fetch('/api/worldinfo/history', {
         method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ name, ...options }),
     });
-    if (!response.ok) throw new Error(formatLocaleSlots(uiText('World Info save failed with status ${0}'), response.status));
+    if (!response.ok) throw new Error(formatLocaleSlots(uiText('Lorebook save failed with status ${0}'), response.status));
     return response.json();
 }
 
@@ -503,7 +503,7 @@ export async function mountLorebookTools(root) {
 
         async function prepare() {
             const editor = await flushWorldInfoEditor();
-            if (!editor?.data) throw new Error('World Info file has an invalid format');
+            if (!editor?.data) throw new Error(uiText('Lorebook file has an invalid format'));
             const result = await historyRequest(editor.name, { includeBook: true });
             if (getWorldInfoEditorSnapshot()?.name !== editor.name) return false;
             state = { name: editor.name, data: result.data, ...result };
@@ -829,7 +829,7 @@ export async function mountLorebookTools(root) {
             panel.querySelector('#neco-lore-merge-file').value = '';
             if (name) void run(async () => {
                 const book = await loadWorldInfo(name);
-                if (!book) throw new Error('World Info file has an invalid format');
+                if (!book) throw new Error(uiText('Lorebook file has an invalid format'));
                 setIncoming(book);
             });
         });

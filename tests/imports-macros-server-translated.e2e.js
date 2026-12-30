@@ -96,6 +96,11 @@ const captions = {
     'Unexpected text after "/${1}" at position ${0}': 'Nach /${1} steht an Stelle ${0} zu viel Testtext',
     'Unknown command at position ${0}: "/${1}"': 'Den Testbefehl /${1} an Stelle ${0} gibt es nicht.',
     'Unexpected end of unnamed argument at index ${0}.': 'Die Testangabe hört an Stelle ${0} zu früh auf.',
+    'argument \'guard\' cannot be a closure for command /times': 'Bei /times nimmt guard im Test keinen Block.',
+    'Without a right operand, leave the rule out or use \'not\'. Provided: ${0}': 'Im Test fehlt die rechte Seite. Angegeben: ${0}',
+    'Unknown boolean comparison rule for type number. Accepted: gt, gte, lt, lte, eq, neq, in, nin. Provided: ${0}': 'Diese Testregel gibt es für Zahlen nicht: ${0}',
+    'Give the name of the extension to enable.': 'Welche Testerweiterung soll an?',
+    'scoped.command_help.alias': '(im Test auch: ${0})',
     // Server page
     'Cleared ${0} cached thumbnail file.': '${0} kleines Testbild ist weg.',
     'Cleared ${0} cached thumbnail files.': '${0} kleine Testbilder sind weg.',
@@ -300,6 +305,39 @@ test('/help slash describes the commands in German and leaves their examples alo
     await soft(item('verbosity').locator('.helpContent')).toHaveText('Stellt im Test die Testausführlichkeit ein.');
 });
 
+for (const [place, frame, drawn] of [
+    ['before', '(im Test freiwillig) ${0}', ['(im Test freiwillig) ', '']],
+    ['behind', '${0} (im Test freiwillig)', ['', ' (im Test freiwillig)']],
+]) test(`/help slash draws the word for an optional argument ${place} its description`, async ({ app, germanWords }) => {
+    const account = await openGerman(app, { ...germanWords, 'scoped.command_help.optional': frame });
+    const page = await openPage(account);
+    await openChat(page, account.avatar);
+    await sendCommand(page, '/help slash');
+    const browser = page.locator('#chat .slashCommandBrowser');
+    await expect(browser).toBeVisible();
+    const show = name => browser.locator('.item').filter({ has: page.locator('.name', { hasText: new RegExp(`^/?${name}$`) }) }).first().click();
+    const details = browser.locator('.autoComplete-detailsWrap');
+    /** What the style sheet draws before and behind an element. */
+    const around = async locator => {
+        await expect(locator).toHaveCount(1);
+        return locator.evaluate(node => ['::before', '::after'].map(side => {
+            const { content } = globalThis.getComputedStyle(node, side);
+            return content.startsWith('"') ? JSON.parse(content) : '';
+        }));
+    };
+    const description = name => details.locator('.argumentItem').filter({ has: page.locator('.argument-name', { hasText: new RegExp(`^${name}$`) }) }).locator('.argument-description');
+
+    await show('if');
+    soft(await around(description('right'))).toEqual(drawn);
+    soft(await around(description('rule'))).toEqual(drawn);
+    // An argument that must be given has no such word.
+    soft(await around(description('left'))).toEqual(['', '']);
+
+    await show('extension-exists');
+    soft(await around(details.locator('.aliases'))).toEqual(['(im Test auch: ', ')']);
+    await soft(details.locator('.aliases')).toHaveText('/extension-installed');
+});
+
 test('the import card explains blank stories in German', async ({ app, germanWords }) => {
     const page = await openPage(await openGerman(app, germanWords));
     await expect(page.locator('.sb-import-file-name', { hasText: 'Leere Testgeschichten kommen aus einem Testarchiv.' })).toHaveCount(1);
@@ -465,6 +503,21 @@ test('a wrong command is refused in German, also one that splits what follows it
         await sendCommand(page, '/:name leftover');
         await expect(notice).toBeVisible();
         await soft(notice.locator('div').first()).toHaveText('Nach /: steht an Stelle 7 zu viel Testtext', { timeout: 2000 });
+    });
+
+    for (const [name, command, text] of [
+        ['a block as the guard of /times', '/times guard={: /echo x :} 2 {: /echo x :}', 'Bei /times nimmt guard im Test keinen Block.'],
+        ['/if without a right side', '/if left=1 rule=gt {: /echo x :}', 'Im Test fehlt die rechte Seite. Angegeben: gt'],
+        ['/if with two numbers and an unknown rule', '/if left=1 right=2 rule=bogus {: /echo x :}', 'Diese Testregel gibt es für Zahlen nicht: bogus'],
+    ]) await test.step(name, async () => {
+        await sendCommand(page, command);
+        await expect(notice).toBeVisible();
+        await soft(notice.locator('div').first()).toHaveText(text, { timeout: 2000 });
+    });
+
+    await test.step('/extension-enable without a name', async () => {
+        await sendCommand(page, '/extension-enable');
+        await soft(page.locator('.toast-warning .toast-message')).toHaveText('Welche Testerweiterung soll an?', { timeout: 2000 });
     });
 });
 

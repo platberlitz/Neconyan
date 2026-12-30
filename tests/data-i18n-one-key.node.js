@@ -95,6 +95,27 @@ test('the rule flags a cut caption and leaves tagged lists alone', () => {
     assert.equal(cutParts(tooltip), null);
 });
 
+// A whole-text key puts its translation in place of everything inside the element, so a part that the code fills in later is lost.
+const FILLED_IN = '[class]:empty, [id]:empty';
+const wipedOut = html => {
+    const $ = load(html);
+    return $('[data-i18n]').toArray()
+        .filter(element => $(element).attr('data-i18n').split(';').some(part => part.trim() && !TAGGED.test(part)))
+        .flatMap(element => $(element).find(FILLED_IN).toArray().map(part => `${$(element).attr('data-i18n')} > ${$(part).attr('class') ?? $(part).attr('id')}`));
+};
+
+test('no template translates the whole text of an element that holds a filled-in part', () => {
+    const templates = path.join(publicRoot, 'scripts', 'templates');
+    const files = [...publicFiles(templates)].filter(file => file.endsWith('.html'));
+    assert.ok(files.length > 20, `only ${files.length} templates were read`);
+    assert.deepEqual(files.flatMap(file => wipedOut(fs.readFileSync(file, 'utf8')).map(hit => `${path.basename(file)}: ${hit}`)), []);
+
+    // The heading of the chat lorebook window as it was, and as it is.
+    assert.deepEqual(wipedOut('<h4 data-i18n="Chat Lorebook"><span data-i18n="Chat Lorebook for">Chat Lorebook for</span> <span class="chat_name"></span></h4>'), ['Chat Lorebook > chat_name']);
+    assert.deepEqual(wipedOut('<h4><span data-i18n="Chat Lorebook for">Chat Lorebook for</span> <span class="chat_name"></span></h4>'), []);
+    assert.deepEqual(wipedOut('<h4 data-i18n="[title]Chat Lorebook"><span class="chat_name"></span></h4>'), []);
+});
+
 test('the scan is not vacuous', () => {
     assert.ok(result.scanned > 1000, `only ${result.scanned} data-i18n values were scanned`);
     assert.ok(result.multiKey >= 1, 'no multi-key value was seen');

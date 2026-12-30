@@ -313,7 +313,9 @@ export function createRunTab({ onRunFinished = null } = {}) {
                     : element('td', { text: 'Untitled test case' }),
                 characterCell,
                 element('td', { className: 'sbpl-number', text: String(testCase.assertions?.length ?? 0) }),
-                element('td', { text: suite.baselines?.[testCase.id] ? 'Set' : 'None yet' }),
+                suite.baselines?.[testCase.id]
+                    ? element('td', { text: translate('Set', 'scoped.prompting_lab.baseline_set'), attributes: { 'data-i18n': 'scoped.prompting_lab.baseline_set' } })
+                    : element('td', { text: 'None yet' }),
                 element('td', { text: blockedReason ? shownReason(blockedReason) : 'Ready' }),
             );
             body.append(row);
