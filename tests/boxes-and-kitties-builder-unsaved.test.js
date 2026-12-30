@@ -209,21 +209,29 @@ for (const kind of ['campaign', 'kamige']) {
     });
 }
 
-test('a new name in a kamige, refused because a locked part uses it, is saved once that part is unlocked', async () => {
-    const { server, view, state } = await open('kamige', { scenarioId: 'kneading-you' });
-    view.querySelector('[data-bk-bld-tab=\'scenes\'][role=\'tab\']').click();
-    await waitFor(() => view.querySelector('.bk-bld-panel[data-bk-bld-tab=\'scenes\'] .bk-bld-lock'));
-    const lock = view.querySelector('.bk-bld-panel[data-bk-bld-tab=\'scenes\'] [data-bk-bld-card=\'layout\'] .bk-bld-lock');
-    lock.click();
-    await later(() => lock.getAttribute('aria-pressed') === 'true', 'the scenes are locked');
-    const people = state.value('cast');
-    state.editPart('cast', people.map((person, at) => (at ? person : { ...person, name: 'Tobias Wren' })));
-    await state.flush();
-    expect(server.refusals).toEqual(['part_locked']);
-    expect(server.stored().parts.cast.locked).toBe(false);
+describe('A new name in a kamige', () => {
+    let opened;
 
-    lock.click();
-    await later(() => lock.getAttribute('aria-pressed') === 'false', 'the scenes are unlocked');
-    await later(() => state.status === 'saved', 'the new name is saved');
-    expect(server.stored().parts.cast.value[0].name).toBe('Tobias Wren');
+    beforeEach(async () => {
+        opened = await open('kamige', { scenarioId: 'kneading-you' });
+        opened.view.querySelector('[data-bk-bld-tab=\'scenes\'][role=\'tab\']').click();
+        await waitFor(() => opened.view.querySelector('.bk-bld-panel[data-bk-bld-tab=\'scenes\'] .bk-bld-lock'));
+    });
+
+    test('a new name in a kamige, refused because a locked part uses it, is saved once that part is unlocked', async () => {
+        const { server, view, state } = opened;
+        const lock = view.querySelector('.bk-bld-panel[data-bk-bld-tab=\'scenes\'] [data-bk-bld-card=\'layout\'] .bk-bld-lock');
+        lock.click();
+        await later(() => lock.getAttribute('aria-pressed') === 'true', 'the scenes are locked');
+        const people = state.value('cast');
+        state.editPart('cast', people.map((person, at) => (at ? person : { ...person, name: 'Tobias Wren' })));
+        await state.flush();
+        expect(server.refusals).toEqual(['part_locked']);
+        expect(server.stored().parts.cast.locked).toBe(false);
+
+        lock.click();
+        await later(() => lock.getAttribute('aria-pressed') === 'false', 'the scenes are unlocked');
+        await later(() => state.status === 'saved', 'the new name is saved');
+        expect(server.stored().parts.cast.value[0].name).toBe('Tobias Wren');
+    });
 });
