@@ -126,7 +126,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 135.5 KiB (138,674 B measured) to show the choice lock without resizing the card.
         // Then to 139.5 KiB (142,758 B measured) so large text on an NVL desktop keeps its notice in a row above the story while the default font keeps the notice outside the reading page.
         // Then to 139.75 KiB (143,085 B measured) so that notice also keeps the pager in the first screen on a tall desktop.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.75 * KIB);
+        // Then to 139.875 KiB (143,148 B measured) so an odds continuation stays whole metadata instead of reading as choice text.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.875 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -440,7 +441,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1884.75 KiB (1,929,910 B measured) so the strip gives way at large text too.
         // Then to 1885 KiB (1,930,223 B measured) so stage labels, notices and choices stay whole on small phones.
         // Then to 1885.875 KiB (1,931,039 B measured) so faces stay clear above an aside and Phantom labels keep their places.
-        // Raised to 1898 KiB (1,943,497 B measured after trimming two comment lines) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
+        // Then to 1886.375 KiB (1,931,421 B measured) so Phantom Stage names clear the initials badge at large text.
+        // Raised to 1898 KiB (1,943,500 B measured after trimming comments) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
         expect(total).toBeLessThanOrEqual(1898 * KIB);
     });
 

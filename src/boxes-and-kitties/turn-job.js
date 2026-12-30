@@ -702,6 +702,61 @@ function finishStoryStream(streamState, lines, ctx, { prop = null } = {}) {
     streamState.parser.emitFinalBeats(finalLines, { names: ctx?.names, replace: emitted > 0, prop });
 }
 
+const AUTOMATIC_PROGRESS_PHASES = new Set(['calling', 'choices', 'narrating']);
+
+/**
+ * Keeps parallel step progress deterministic without dropping retry or revision
+ * updates. Automatic phases follow task order, and the waiting task's latest
+ * phase is shown once the task ahead finishes. Other phases are shown at once.
+ */
+function createParallelProgress(jobContext) {
+    const emit = typeof jobContext?.onStep === 'function' ? patch => jobContext.onStep(patch) : null;
+    const active = new Map();
+    let shown = null;
+    let urgentSeq = 0;
+    const choose = () => {
+        let automatic = null;
+        let urgent = null;
+        for (const entry of active.values()) {
+            if (!entry.latest) continue;
+            if (entry.urgent) {
+                if (!urgent || entry.urgentSeq > urgent.urgentSeq) urgent = entry;
+            } else if (!automatic || entry.order < automatic.order) {
+                automatic = entry;
+            }
+        }
+        return (urgent ?? automatic)?.latest ?? null;
+    };
+    const show = patch => {
+        if (!emit || !patch || patch === shown) return;
+        shown = patch;
+        emit(patch);
+    };
+    return {
+        async run(key, order, stepCtx, body) {
+            if (!emit) return await body(stepCtx);
+            const entry = { order, latest: null, urgent: false, urgentSeq: 0 };
+            active.set(key, entry);
+            const taskCtx = {
+                ...stepCtx,
+                onStep: patch => {
+                    if (active.get(key) !== entry || !patch) return;
+                    entry.latest = patch;
+                    entry.urgent = !AUTOMATIC_PROGRESS_PHASES.has(patch.phase);
+                    entry.urgentSeq = entry.urgent ? ++urgentSeq : 0;
+                    show(choose());
+                },
+            };
+            try {
+                return await body(taskCtx);
+            } finally {
+                if (active.get(key) === entry) active.delete(key);
+                show(choose());
+            }
+        },
+    };
+}
+
 /**
  * Narrates one resolved turn. With `offers`, the turn also yields a soft
  * scene diff: from the plan on Careful, from a scene report on Swift.
@@ -765,12 +820,13 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
             });
             const offerData = clone(upcomingOffer.offerEvent.data);
             const offerNamespace = `bk:${loaded.campaign.id}:offer-${offerData.turn}-${offerData.set}:choices`;
+            const progress = createParallelProgress(jobContext);
             const batch = await runParallelSteps(jobContext, [
                 {
                     key: 'narration',
                     stepNamespace: `${namespace}:narration`,
-                    run: async stepCtx => {
-                        const res = await draftNarrativeBlock(stepCtx, options, {
+                    run: stepCtx => progress.run('narration', 0, stepCtx, async taskCtx => {
+                        const res = await draftNarrativeBlock(taskCtx, options, {
                             baseModule: narrationModule,
                             pieceModules: turnPieces,
                             ctx,
@@ -779,13 +835,13 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
                             rulingSummary,
                         });
                         streamState = res;
-                        return checkedNarration(stepCtx, options, ctx, namespace, res.drafted);
-                    },
+                        return checkedNarration(taskCtx, options, ctx, namespace, res.drafted);
+                    }),
                 },
                 {
                     key: 'choices',
                     stepNamespace: offerNamespace,
-                    run: stepCtx => offerChoices(stepCtx, options, offerPreviewState, offerData),
+                    run: stepCtx => progress.run('choices', 1, stepCtx, taskCtx => offerChoices(taskCtx, options, offerPreviewState, offerData)),
                 },
             ], { scope: 'turn' });
             throwIfAborted(jobContext.signal);
@@ -835,19 +891,20 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         );
 
         if (offers && (canParallelJ3 || canParallelCodeOffer)) {
+            const progress = createParallelProgress(jobContext);
             const tasks = [];
             if (decision && drafted.source !== 'fallback') {
                 tasks.push({
                     key: 'j3',
                     stepNamespace: `${namespace}:narration:j3`,
-                    run: stepCtx => checkedNarration(stepCtx, options, ctx, namespace, drafted),
+                    run: stepCtx => progress.run('j3', 0, stepCtx, taskCtx => checkedNarration(taskCtx, options, ctx, namespace, drafted)),
                 });
             }
             const extractCtx = { ...ctx, narration: draftedDiff.narration, bounds };
             tasks.push({
                 key: 'extract',
                 stepNamespace: `${namespace}:scene-extract`,
-                run: stepCtx => runBkModelStep(stepCtx, { module: sceneExtractModule, ctx: extractCtx, binding, namespace, generate }),
+                run: stepCtx => progress.run('extract', 1, stepCtx, taskCtx => runBkModelStep(taskCtx, { module: sceneExtractModule, ctx: extractCtx, binding, namespace, generate })),
             });
             if (canParallelCodeOffer) {
                 const previewNarrated = {
@@ -868,7 +925,7 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
                 tasks.push({
                     key: 'choices',
                     stepNamespace: `bk:${loaded.campaign.id}:offer-${offerData.turn}-${offerData.set}:choices`,
-                    run: stepCtx => offerChoices(stepCtx, options, offerPreviewState, offerData),
+                    run: stepCtx => progress.run('choices', 2, stepCtx, taskCtx => offerChoices(taskCtx, options, offerPreviewState, offerData)),
                 });
             }
             const batch = await runParallelSteps(jobContext, tasks, { scope: 'turn' });
