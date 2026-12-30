@@ -172,8 +172,14 @@ export function renderBrief(ctx) {
     const own = h('div');
     if (ctx.shell) fill(own, import('./kamige-brief.js'), ({ kamigeBrief }) => kamigeBrief(ctx, live));
 
+    const source = h('div', { class: 'bk-bld-source' });
+    if (setup.source?.name) fill(source, import('../views/card-source-line.js'), ({ cardSourceLine }) => cardSourceLine(ctx));
+
     const element = h('div', { class: 'bk-bld-brief' }, [
-        h('div', { class: 'bk-bld-section' }, [brief.element, limit]),
+        h('div', { class: 'bk-bld-section' }, [
+            setup.source?.name ? source : null,
+            brief.element, limit,
+        ]),
         ctx.shell ? own : null,
         h('div', { class: 'bk-bld-section' }, [
             sectionTitle('Who runs the table?'),

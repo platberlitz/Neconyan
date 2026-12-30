@@ -77,8 +77,8 @@ for (const device of ['phone', 'desktop']) {
         await openMode(page);
         await openMine(page, phone);
 
-        // 'Build a campaign' sits beside 'Make your own' and 'Import a file'.
-        await expect(page.locator(`${GALLERY} .bk-scn-toolbar > .bk-button`)).toHaveText(['Make your own', 'Import a file', 'Build a campaign']);
+        // 'Build a campaign' sits beside 'Make your own' and 'Import a file', and 'Make from a character' comes last.
+        await expect(page.locator(`${GALLERY} .bk-scn-toolbar > .bk-button`)).toHaveText(['Make your own', 'Import a file', 'Build a campaign', 'Make from a character']);
         await press(page, page.locator(`${GALLERY} .bk-scn-build`), phone);
         await expect(page.locator(BUILDER)).toBeVisible();
         await expect(page.locator(`${ROOT} .bk-setup > .bk-page-head`)).toBeHidden();

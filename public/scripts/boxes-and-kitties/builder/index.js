@@ -28,7 +28,7 @@ function waitingQuestions(interview) {
     return (interview?.rounds ?? []).reduce((total, round) => total + (round.questions ?? []).filter(item => !item.skipped && !String(item.answer ?? '').trim()).length, 0);
 }
 
-function loadBuilderStyles() {
+export function loadBuilderStyles() {
     const loading = loadStylesheetAsync(BUILDER_STYLESHEET, { id: 'bk-builder-stylesheet', priority: 'high' });
     const link = document.getElementById('bk-builder-stylesheet');
     const vars = document.getElementById('bk-ui-vars');

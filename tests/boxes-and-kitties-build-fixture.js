@@ -19,14 +19,14 @@ export function fit(list, n, make) {
  * A complete build, written as a model would write it: the Crown of Thistles
  * words for a style pack world, or the same story told as the player's own world.
  */
-export function completeBuild({ genre = 'high-fantasy', seed = 'fixture-seed', words = CROWN.words, id = ID } = {}) {
+export function completeBuild({ genre = 'high-fantasy', seed = 'fixture-seed', words = CROWN.words, id = ID, length = CROWN.scenario.length } = {}) {
     const scenario = CROWN.scenario;
     const parts = partsFromWords(words);
     delete parts.puzzles;
     parts.premise = {
         status: 'edited',
         value: {
-            title: scenario.title, pitch: scenario.pitch, genre, length: scenario.length, recommendedTier: scenario.recommendedTier,
+            title: scenario.title, pitch: scenario.pitch, genre, length, recommendedTier: scenario.recommendedTier,
             intensity: scenario.content.intensity, ...scenario.premise, notes: '',
         },
     };
@@ -66,10 +66,10 @@ function pngChunk(type, data) {
 
 const BASE_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
-/** A 1x1 PNG character card (chara_card_v2 in a tEXt chunk). */
-export function makeCharacterPng(card) {
+/** A PNG character card (chara_card_v2 in a tEXt chunk): 1x1 unless it is given a picture. */
+export function makeCharacterPng(card, picture = BASE_PNG) {
     const payload = Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0', data: card }), 'utf8').toString('base64');
     const textChunk = pngChunk('tEXt', Buffer.concat([Buffer.from('chara', 'latin1'), Buffer.from([0]), Buffer.from(payload, 'latin1')]));
-    const iendOffset = BASE_PNG.length - 12;
-    return Buffer.concat([BASE_PNG.subarray(0, iendOffset), textChunk, BASE_PNG.subarray(iendOffset)]);
+    const iendOffset = picture.length - 12;
+    return Buffer.concat([picture.subarray(0, iendOffset), textChunk, picture.subarray(iendOffset)]);
 }

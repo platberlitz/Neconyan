@@ -119,3 +119,20 @@
   #bk-root .bk-bld:has(:is(textarea, input:not([type='checkbox'], [type='radio']), select):focus) .bk-bld-bar { display: none; }
 }
 :root[data-sb-theme='windows-98'] #bk-root :is(.bk-bld-card, .bk-bld-item, .bk-bld-recover, .bk-bld-question, .bk-bld-bar, .bk-bld-chips > .bk-bld-pick, .bk-bld-detail > .bk-bld-editor, .bk-bld-suggest, .bk-bld-finding, .bk-bld-version-row, .bk-bld-findings, .bk-bld-asker-portrait) { border-radius: 0; }
+/* 'Make from a character'. */
+#bk-root .bk-card-story-side { display: grid; align-content: start; gap: 1rem; min-width: 0; }
+#bk-root .bk-card-story-words { display: grid; gap: 0.125rem; min-width: 0; overflow-wrap: anywhere; }
+#bk-root .bk-card-story .bk-accept { margin: 0; font-weight: 400; }
+#bk-root .bk-card-story .bk-cast-picker-list { max-height: none; }
+#bk-root .bk-card-story .bk-cast-picker-row { min-width: 0; }
+#bk-root .bk-card-story .bk-cast-picker-option { text-align: start; }
+#bk-root .bk-card-story-who { display: flex; align-items: center; gap: 0.75rem; min-width: 0; font-size: 1.125rem; }
+#bk-root .bk-card-story-who > .bk-cast-picker-avatar-wrap { flex: none; width: 4rem; height: 4rem; }
+#bk-root .bk-card-story-other { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+#bk-root .bk-card-story-other > .bk-card-story-words { flex: 1 1 0; }
+#bk-root .bk-card-story-other > .bk-button { flex: none; margin: 0; }
+#bk-root .bk-card-story-along[hidden] { display: none; }
+#bk-root .bk-card-story-unused { margin: 0; padding-inline-start: 1.25rem; }
+#bk-root .bk-card-story .bk-bld-title:focus { outline: none; }
+#bk-root .bk-card-story > [hidden] { display: none; }
+#bk-root .bk-bld-source-body { display: grid; gap: 0.75rem; min-width: 0; }

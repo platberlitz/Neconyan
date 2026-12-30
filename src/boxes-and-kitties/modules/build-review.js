@@ -8,7 +8,7 @@ import { PART_IDS } from '../builder/model.js';
 import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock } from '../prompts/sanitise.js';
-import { briefBlocks, canonLines, cardsText, loreEvidence } from './build-shared.js';
+import { briefBlocks, canonLines, guestsOf, loreEvidence } from './build-shared.js';
 import { cleanLine, firstObject } from './json-reply.js';
 
 export const MAX_FINDINGS = 24;
@@ -66,7 +66,7 @@ export const buildReviewModule = Object.freeze({
             storyText: false,
             campaign: { frozen: rulesPromptTerms() },
             persona: ctx.material?.persona ?? null,
-            guests: cardsText(ctx.material),
+            guests: guestsOf(ctx.material),
             evidence: loreEvidence(ctx.material),
             prose: ctx.prose ?? null,
             allowNames: ctx.allowNames ?? [],

@@ -93,7 +93,7 @@ const WEB_SEARCH_MODES = Object.freeze([
 
 const WEB_SEARCH_LABELS = Object.freeze({ off: 'Off', auto: 'Auto', always: 'Always' });
 
-export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, kamige = null, activeProof = null, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, resume = null, recovery = [], actions }) {
+export function renderSetup({ overview, rules, scenarios = null, genres = [], personas = null, notes = null, lorebooks = null, settings, storyteller = null, kittyless = false, api = null, kamige = null, activeProof = null, castGroups, signal = null, initialUseArtPacks = null, onUseArtPacksChange = null, initialMatchGmOutfit = null, onMatchGmOutfitChange = null, resume = null, recovery = [], actions }) {
     const listed = scenarios || { bundled: Array.isArray(overview?.scenarios) ? overview.scenarios : [], mine: [] };
     const genreById = new Map(genres.map(genre => [genre.id, genre]));
     const availableBooks = Array.isArray(lorebooks?.books) ? lorebooks.books : [];
@@ -215,6 +215,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         },
         onEdit: scenario => void openEditor(scenario),
         onBuild: api ? target => openBuilder(kamige && !target.id ? { ...target, kind: 'kamige' } : target) : null,
+        onFromCard: api ? () => openCardStory() : null,
         onPlay: api ? id => playBuild(id) : null,
         srp: {
             slot: srpSlot,
@@ -1275,6 +1276,32 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         focus?.focus({ preventScroll: true });
     }
 
+    // 'Make from a character': the card's choices take the wizard's place, then its build opens in the builder.
+    async function openCardStory(card = null) {
+        const [{ createCardStory }, { loadBuilderStyles }] = await Promise.all([import('./card-story.js'), import('../builder/index.js')]);
+        await loadBuilderStyles();
+        const { mode, custom } = savedSettings?.values?.storyLanguage ?? {};
+        editorHost.replaceChildren(createCardStory({
+            api,
+            card,
+            castGroups,
+            kind: kamige ? 'kamige' : 'campaign',
+            language: mode === 'custom' ? custom : mode === 'en-us' ? 'American English' : 'British English',
+            signal,
+            onMade: id => openBuilder({ id }),
+            onClose: () => {
+                editorHost.hidden = true;
+                editorHost.replaceChildren();
+                setupBody.hidden = false;
+                section.querySelector('.bk-scn-from-card')?.focus({ preventScroll: true });
+            },
+        }));
+        setupBody.hidden = true;
+        editorHost.hidden = false;
+        editorHost.scrollIntoView?.({ block: 'start' });
+        editorHost.querySelector('.bk-bld-title')?.focus({ preventScroll: true });
+    }
+
     // 'Play' on a campaign build (plan 1.9): the build becomes the scenario and
     // step 2 opens with its Party and Table choices, all still editable.
     let playing = false;
@@ -1355,7 +1382,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         setupBody,
         editorHost,
     ]);
-    section.bkMake = id => openBuilder(id ? { id } : { kind: 'kamige' });
+    // `target` is a build to go back to, or { card } from the library.
+    section.bkMake = target => (target?.card ? openCardStory(target.card) : openBuilder(target ? { id: target } : { kind: 'kamige' }));
     section.bkRestoreStep = () => {
         const step = stepDefs.findIndex(entry => entry.id === resume?.step);
         if (step > 0) wizardPager.go(step, { instant: true });

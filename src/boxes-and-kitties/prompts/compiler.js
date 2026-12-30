@@ -445,8 +445,12 @@ export function compilePrompt(input) {
     const calloutText = callout ? calloutBlock(callout, gm) : '';
     const voice = table.voice ? voiceBlock(gm, campaign?.frozen?.genre ?? campaign?.frozen?.genreId ?? null, style, prefixMode) : null;
     const guestEntries = guests && Array.isArray(guests.entries) ? guests.entries : null;
+    // The same guests in ever fewer words. The last form is never left out.
+    const guestForms = guests && Array.isArray(guests.forms) ? guests.forms : null;
+    let guestForm = 0;
     const guestTextFor = kept => {
         if (typeof guests === 'string') return guests.trim();
+        if (guestForms) return guestForms[guestForm].trim();
         if (!guestEntries) return guests && typeof guests.text === 'string' ? guests.text.trim() : '';
         if (kept >= guestEntries.length) return guests.text.trim();
         const left = guestEntries.length - kept;
@@ -590,6 +594,12 @@ export function compilePrompt(input) {
             // The lowest-ranked guest goes first, one sheet at a time; main
             // characters rank first, so they are the last to go.
             if (!guestsOn) return false;
+            if (guestForms) {
+                if (guestForm >= guestForms.length - 1) return false;
+                guestForm += 1;
+                trimmed.push('card-background');
+                return true;
+            }
             trimmed.push('guests');
             if (guestEntries && guestsKept > 1) {
                 guestsKept -= 1;

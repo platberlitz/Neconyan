@@ -263,7 +263,7 @@ export async function stripPngTextChunks(bytes) {
     }
 }
 
-function pickShortVoiceSample(fields, name) {
+export function pickShortVoiceSample(fields, name) {
     const raw = [fields.examples, fields.firstMessage].filter(Boolean).join('\n');
     const pattern = /["\u201c]([^"\u201d\n]{8,220})["\u201d]/g;
     let match;

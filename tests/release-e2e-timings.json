@@ -64,6 +64,10 @@
             "seconds": 100,
             "tests": 2
         },
+        "boxes-and-kitties-card-story.e2e.js": {
+            "seconds": 240,
+            "tests": 4
+        },
         "boxes-and-kitties-dialogue.e2e.js": {
             "seconds": 217,
             "tests": 14

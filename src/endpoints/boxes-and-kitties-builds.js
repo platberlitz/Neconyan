@@ -8,7 +8,9 @@ import express from 'express';
 
 import * as bk from '../boxes-and-kitties/service.js';
 import * as builds from '../boxes-and-kitties/builder/commands.js';
-import { BUILD_KINDS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
+import { cardSheet, readCardSource } from '../boxes-and-kitties/builder/card-source.js';
+import { BUILD_KINDS, BUILD_LIMITS, partIdsOf } from '../boxes-and-kitties/builder/model.js';
+import { LENGTHS } from '../boxes-and-kitties/rules/tables/v1.js';
 import { BUILD_ACTIONS } from '../boxes-and-kitties/builder/run.js';
 import { INSTRUCTION_MAX, REVISE_CHIP_IDS } from '../boxes-and-kitties/modules/build-revise.js';
 import * as generations from '../boxes-and-kitties/generation-jobs.js';
@@ -39,6 +41,7 @@ class RequestError extends Error {
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isText = max => value => typeof value === 'string' && value.length <= max;
 const isRevision = value => Number.isInteger(value) && value >= 1;
+const isOpeningHash = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
 
 function closed(shape) {
     const validate = body => {
@@ -82,6 +85,20 @@ export const SCHEMAS = Object.freeze({
         scenarioId: { check: value => typeof value === 'string' && (ID_PATTERN.test(value) || BUNDLED_ID_PATTERN.test(value)), code: 'bad_scenario' },
         // 'Keep the secrets sealed' from Surprise Me, or for 'Build out' of a scenario that comes with its world.
         sealed: { check: value => typeof value === 'boolean', code: 'bad_sealed' },
+    }),
+    // 'Make from a character'. Which openings and books there are is the card's to say, and is checked against it.
+    fromCard: closed({
+        card: { required: true, check: isText(200), code: 'bad_avatar' },
+        kind: { required: true, check: value => BUILD_KINDS.includes(value), code: 'bad_kind' },
+        opening: { check: isText(40), code: 'unknown_opening' },
+        openingHash: { check: value => value === null || isOpeningHash(value), code: 'unknown_opening' },
+        role: { check: value => value === 'character' || value === 'world', code: 'bad_role' },
+        embedded: { check: value => typeof value === 'boolean', code: 'bad_book' },
+        books: { check: value => Array.isArray(value) && value.length <= 16 && value.every(isText(200)), code: 'bad_book' },
+        others: { check: value => Array.isArray(value) && value.every(isText(200)), code: 'bad_avatar' },
+        text: { check: isText(BUILD_LIMITS.brief), code: 'bad_brief' },
+        length: { check: value => Object.hasOwn(LENGTHS, value), code: 'bad_length' },
+        bond: { check: value => typeof value === 'boolean', code: 'bad_bond' },
     }),
     put: closed({
         revision: { required: true, check: isRevision, code: 'bad_revision' },
@@ -240,6 +257,24 @@ router.post('/import', route(async (request, response) => {
     sendResult(response, await builds.importBuild(root, request.body, { directories: request.user.directories }));
 }));
 
+// What a story could take from one character card. It reads the player's library and changes nothing.
+router.get('/card-source', route(async (request, response) => {
+    await featureRoot(request);
+    const { card, opening, hash, embedded } = request.query;
+    if (typeof card !== 'string') throw new RequestError(400, 'bad_avatar', 'Choose a character from the list.');
+    if ((opening !== undefined && !isText(40)(opening)) || (hash !== undefined && !isOpeningHash(hash))) throw new RequestError(400, 'unknown_opening', 'Choose an opening from the list.');
+    // One 'books' for each linked book in use, an empty one for none of them, and nothing for all.
+    const books = request.query.books === undefined ? null : [request.query.books].flat().filter(Boolean);
+    if (books?.some(name => typeof name !== 'string')) throw new RequestError(400, 'bad_books', 'Choose lorebooks from the list.');
+    response.json(cardSheet(await readCardSource(request.user.directories, card, { opening, hash: hash ?? null, embedded: embedded !== 'false', books })));
+}, ['card', 'opening', 'hash', 'embedded', 'books']));
+
+router.post('/from-card', route(async (request, response) => {
+    const body = SCHEMAS.fromCard(request.body);
+    const root = await featureRoot(request);
+    sendResult(response, await builds.createFromCard(root, body, { directories: request.user.directories }));
+}));
+
 router.get('/:id', route(async (request, response) => {
     response.json(await builds.getBuildForView(await featureRoot(request), request.params.id, { directories: request.user.directories }));
 }));
@@ -279,6 +314,10 @@ router.get('/:id/export', route(async (request, response) => {
     const { file, fileName } = await builds.exportBuild(root, request.params.id, { directories: request.user.directories });
     response.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
     response.json(file);
+}));
+
+router.get('/:id/source', route(async (request, response) => {
+    response.json(await builds.readBuildSource(await featureRoot(request), request.params.id, { directories: request.user.directories }));
 }));
 
 router.get('/:id/versions', route(async (request, response) => {
@@ -367,12 +406,15 @@ export const BUILD_ROUTE_TABLE = Object.freeze([
     'POST /from-campaign/:campaignId',
     'POST /from-draft/:draftId',
     'POST /import',
+    'GET /card-source',
+    'POST /from-card',
     'GET /:id',
     'PUT /:id',
     'DELETE /:id',
     'POST /:id/copy',
     'POST /:id/keep',
     'GET /:id/export',
+    'GET /:id/source',
     'GET /:id/versions',
     'POST /:id/versions',
     'POST /:id/versions/:n/restore',

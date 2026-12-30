@@ -13,8 +13,8 @@ import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock } from '../prompts/sanitise.js';
 import { LENGTHS, TIERS } from '../rules/tables/v1.js';
 import { PUZZLES_MAX } from '../worldgen/puzzles.js';
-import { briefBlocks, canonLines, cardsText, loreEvidence, readCharacterChecks, readQuestions } from './build-shared.js';
-import { FOE_TAGS } from './worldgen.js';
+import { briefBlocks, canonLines, guestsOf, loreEvidence, readCharacterChecks, readQuestions } from './build-shared.js';
+import { FOE_NAME_RULE, FOE_TAGS, foeNameHint } from './worldgen.js';
 import { firstObject } from './json-reply.js';
 
 /** Parts whose words go into the world, checked by the worldgen validators and checkWorld. */
@@ -98,7 +98,7 @@ const SPECS = {
     },
     encounters: {
         job: 'Name and set each battle of this world. Who fights, where and how are fixed by the rules; write the words only.',
-        slots: ctx => `Exactly ${ctx.skeleton.encounters.length} battles, in this order:\n${list(ctx.skeleton.encounters, encounter => `${encounter.frame}, act ${encounter.act}, foes: ${encounter.foes.join(', ')}`)}\nEach is { "title" under 60, "prompt" one sentence under 200, "foes": one name per listed foe, each under 48 and without commas }.`,
+        slots: ctx => `Exactly ${ctx.skeleton.encounters.length} battles, in this order:\n${list(ctx.skeleton.encounters, encounter => `${encounter.frame}, act ${encounter.act}, foes: ${encounter.foes.join(', ')}`)}\nEach is { "title" under 60, "prompt" one sentence under 200, "foes": one name per listed foe, each under 48 }. ${FOE_NAME_RULE}`,
         example: '[{ "title": "", "prompt": "", "foes": [""] }]',
     },
     bestiary: {
@@ -222,7 +222,7 @@ export function partStep({ id, part, maxTokens, prose = false, task, read, combi
                 moduleId: layer,
                 campaign: { frozen: rulesPromptTerms() },
                 persona: ctx.material?.persona ?? null,
-                guests: cardsText(ctx.material),
+                guests: guestsOf(ctx.material),
                 evidence: loreEvidence(ctx.material),
                 prose: ctx.prose ?? null,
                 allowNames: ctx.allowNames ?? [],
@@ -281,6 +281,7 @@ export function buildPartModule(part) {
         maxTokens: part === 'bible' ? 8000 : part === 'core' || part === 'places' ? 4000 : 2500,
         prose: PROSE_PARTS.includes(part),
         task: ctx => partTask({ ...ctx, part }, SPECS[part]),
+        hint: foeNameHint,
         read(raw, ctx, clean) {
             const value = sanitisePartValue(part, shaped({ ...ctx, part }, raw), clean, 'value');
             if (isEmptyPartValue(part, value)) clean.errors.push('value:empty');

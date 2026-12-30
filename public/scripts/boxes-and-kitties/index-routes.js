@@ -133,7 +133,7 @@ export function warmSetup() {
 }
 
 export function renderSetupRoute(ctx, state, overview, make = false) {
-    const entry = make ? 'make' : 'new';
+    const entry = make === true ? 'make' : 'new';
     const setupKey = `bk-setup:${state.root.dataset.bkKind || 'campaign'}:${entry}`;
     let resume = null;
     try {
@@ -198,6 +198,7 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
             kittyless: ctx.isKittyless(),
             api: state.api,
             activeProof: state.activeProof,
+            castGroups: state.castGroups,
             signal: state.signal,
             initialUseArtPacks: state.setupUseArtPacks,
             onUseArtPacksChange: value => { state.setupUseArtPacks = Boolean(value); },
@@ -227,7 +228,8 @@ export function renderSetupRoute(ctx, state, overview, make = false) {
                 sessionStorage.setItem(setupKey, JSON.stringify(setup.bkReadSetup()));
             } catch { /* Nothing to restore if browser storage is unavailable. */ }
         }, { once: true, signal: state.signal });
-        if (!recovery.length && (resume?.inBuilder || (make && !resume))) await setup.bkMake(resume?.builderId);
+        if (make?.card) await setup.bkMake(make);
+        else if (!recovery.length && (resume?.inBuilder || (make && !resume))) await setup.bkMake(resume?.builderId);
         if (resume && isCurrent()) {
             try { sessionStorage.removeItem(setupKey); } catch { /* Browser storage is optional. */ }
         }

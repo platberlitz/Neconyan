@@ -62,7 +62,7 @@ const simpleMode = () => Boolean(globalThis.document?.documentElement?.classList
 
 // Bundled scenarios are read-only (Customise copies them); nothing is written until Begin.
 // onBuild opens the builder: { id }, { scenarioId } ('Build out') or {} (new). onPlay plays a build.
-export function createScenarioGallery({ scenarios, initialScenario, genres = [], api = null, onPick, onEdit, onBuild = null, onPlay = null, useArtPacks = true, srp = {}, kamige = false }) {
+export function createScenarioGallery({ scenarios, initialScenario, genres = [], api = null, onPick, onEdit, onBuild = null, onFromCard = null, onPlay = null, useArtPacks = true, srp = {}, kamige = false }) {
     const words = WORDS[kamige ? 'kamige' : 'campaign'];
     let bundled = Array.isArray(scenarios?.bundled) ? scenarios.bundled : [];
     let mine = Array.isArray(scenarios?.mine) ? scenarios.mine : [];
@@ -103,9 +103,10 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
         kamige ? null : button('Make your own', { iconName: 'fa-pen-nib', className: 'bk-scn-make', onclick: () => onEdit?.(null) }),
         button('Import a file', { iconName: 'fa-file-import', className: 'bk-scn-import', onclick: () => fileInput.click() }),
         builder ? button(kamige ? 'Make a kamige' : 'Build a campaign', { iconName: 'fa-cubes-stacked', className: 'bk-scn-build', hidden: true, onclick: () => startBuild() }) : null,
+        builder && onFromCard ? button('Make from a character', { iconName: 'fa-address-card', className: 'bk-scn-from-card', hidden: true, onclick: () => startBuild(onFromCard) }) : null,
     ]) : null;
     // Mine only.
-    const buildButton = toolbar?.querySelector('.bk-scn-build') ?? null;
+    const buildButtons = toolbar?.querySelectorAll('.bk-scn-build, .bk-scn-from-card') ?? [];
 
     function all() {
         return [...bundled, ...mine];
@@ -302,12 +303,12 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
         }, failure);
     }
 
-    function startBuild() {
+    function startBuild(open = () => onBuild({})) {
         if (builds.length >= buildLimit) {
             setStatus(words.limit(buildLimit));
             return;
         }
-        void buildWork(() => onBuild({}), words.noMaker);
+        void buildWork(open, words.noMaker);
     }
 
     function toggleOut(id) {
@@ -609,7 +610,7 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
         const surprising = tab === 'surprise';
         list.hidden = surprising;
         if (toolbar) toolbar.hidden = surprising;
-        if (buildButton) buildButton.hidden = tab !== 'mine';
+        for (const item of buildButtons) item.hidden = tab !== 'mine';
         if (surprise) surprise.element.hidden = !surprising;
         if (drawnHost) drawnHost.hidden = !surprising;
         if (kept) {

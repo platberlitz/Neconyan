@@ -37,6 +37,7 @@ import { castMissingError, kamigeCast, verifyInvitedCast } from './kamige-cast.j
 import { kamigeSettings } from './kamige-parts.js';
 import { planKamigeReview, planKamigeRevision, planKamigeWrite, reviewKamige, reviseKamige, writeKamige } from './kamige-run.js';
 import { checkSampleOpening, sampleCoverage } from './sample.js';
+import { readSource, sourceForBand, sourceMaterial, strictCards } from './source-material.js';
 import { filterSealedQuestions, hasSealedSecret, isPublicRound, isSealedKamige, publicRoundCount, publicSealedReport, sealedAnswers, sealedMaterial, sealedSecrets, withoutRetiredWords } from './sealed.js';
 import {
     BUILD_COUNTS,
@@ -247,11 +248,25 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
             material.notes.push('persona_unavailable');
         }
     }
+    let from = null;
+    if (build.setup.source?.card && directories) {
+        const read = await readSource(build, cast.people, directories);
+        from = read.from;
+        material.sourceError = read.error;
+        if (read.error) material.notes.push(from ? 'source_opening_gone' : 'source_unavailable');
+        material.cards = await strictCards(material.cards, directories);
+        if (from) material.source = sourceMaterial(from, build.setup.source.role, material.cards);
+    }
     const storyBook = bundledStoryBook(null, build.origin?.layout?.seed);
-    if (storyBook || (build.setup.lore?.books?.length && directories)) {
-        const { entries } = await loadLorebookEntries(directories, build.setup.lore?.books, storyBook);
-        const lore = entries.map(entry => sanitiseText(entry.content ?? '', { max: Infinity, stripInstructions: true })).filter(Boolean);
-        material.lore = lore.map((text, index) => ({ text, score: lore.length - index }));
+    if (storyBook || ((build.setup.lore?.books?.length || from) && directories)) {
+        // The card's own lore comes first, in the order its reader gave it. The rest are the build's other books.
+        const read = new Set(from?.books.filter(book => book.used).map(book => book.name));
+        const { entries } = await loadLorebookEntries(directories, (build.setup.lore?.books ?? []).filter(book => !read.has(book)), storyBook);
+        const own = from?.lore.map(({ text, tokens }) => ({ text, tokens })) ?? [];
+        const seen = new Set(own.map(entry => entry.text));
+        const others = entries.map(entry => sanitiseText(entry.content ?? '', { max: Infinity, stripInstructions: true })).filter(text => text && !seen.has(text));
+        const lore = [...own, ...others.map(text => ({ text }))];
+        material.lore = lore.map((entry, index) => ({ ...entry, score: lore.length - index }));
     }
     const asker = resolveAsker(root, build);
     // A custom GM's private source is evidence for a bonded kamige relationship
@@ -279,7 +294,7 @@ export async function gatherMaterial(root, build, directories, { at = new Date()
         let decision = check.decision;
         if (build.kind === 'kamige' && decision === 'allow' && held) {
             const hashOk = (held.cardHash ?? null) === (check.subject.cardHash ?? null);
-            if (!hashOk || !evidenceCurrent(held.text, check)) decision = 'keep';
+            if (!hashOk || !evidenceCurrent(held.evidence ?? held.text, check)) decision = 'keep';
         }
         return { ...check, decision, subjectName: names.get(check.subject.key) ?? check.subject.key };
     });
@@ -297,12 +312,12 @@ export function loreForBand(lore, limits) {
     const kept = [];
     let used = 0;
     for (const entry of ranked) {
-        const cost = Math.ceil(entry.text.length / 4);
+        const cost = entry.tokens ?? Math.ceil(entry.text.length / 4);
         if (used + cost > budget) continue;
         kept.push(entry);
         used += cost;
     }
-    return { lore: kept, dropped: lore.length - kept.length, band };
+    return { lore: kept, dropped: lore.length - kept.length, band, left: budget - used };
 }
 
 /** Why a step gave no value, in the reason vocabulary the screen already words. */
@@ -466,9 +481,9 @@ export function reconcileChecks(build, material) {
     // Consent given on words or relationship evidence the build no longer holds as they were.
     const consentLost = (check, held) => {
         if (!held) return check.decision === 'allow' ? reissue(check) : check;
-        if (!evidenceHeld(held.text, check)) return null;
+        if (!evidenceHeld(held.evidence ?? held.text, check)) return null;
         const stamped = { ...check, subject: { ...check.subject, cardHash: held.cardHash ?? null } };
-        if (!evidenceCurrent(held.text, check)) return reissue(withCurrentEvidence(stamped, held.text));
+        if (!evidenceCurrent(held.evidence ?? held.text, check)) return reissue(withCurrentEvidence(stamped, held.evidence ?? held.text));
         if (check.decision === 'allow') return reissue(stamped);
         return stamped.subject.cardHash === check.subject.cardHash ? check : stamped;
     };
@@ -477,7 +492,7 @@ export function reconcileChecks(build, material) {
         if (check.subject?.kind === 'card' && waiting.has(check.subject.key)) return check;
         const need = required.find(item => sameCheck(item, check));
         const held = heldOf(check);
-        const valid = current(check, held) && (check.trait !== 'relationships' || evidenceCurrent(held.text, check));
+        const valid = current(check, held) && (check.trait !== 'relationships' || evidenceCurrent(held.evidence ?? held.text, check));
         // A required check is asked again whenever its card or relationship evidence cannot be shown to match.
         const orphan = (build.kind !== 'campaign' && check.subject?.kind === 'gm' && !gmBonded)
             || (Boolean(need) && check.proposed === need.proposed && !valid && Boolean(held?.cardHash));
@@ -518,8 +533,8 @@ export async function revalidateIncomingChecks(root, build, incoming, directorie
         const held = heldOf(check);
         if (!held) continue;
         if ((held.cardHash ?? null) !== (check.subject?.cardHash ?? null)) continue;
-        if (!evidenceHeld(held.text, check)) continue;
-        checks.push(withCurrentEvidence(check, held.text));
+        if (!evidenceHeld(held.evidence ?? held.text, check)) continue;
+        checks.push(withCurrentEvidence(check, held.evidence ?? held.text));
     }
     return {
         checks,
@@ -591,6 +606,7 @@ export async function executeBuildJob(job, deps) {
     let material = await gatherMaterial(root, found.build, deps.directories ?? null, { at: now() });
     report.notes.push(...material.notes);
     if (material.castMissing.length) throw castMissingError(material.castMissing, { sealed: found.build.sealed });
+    if (material.sourceError && !found.build.sealed) throw material.sourceError;
     stopIfAbandoned();
     // Who can be bonded may have changed since a job last read this build: a
     // save made before checks were raised, a card edited on disk, an Allow
@@ -611,7 +627,10 @@ export async function executeBuildJob(job, deps) {
         if (!isSealedKamige(build)) return null;
         const gmSource = build.setup?.gm ? (() => { try { return readGmSource(root, build.setup.gm); } catch { return null; } })() : null;
         const gm = gmSource ? { source: gmSource } : (material.gm?.source ? { source: material.gm.source } : null);
-        return sealedSecrets(build, { cards: material.cards, gm });
+        const from = material.source;
+        const told = from ? [{ name: from.name, cardHash: from.cardHash, text: [from.description, from.scenario, from.opening, ...from.others, from.examples].join('\n') }] : [];
+        const invited = material.cards.map(card => (card.evidence ? { ...card, text: card.evidence } : card));
+        return sealedSecrets(build, { cards: [...invited, ...told], gm });
     };
     const revalidateChecks = (build, incoming) => revalidateIncomingChecks(root, build, incoming, deps.directories ?? null);
     const requiredChecks = found.build.kind === 'kamige' ? kamigeRelationshipChecks(material) : [];
@@ -625,22 +644,34 @@ export async function executeBuildJob(job, deps) {
         const deadlineAt = Math.min(job.deadlineAt ?? Infinity, Date.now() + timing.deadlineMs);
         const resolved = await deps.contextFor({ moduleId, part, think, values, attemptTimeoutMs: timing.attemptTimeoutMs, deadlineAt, signal });
         const limits = resolved.jobContext?.limits ?? null;
-        const { lore, dropped } = withLore ? loreForBand(material.lore, limits) : { lore: [], dropped: 0 };
+        const { lore, dropped, left } = loreForBand(withLore ? material.lore : [], limits);
         if (dropped) report.notes.push(`lore_trimmed:${part ?? moduleId}:${dropped}`);
+        const told = sourceForBand(material.source, left);
+        let trimmed = told.dropped;
+        // A model with a small context can make the prompt itself let go of more of the card's background.
+        const watched = !told.source ? module : {
+            ...module,
+            buildMessages: (ctx) => {
+                const prompt = module.buildMessages(ctx);
+                if (prompt?.trimmed?.includes('card-background')) trimmed = Math.max(trimmed, 1);
+                return prompt;
+            },
+        };
         if (think) progress.thinking = true;
         touch();
         // Only the premise can raise a new custom-GM relationship check. Other
         // jobs receive names and decisions, never the private source text.
         const stepMaterial = moduleId === 'build-premise' ? material : { ...material, gm: null, gmEvidence: material.gm ?? null };
         const result = await runBkModelStep(resolved.jobContext, {
-            module,
-            ctx: makeCtx({ ...stepMaterial, lore }, limits),
+            module: watched,
+            ctx: makeCtx({ ...stepMaterial, lore, ...(told.source ? { source: told.source } : {}) }, limits),
             binding: resolved.binding ?? null,
             generate: resolved.generate ?? null,
             // Steps of one part need names of their own, or one's kept reply would answer another.
             namespace: ['bk-build', id, job.id, label].filter(Boolean).join(':'),
             think,
         });
+        if (trimmed) report.notes.push(`source_trimmed:${part ?? moduleId}:${trimmed}`);
         if (found.build.kind === 'kamige' && moduleId === 'build-premise' && result.value && typeof result.value === 'object') {
             // The player may have changed who takes part or who can be bonded
             // while the premise was being written. The live build decides.

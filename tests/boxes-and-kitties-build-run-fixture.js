@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import express from 'express';
 
-import { router } from '../src/endpoints/boxes-and-kitties.js';
+import { router, useBodyParsers } from '../src/endpoints/boxes-and-kitties.js';
 import { rememberDirectories, testing } from '../src/boxes-and-kitties/service.js';
 import { createBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
@@ -125,7 +125,7 @@ export async function startServer(t) {
     const model = connection();
     testing.setGenerationModules(model.modules);
     const app = express();
-    app.use(express.json({ limit: '3mb' }));
+    useBodyParsers(app);
     app.use((request, _response, next) => {
         request.user = { profile: { handle: 'default-user' }, directories };
         next();

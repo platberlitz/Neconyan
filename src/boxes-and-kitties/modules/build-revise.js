@@ -10,10 +10,11 @@ import { PART_DEPENDENCIES, dependenciesOf } from '../builder/plan.js';
 import { compilePrompt } from '../prompts/compiler.js';
 import { rulesPromptTerms } from '../prompts/rules-core.js';
 import { dataBlock, sanitiseText } from '../prompts/sanitise.js';
-import { briefBlocks, canonLines, cardsText, loreEvidence } from './build-shared.js';
+import { briefBlocks, canonLines, guestsOf, loreEvidence } from './build-shared.js';
 import { PART_SPECS, PROSE_PARTS, buildPartModule } from './build-part.js';
 import { kamigeModule, kamigeProse, kamigeSpec, kamigeWords, longGoals, wordless } from './build-kamige.js';
 import { firstObject } from './json-reply.js';
+import { foeNameHint } from './worldgen.js';
 
 export const INSTRUCTION_MAX = 2000;
 
@@ -100,7 +101,7 @@ function messages(ctx, text, prose) {
         moduleId: prose ? 'build-prose' : 'build',
         campaign: { frozen: rulesPromptTerms() },
         persona: ctx.material?.persona ?? null,
-        guests: cardsText(ctx.material),
+        guests: guestsOf(ctx.material),
         evidence: loreEvidence(ctx.material),
         prose: ctx.prose ?? null,
         allowNames: ctx.allowNames ?? [],
@@ -137,6 +138,7 @@ export const buildReviseModule = Object.freeze({
             'Reply again with one JSON object only, starting with "{" and ending with "}", with the whole part under "value".',
             'Fill every listed slot, in the same order and with exactly the counts given, and say what changed under "coverage".',
             errors.length ? `Problems: ${errors.slice(0, 8).join(', ')}.` : '',
+            foeNameHint(errors),
         ].filter(Boolean).join('\n');
     },
     fallback() {
@@ -162,6 +164,7 @@ export function kamigeReviseModule(part, step) {
             'Keep to the slots listed and their lengths, and say what changed under "coverage".',
             errors.length ? `Problems: ${errors.slice(0, 8).join(', ')}.` : '',
             part === 'scenes' ? longGoals(errors, text) : '',
+            foeNameHint(errors),
         ].filter(Boolean).join('\n'),
         ...(typeof drafted.combineSoft === 'function' ? {
             combineSoft: (prev, next, ctx) => {

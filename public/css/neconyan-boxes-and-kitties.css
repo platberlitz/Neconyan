@@ -651,6 +651,7 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
   #bk-root :is(.bk-hall-actions, .bk-setup-actions, .bk-scn-toolbar, .bk-chronicle-actions) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   #bk-root :is(.bk-hall-actions, .bk-setup-actions, .bk-scn-toolbar, .bk-chronicle-actions) > * { width: 100%; min-width: 0; margin: 0; }
   #bk-root :is(.bk-hall-actions, .bk-setup-actions, .bk-scn-toolbar, .bk-chronicle-actions) > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+  #bk-root .bk-scn-toolbar > :is(.bk-scn-from-card, .bk-scn-build:nth-child(3)) { grid-column: 1 / -1; }
   #bk-root :is(.bk-say-actions, .bk-free-action-actions)[data-bk-pair] { width: 100%; }
   #bk-root .bk-setup-body { padding: 1rem; }
   #bk-root :is(.bk-options, .bk-gm-characters, .bk-persona-picker) { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -140,6 +140,7 @@ export function publicSetup(setup) {
     if (shown.chatroom && typeof shown.chatroom === 'object' && Array.isArray(shown.chatroom.extraCards)) {
         shown.chatroom.extraCards = [];
     }
+    delete shown.source;
     return shown;
 }
 
@@ -336,6 +337,12 @@ export function sealedSecrets(build, extra = {}) {
         addCardKey(card?.key);
         addIdentity(card?.name);
         addHash(card?.cardHash);
+    }
+
+    if (setup.source) {
+        addCardKey(setup.source.card);
+        addIdentity(setup.source.name);
+        addHash(setup.source.fingerprint);
     }
 
     // 2. Hidden character checks (relationship quotes, proposals, card keys/hashes).
@@ -670,7 +677,8 @@ export function publicSealedReport(report, secrets) {
         if (next.voice.reason) next.voice.reason = publicVoiceFailed(next.voice.reason);
     }
     if (Array.isArray(next.notes)) {
-        next.notes = next.notes.filter(item => typeof item !== 'string' || !hasSealedSecret(item, secrets));
+        // Which card a sealed story came from, and how it was used, is not told either.
+        next.notes = next.notes.filter(item => typeof item !== 'string' || !(item.startsWith('source_') || hasSealedSecret(item, secrets)));
     }
     if (Array.isArray(next.warnings)) {
         next.warnings = next.warnings.filter(item => typeof item !== 'string' || !hasSealedSecret(item, secrets));

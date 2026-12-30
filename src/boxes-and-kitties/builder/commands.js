@@ -7,7 +7,8 @@
 
 import { uiText } from '../../../public/scripts/ui-text.js';
 import { listAllMatchingKeys, readSafeCastCard } from '../cast-library.js';
-import { readCard, readGmSource } from '../gms.js';
+import { hasCampaignGenre } from '../genres.js';
+import { cleanField, readCard, readGmSource } from '../gms.js';
 import { listAvailableLorebooks } from '../lore.js';
 import { clone } from '../rules/canonical.js';
 import { bundledEntry, bundledWorldInput, readKamigeFile, worldShape } from '../scenarios.js';
@@ -22,6 +23,8 @@ import { readUserScenario } from '../store/user-scenarios.js';
 import { kamigeSurprise } from '../surprise.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { slotSkill } from '../worldgen/stock.js';
+import { readCardSource, readLibraryCard } from './card-source.js';
+import { assertSourceReadable, sourceView } from './source-material.js';
 import { buildSkeleton, compileBuild } from './compile.js';
 import { buildFromKamige } from './kamige-compile.js';
 import { castForFile, castMissingError, castMissingMessage, kamigeCast, lostInvitesError, publicMissing, verifyInvitedCast, withCardsMovedSince, withInvitedCast } from './kamige-cast.js';
@@ -119,6 +122,7 @@ async function loadSealedExtra(root, build, directories = null) {
         ...(build.setup?.castSelection?.people ?? []).map(person => person?.key || person?.avatar),
         ...Object.keys(build.setup?.castFit ?? {}),
         ...(build.setup?.chatroom?.extraCards ?? []).map(card => card?.key),
+        build.setup?.source?.card,
     ].filter(Boolean));
     const invitedPrints = new Set((build.setup?.invited ?? []).map(item => item?.fingerprint).filter(Boolean));
     if (invitedPrints.size) {
@@ -145,7 +149,7 @@ function sealedPublicResponse(root, build, extra = {}, extras = {}, verified = n
         : undefined;
     const safeAdvisories = Array.isArray(extras.advisories)
         ? extras.advisories.filter(item => typeof item === 'string'
-            && !/^(?:setup\.(?:castFit|invited|castSelection|chatroom\.extraCards)|parts\.(?!premise\.(?:genre|length|pitch|title)\b)|interview\.characterChecks)/.test(item)
+            && !/^(?:setup\.(?:castFit|invited|source|castSelection|chatroom\.extraCards)|parts\.(?!premise\.(?:genre|length|pitch|title)\b)|interview\.characterChecks)/.test(item)
             && !hasSealedSecret(item, secrets))
         : undefined;
     const safeRenamed = extras.renamed && !hasSealedSecret(JSON.stringify(extras.renamed), secrets) ? extras.renamed : undefined;
@@ -184,6 +188,12 @@ export async function publicJobView(root, id, job, { directories = null } = {}) 
 async function assertCastPresent(root, build, directories) {
     const { problems } = await verifyInvitedCast(root, build, directories);
     if (problems.length) throw castMissingError(problems, { sealed: build.sealed });
+}
+
+/** The card a build was made from, as the library has it now. */
+export async function readBuildSource(root, id, { directories = null } = {}) {
+    const { build } = store.requireBuild(root, id);
+    return sourceView(build, build.kind === 'kamige' ? (await verifyInvitedCast(root, build, directories)).people : [], directories);
 }
 
 export function buildView(build, extra = {}) {
@@ -314,7 +324,7 @@ function premiseFromScenario(root, scenarioId) {
  */
 export async function createBuild(root, body = {}, { at = nowIso(), directories = null, replace = id => deleteBuild(root, id, { only: isLooseSurprise }) } = {}) {
     if (body.kind === 'kamige') return createKamige(root, body, at, directories, replace);
-    const init = { title: body.title ?? '', brief: body.brief ?? {}, setup: { ...body.setup }, origin: { kind: body.origin ?? 'mine' } };
+    const init = { title: body.title ?? '', brief: body.brief ?? {}, setup: withoutSource(body.setup), origin: { kind: body.origin ?? 'mine' } };
     let notices = [];
     if (body.scenarioId !== undefined) {
         const premise = premiseFromScenario(root, body.scenarioId);
@@ -356,7 +366,7 @@ async function createKamige(root, body, at, directories, replace) {
     const brief = { ...init.brief, ...body.brief };
     // Off until somebody asks for it. A build saved without a choice still counts as on.
     brief.kamige = { decisive: false, ...brief.kamige };
-    const made = { ...init, title: body.title || init.title || '', brief, setup: { ...body.setup } };
+    const made = { ...init, title: body.title || init.title || '', brief, setup: withoutSource(body.setup) };
     const whole = await withInvitedCast(root, made, null, directories);
     return { status: 201, body: await resolveAnswer(root, await store.createBuild(root, whole, { at }), { directories }) };
 }
@@ -378,7 +388,7 @@ async function createSurprise(root, body, at, directories, replace) {
             genres: asked.genres?.length || asked.text?.trim() ? asked.genres ?? [] : [drawn.genre],
             kamige: { decisive: false, ...asked.kamige, focus: asked.kamige?.focus ?? drawn.focus },
         },
-        setup: { length: 'short', ...body.setup },
+        setup: { length: 'short', ...withoutSource(body.setup) },
     };
     init.setup.castSelection = invitedSelection(root, body.setup?.castSelection);
     try {
@@ -410,6 +420,90 @@ export async function keepKamigeSurprise(root, id, { at = nowIso() } = {}) {
     if (!isSealedKamige(found) || found.origin.kind !== 'surprise') throw new StoreError(409, 'not_a_surprise', 'That is not a surprise that can be kept.');
     const build = found.origin.kept ? found : await store.updateBuild(root, id, { at }, current => ({ ...current, origin: { ...current.origin, kept: true } }));
     return { build: buildCard(build) };
+}
+
+/** Only 'Make from a character' says which card a build was made from. */
+function withoutSource(setup) {
+    const kept = { ...setup };
+    delete kept.source;
+    return kept;
+}
+
+/**
+ * A save cannot change which card the build was made from, or lose it by leaving it out. It can choose
+ * another opening on that card, and null lets go of the card.
+ */
+function withSourceKept(next, current, sent) {
+    if (sent === undefined) return next;
+    const setup = withoutSource(next.setup);
+    const source = sent?.source === null ? null : current.setup?.source;
+    const chosen = source?.card && typeof sent?.source?.opening === 'string'
+        ? { opening: sent.source.opening, openingHash: sent.source.openingHash ?? null }
+        : {};
+    return { ...next, setup: source ? { ...setup, source: { ...clone(source), ...chosen } } : setup };
+}
+
+// The only words a conversion writes into the brief. The card's own words are read as data when something is written.
+const CARD_BRIEFS = Object.freeze({
+    character: 'Make a story with the character I chose, starting from the situation, the opening and the lore on their card.',
+    several: 'Make a story with the characters I chose, starting from the situation, the opening and the lore on the first one\'s card.',
+    world: 'Make a story set in the world described by the character card I chose, starting from its situation, its opening and its lore.',
+});
+
+/**
+ * 'Make from a character': an ordinary build from one card in the player's library. The card is only read.
+ * The build keeps which card it was and what to take from it, invites the character as they are written,
+ * and attaches the card's lorebooks. Nothing here asks a model.
+ * @param {{card: string, kind: 'campaign'|'kamige', opening?: string, openingHash?: string|null, role?: 'character'|'world', embedded?: boolean, books?: string[], others?: string[], text?: string, length?: string, bond?: boolean}} body
+ */
+export async function createFromCard(root, body, { at = nowIso(), directories } = {}) {
+    const from = await readCardSource(directories, body.card, { opening: body.opening, hash: body.openingHash ?? null, embedded: body.embedded ?? true, books: body.books ?? null });
+    const role = body.role ?? from.roles[0];
+    if (!from.roles.includes(role)) throw new StoreError(400, 'world_only', 'This card has nobody written on it. It can be the world of the story only.');
+    const invited = role === 'character';
+    const kamige = body.kind === 'kamige';
+    // The world of a story brings nobody along, whoever was chosen before.
+    const others = invited ? [...new Set(body.others ?? [])].filter(card => card !== from.card) : [];
+    if (from.opening.startsWith('group-') && !others.length) throw new StoreError(400, 'unknown_opening', 'Choose an opening from the list.');
+    const along = [];
+    for (const card of others) {
+        const { fields } = await readLibraryCard(directories, card, { guest: true });
+        along.push({ key: card, avatar: card, name: cleanField(fields.name, 100) || 'Invited Guest', role: 'starter', tags: fields.tags });
+    }
+    if (body.bond && !(kamige && invited && from.bondable)) throw new StoreError(400, 'cannot_bond', 'Nobody on this card can be someone to bond with here.');
+    const books = from.books.filter(book => book.used).map(book => book.name);
+    const text = [CARD_BRIEFS[along.length ? 'several' : role], (body.text ?? '').trim()].filter(Boolean).join('\n\n');
+    if (text.length > BUILD_LIMITS.brief) throw new StoreError(400, 'brief_too_long', 'That is too long. Shorten what you wrote and try again.');
+    const selection = invited ? createCastSelection(root, { items: [{ key: from.card, avatar: from.card, name: from.name, role: 'starter', tags: from.tags }, ...along] }) : null;
+    const init = {
+        kind: body.kind,
+        origin: { kind: 'mine' },
+        brief: {
+            text,
+            genres: from.genre && hasCampaignGenre(from.genre) ? [from.genre] : [],
+            ...(kamige ? { kamige: { decisive: false, ...(body.bond ? { bonded: [from.id] } : {}) } } : {}),
+        },
+        setup: {
+            ...(body.length ? { length: body.length } : {}),
+            castSelection: selection ? { id: selection.id, revision: selection.revision, manifestHash: selection.manifestHash } : null,
+            lore: { books },
+            source: { card: from.card, name: from.name, fingerprint: from.fingerprint, opening: from.opening, openingHash: from.openingHash, role, embedded: from.embedded?.used === true, books },
+        },
+    };
+    try {
+        let whole = kamige ? await withInvitedCast(root, init, null, directories) : init;
+        if (body.bond) {
+            // The relationship check is raised at once, as it is when somebody is made bondable on the Brief tab.
+            const { reconcileRelationshipChecks } = await import('./run.js');
+            const { build } = newBuild({ id: newId(), seed: 'check', at, ...whole });
+            const checked = await reconcileRelationshipChecks(root, build, directories, { at });
+            if (checked.added) whole = { ...whole, interview: checked.build.interview };
+        }
+        return { status: 201, body: await resolveAnswer(root, await store.createBuild(root, whole, { at }), { directories }) };
+    } catch (error) {
+        if (selection) deleteCastSelection(root, selection.id);
+        throw error;
+    }
 }
 
 /** What a run is going to do, for its answer. A sealed kamige tells how much work it is, not which steps. */
@@ -711,6 +805,7 @@ export async function putBuild(root, id, body, { at = nowIso(), directories = nu
                 // Somebody taken out by this very save can still be named by it: the build remembers who was invited.
                 return { gm: now.gm ?? kamigeCast(root, current).gm, invited: [...now.invited, ...(current.setup?.castSelection?.people ?? [])] };
             });
+        next = withSourceKept(next, current, body.setup);
         if (next.kind === 'kamige') next = await withInvitedCast(root, next, current, directories);
         // A card that was edited, came back or moved is asked about again.
         const castChanged = JSON.stringify(next.setup?.castSelection ?? null) !== JSON.stringify(current.setup?.castSelection ?? null);
@@ -794,7 +889,7 @@ function withSkills(places) {
  */
 async function convertBuild(root, source, { at, directories }) {
     if (source.kind === 'kamige') throw new StoreError(409, 'already_kamige', 'This is a kamige already. Duplicate it to change a copy.');
-    const { gm, gmInStory, persona, lore, length, castSelection } = clone(source.setup);
+    const { gm, gmInStory, persona, lore, length, castSelection, source: card } = clone(source.setup);
     const copied = copiedSelection(root, castSelection);
     const parts = Object.fromEntries(CARRIED_PARTS.filter(part => source.parts[part].status !== 'empty').map(part => {
         const { value, status, locked, by, at: when } = clone(source.parts[part]);
@@ -807,7 +902,7 @@ async function convertBuild(root, source, { at, directories }) {
             origin: { kind: 'mine', buildId: source.id },
             sealed: source.sealed,
             brief: { mode: source.brief.mode, genres: source.brief.genres, kamige: { decisive: false } },
-            setup: { gm, gmInStory, persona, lore, length: length ?? source.parts.premise.value.length, castSelection: copied },
+            setup: { gm, gmInStory, persona, lore, length: length ?? source.parts.premise.value.length, castSelection: copied, ...(card ? { source: card } : {}) },
             parts,
         }, null, directories);
         const build = await store.createBuild(root, whole, { at });
@@ -866,7 +961,9 @@ function isKamige(root, id) {
 export async function assertModelWork(root, id, { action, parts = null, finish = false }, { directories = null, writing = false } = {}) {
     const kamige = isKamige(root, id);
     if (!kamige && parts?.some(part => !PART_IDS.includes(part))) throw new StoreError(400, 'bad_part', uiText('A campaign does not have that part.'));
-    if (kamige) await assertCastPresent(root, store.requireBuild(root, id).build, directories);
+    const { build } = store.requireBuild(root, id);
+    if (kamige) await assertCastPresent(root, build, directories);
+    if (build.setup?.source?.card) await assertSourceReadable(build, kamige ? (await verifyInvitedCast(root, build, directories)).people : [], directories);
     if (kamige && finish && !writing) {
         try {
             await playPlanFor(root, id, directories);

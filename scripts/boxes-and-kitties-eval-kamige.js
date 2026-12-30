@@ -182,7 +182,7 @@ function readBody(raw, secrets) {
 }
 
 /** A step's second go at the same work: the game's own repair, rewrite or fallback attempts, which this runner never sends. */
-const RETRY_STEP = /:(repair|fb\d+|final|j\d+(?:-fb\d+)?)(?::.*)?$/;
+export const RETRY_STEP = /:(repair|fb\d+|final|j\d+(?:-fb\d+)?)(?::.*)?$/;
 
 /** Checks that a per-case call limit is a positive finite integer before any request leaves the machine. */
 export function assertValidBudget(budget, { required = false } = {}) {
