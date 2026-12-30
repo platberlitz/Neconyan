@@ -106,7 +106,7 @@ export function manualHeadBox(focus) {
 
 const FULL = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
 
-/** The guarded fit; opaque art or no head box gives a standee. `own`: the stage is its own column. Busts keep a figure's head size; feet reach `floor`, heads clear `plate`. `grow` is the player's own size on top of all that. */
+/** The guarded fit; opaque art or no head box gives a standee. `own`: the stage is its own column. Busts keep a figure's head size; feet reach `floor`, heads clear `plate`. `grow`: the player's own size. */
 export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false, apart = false, floor = 0, plate = null, grow = 1 }) {
     const maxW = own ? (duo ? 0.52 : 0.96) : phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
     const room = Math.max(1, (Number.isFinite(dockRef) ? dockRef : stageH) - anchorTop);
@@ -127,7 +127,7 @@ export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop,
     // An estimated head may stop at the nose, so a round frame leaves it more room.
     let scale = !fine ? 0 : crop ? Math.min(target * (head.guess ? 0.8 : 1) / headPx, res) : Math.min(target / headPx, maxW * stageW / span, res, (room - 12) / headPx, room / (0.3 * figH));
     if (fine && head.bust && !crop) scale = Math.min(scale, 1.25 * Math.min(target, maxW * stageW / (own ? 2.8 : 3.32), room - 12, room / 2.08) / headPx);
-    // Most drawings already stand at a limit above, so the chosen size comes after them; only the room still holds it.
+    // The chosen size comes after the fit limits, held only by the room.
     if (fine && grow !== 1) scale = grow < 1 ? scale * grow : Math.max(scale, Math.min(scale * grow, (room - 12) / headPx, room / (0.25 * figH)));
     if (scale > 0 && Number.isFinite(scale)) {
         const x = head.cx * nw * scale;

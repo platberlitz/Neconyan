@@ -141,8 +141,21 @@
 #bk-root[data-bk-layout='tactical-minimal'] .bk-caption { display: none; }
 #bk-root[data-bk-layout='cinema-dock'] .bk-table-view .bk-stage-plate { align-self: flex-start; z-index: 1; width: fit-content; margin: .75rem; padding: .25rem .625rem; border-inline-start: 3px solid var(--neco-ginger); background: color-mix(in oklch, var(--bk-stage-dark) 86%, transparent); }
 
-/* A short desktop keeps the NVL story's pager inside its first screen. */
-@media not all and (max-width: 768px) and (max-height: 700px) { #bk-root[data-bk-layout='nvl-overlay'] .bk-left { max-height: 100cqh; } }
+/* A short desktop keeps a readable NVL page and its ruling in the first screen; secondary controls and the sheet scroll below. */
+@media (width > 768px) and (width <= 900px) and (min-height: 541px) and (max-height: 700px) {
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left { min-height: 100cqh; height: auto; max-height: none; contain: none; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-stage { inset: 0 0 auto; height: 100cqh; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-manuscript { flex: 0 0 auto; min-width: 0; min-height: 0; max-height: none; overflow: visible; padding: 0 .5rem; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story { display: flex; flex: 0 0 auto; flex-direction: column; min-height: 0; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager { display: flex; flex: 0 0 auto; flex-direction: column; min-height: 0; gap: .25rem; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager > .bk-pages { flex: 0 0 auto; height: max(120px, calc(100cqh - max(var(--bk-plate-end, 0px), var(--bk-names-end, 0px)) - .5rem - max(48px, 2.6rem) - .25rem - max(44px, 2rem))); min-height: 0; container-type: size; align-items: start; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-page[data-bk-active='true'] { height: 100cqh; max-height: 100cqh; gap: 0; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-page .bk-bubble { padding-block: 0; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-page .bk-entry { gap: 0; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-pager-bar { flex-wrap: wrap; padding-block: 0; gap: .125rem; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-pager-bar button { padding-inline: .25rem; }
+ #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-roll-sum { flex-wrap: wrap; white-space: normal; }
+}
 @media not all and (max-width: 768px) {
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-left { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-self: stretch; min-height: min(76vh, 700px); contain: size; padding: 0; overflow: clip; border-radius: var(--bk-radius-page); }
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-stage { position: absolute; inset: 0; height: 100%; margin: 0; z-index: 0; }
@@ -355,8 +368,10 @@
   .bk-story-pager .bk-page[data-bk-active='true'] { max-height: 100cqh; }
   :is(.bk-pager-bar, .bk-reader) { flex: 0 0 auto; }
   .bk-stage::before, :is(.bk-pager-dots, .bk-right) { display: none; }
-  /* A strip that wrapped to two rows gives its rows to the words while the card shows. */
-  &:has(.bk-working-dock:not([hidden])) > .bk-strip[data-bk-rows='2'] { display: none; }
+  /* A fresh refusal takes the older notice's place while it is read. */
+  &[data-bk-refused] .bk-manuscript > .bk-table-notice { display: none; }
+  /* A strip that wrapped to two rows, or the large text it sits in, gives its rows to the words while the card shows. */
+  &:has(.bk-working-dock:not([hidden])) > .bk-strip:is([data-bk-rows='2'], [data-bk-large]) { display: none; }
   /* Large text: one row of icons, the same on every page, leaves the lines their room. */
   @container (width <= 38rem) {
    .bk-left.bk-left { grid-template-columns: minmax(0, 31%) minmax(0, 1fr); }
@@ -379,8 +394,6 @@
    .bk-reader-speed { font-size: .75rem; line-height: 1.1; }
    .bk-story-pager :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
   }
-    /* Beside the scene, a loose notice stays in the story column: above the story it would sit behind the header. */
-  #bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']) .bk-table-view[data-bk-small-pages] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty) { position: static; order: -1; margin: 0 0 .25rem; }
 /* Set by the page fit: a notice that leaves no room for a line or a choice lies on the scene. */
   .bk-manuscript.bk-manuscript:has(> .bk-table-notice:is([data-bk-tight=scene],[data-bk-tight=button]):not(:empty)) { overflow: visible; }
   .bk-manuscript.bk-manuscript > .bk-table-notice.bk-table-notice:is([data-bk-tight=scene],[data-bk-tight=button]) { position: absolute; inset: auto 100% .375rem -44.93%; z-index: 6; margin: 0 .375rem; }
@@ -401,6 +414,39 @@
    .bk-story-pager .bk-pages { container-type: normal; }
   }
  }
+ /* Beside the scene, a loose notice stays in the story column: above the story it would sit behind the header. */
+ #bk-root:not([data-bk-flow='scroll'], [data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty) { position: static; order: -1; margin: 0 0 .25rem; }
+ /* A tight notice in the story column takes its room there, even when opened. */
+ #bk-root#bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty) { position: relative; inset: auto; order: -1; flex: 0 1 auto; margin: 0 0 .25rem; }
+ #bk-root#bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty):has(> [data-bk-open]) { height: auto; }
+ #bk-root#bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-manuscript > .bk-table-notice[data-bk-tight=''] > .bk-storyteller-notice[data-bk-open] { position: relative; inset: auto; z-index: auto; height: auto; min-height: 0; max-height: none; overflow: visible; }
+ /* On the shortest sideways phones a tight notice takes the spare control row, so pager and reader share one row there. */
+ @media (max-height: 430px) {
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-left:has(> .bk-manuscript > .bk-table-notice[data-bk-tight='']:not(:empty)) .bk-story-pager.bk-story-pager {
+   display: grid; grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr) auto; column-gap: .25rem; row-gap: 0;
+   > :is(.bk-pages, .bk-working-dock, .bk-bond-why) { grid-column: 1 / -1; min-width: 0; }
+   > .bk-pages { grid-row: 1; }
+   > .bk-working-dock { grid-row: 2; }
+   > .bk-bond-why { grid-row: 3; }
+   > .bk-pager-bar { grid-area: 4 / 1; flex-wrap: nowrap; gap: .25rem; margin: .25rem 0 0; padding: 0; }
+   > .bk-reader { grid-area: 4 / 2; flex-wrap: nowrap; gap: .25rem; width: auto; margin: .25rem 0 0; }
+   > .bk-pager-bar > .bk-pager-status { flex: 1 1 auto; justify-content: flex-start; }
+   > .bk-pager-bar > .bk-more-below { order: 2; margin-inline: 0; }
+   > .bk-pager-bar > .bk-pager-extras { order: 3; flex: 0 0 auto; flex-direction: row-reverse; margin: 0; }
+   > .bk-pager-bar > .bk-pager-next { order: 5; }
+   > .bk-reader > button:has(> .bk-reader-speed):not([hidden]) { flex: 0 0 auto; width: min-content; padding-inline: .25rem; overflow-wrap: normal; > i { display: none; } }
+   > .bk-reader .bk-reader-speed { font-size: .75rem; line-height: 1.1; }
+   > :is(.bk-pager-bar, .bk-reader) button:not([hidden]) { min-width: 44px; min-height: 44px; }
+   :is(.bk-pager-bar, .bk-reader) button > span:not(.bk-reader-speed) { font-size: 0; }
+  }
+
+  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-press-refused { padding: .25rem .5rem; }
+ }
+ /* A ruling split across pages fits its pieces on a short sideways page without the full-page strip padding. */
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-roll-strip[open] { padding-bottom: 0; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-die-line { padding-top: 0; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-roll-card { padding: .125rem .375rem; gap: .25rem .5rem; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-roll-dice { --bk-dt-size: 1.75rem; }
  #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] > .bk-tabs { display: grid; }
  /* Where the row below the names is too low for the round frame, it stands at the lower right and rises over the title card. */
  @media (max-width: 768px) {

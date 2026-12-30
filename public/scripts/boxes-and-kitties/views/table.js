@@ -244,12 +244,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     topbarFit?.observe(topTitle);
 
     const strip = h('div', { class: 'bk-strip', 'aria-label': 'At a glance' });
-    // A strip that wraps to two rows is marked, so a short page can give its rows to the words.
     const stripFit = window.ResizeObserver && new ResizeObserver(fitStrip);
     stripFit?.observe(strip);
     function fitStrip() {
         const rows = new Set([...strip.children].filter(node => node.getClientRects().length).map(node => Math.round(node.getBoundingClientRect().top / 4)));
         strip.dataset.bkRows = rows.size > 1 ? String(rows.size) : '';
+        if (parseFloat(getComputedStyle(document.documentElement).fontSize) > 16.5) strip.dataset.bkLarge = ''; else delete strip.dataset.bkLarge;
     }
     const stageTitle = h('h2', { class: 'bk-scene-title bk-heading' });
     const stageLocation = h('span', { class: 'bk-scene-location' });
@@ -391,7 +391,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onFaces: (urls) => { pageFaces = urls; fetchAhead(); },
         onOpenLog: trigger => openStoryLog(trigger),
     });
-    // Mounted before the first page is drawn, so a line is never seen whole and then hidden.
     const tools = { api, view: () => view, intent, update, cue, say, kittyless };
     reader = scene?.mountReader(storyPages.element, document.getElementById('bk-root'), tools);
     const hearing = scene?.createHearing(tools);

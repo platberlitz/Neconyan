@@ -61,7 +61,10 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
     { device: 'phone', stayOnRuling: true, typedMove: true, caseName: 'keeps the reader in place through every chunk and fits the completed turn after a typed move' },
     { device: 'phone', stayOnRuling: true, slowZoom: '100%', caseName: 'keeps the page being read while a slow model writes and updates its notes at 100% text' },
     { device: 'phone', stayOnRuling: true, typedMove: true, slowZoom: '125%', caseName: 'keeps the page being read while a slow model writes and updates its notes at 125% text' },
-    { device: 'phone', stayOnRuling: true, everyPage: true, caseName: 'keeps every word readable beside the waiting card on small screens' },
+    { device: 'phone', stayOnRuling: true, everyPage: 'views', caseName: 'keeps every word readable beside the waiting card at small text and the long wait' },
+    { device: 'phone', stayOnRuling: true, everyPage: 'landscape', caseName: 'keeps every word readable beside the waiting card across sideways layouts' },
+    { device: 'phone', stayOnRuling: true, everyPage: 'portrait', caseName: 'keeps every word readable beside the waiting card across upright layouts' },
+    { device: 'phone', stayOnRuling: true, everyPage: 'retry', caseName: 'shows the retrying card and keeps the finished passage readable' },
     { device: 'phone', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
     { device: 'desktop', caseName: 'live VN bubble + stage sprite mid-stream and NPC aside' },
 ]) {
@@ -123,7 +126,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
                 await new Promise(resolve => { releaseNotes = resolve; });
             }
             // The second try for the next choices waits, with the card saying so.
-            if (everyPage && prompt.includes('Use only these skills:')) {
+            if (everyPage && /Offer the player character their next \d+ choices/.test(prompt)) {
                 choiceTries += 1;
                 if (choiceTries === 2) await new Promise(resolve => { releaseChoices = resolve; });
             }
@@ -577,28 +580,38 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
             app.provider.mode.writeStream(`\n@narrate: ${narration}\n@aside ${activeNpc.id} (thinking): ${asideLine}`);
             await expect(slides.locator('.bk-aside-box').first()).toBeAttached();
             await waitedFor(25000);
-            for (const layout of ['storybook-folio', 'phantom-stage']) {
-                // Where the card and the words fit, the card keeps its written-out button.
-                await showAs(852, 393, '100%', layout);
-                await readBesideCard(`852x393 at 100%, ${layout}`);
-                await expect(row).toHaveCount(0);
-                expect(parseFloat(await cardWords.evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThan(8);
-                await showAs(852, 393, '125%', layout);
-                await readBesideCard(`852x393 at 125%, ${layout}`);
-                await screenshot(page, info, `waiting-card-852-125-${layout}`);
-            }
-            for (const [width, height] of [[852, 393], [360, 640]]) {
+            if (everyPage === 'views') {
+                for (const layout of ['storybook-folio', 'phantom-stage']) {
+                    // Where the card and the words fit, the card keeps its written-out button.
+                    await showAs(852, 393, '100%', layout);
+                    await readBesideCard(`852x393 at 100%, ${layout}`);
+                    await expect(row).toHaveCount(0);
+                    expect(parseFloat(await cardWords.evaluate(node => getComputedStyle(node).fontSize))).toBeGreaterThan(8);
+                    await showAs(852, 393, '125%', layout);
+                    await readBesideCard(`852x393 at 125%, ${layout}`);
+                    await screenshot(page, info, `waiting-card-852-125-${layout}`);
+                }
+                await waitedFor(301000);
+                await expect(page.locator(`${ROOT} .bk-working-cue`)).toContainText('This is taking too long.');
+                for (const [width, height, zoom] of [[360, 640, '150%'], [852, 393, '150%'], [852, 393, '125%']]) {
+                    await showAs(width, height, zoom, 'phantom-stage');
+                    await readBesideCard(`too long, ${width}x${height} at ${zoom}`);
+                }
+            } else if (everyPage === 'landscape' || everyPage === 'portrait') {
+                const [width, height] = everyPage === 'landscape' ? [852, 393] : [360, 640];
                 for (const layout of LAYOUTS) {
                     await showAs(width, height, '150%', layout);
                     await readBesideCard(`${width}x${height} at 150%, ${layout}`);
                 }
                 await screenshot(page, info, `waiting-card-${width}-150`);
             }
-            await waitedFor(301000);
-            await expect(page.locator(`${ROOT} .bk-working-cue`)).toContainText('This is taking too long.');
-            for (const [width, height, zoom] of [[360, 640, '150%'], [852, 393, '150%'], [852, 393, '125%']]) {
-                await showAs(width, height, zoom, 'phantom-stage');
-                await readBesideCard(`too long, ${width}x${height} at ${zoom}`);
+            if (everyPage !== 'retry') {
+                await page.evaluate(() => { Date.now = window.bkClock; });
+                app.provider.mode.streamReply = null;
+                finishNarrationStream();
+                await expect.poll(() => Boolean(releaseChoices), { timeout: 60000 }).toBe(true);
+                releaseChoices();
+                return;
             }
         }
 
@@ -630,7 +643,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
             await longNoteHolds(`slow-scene-notes-minute-${parseInt(slowZoom)}`);
             releaseNotes();
         }
-        if (everyPage) {
+        if (everyPage === 'retry') {
             await expect.poll(() => Boolean(releaseChoices), { timeout: 60000 }).toBe(true);
             await expect(page.locator(`${ROOT} .bk-working-detail`)).toHaveText(/^Retrying with the model/);
             for (const [width, height, zoom, layout] of [[852, 393, '100%', 'phantom-stage'], [852, 393, '100%', 'storybook-folio'], [852, 393, '125%', 'phantom-stage'], [852, 393, '150%', 'phantom-stage'], [360, 640, '100%', 'phantom-stage'], [360, 640, '125%', 'phantom-stage'], [360, 640, '150%', 'phantom-stage']]) {

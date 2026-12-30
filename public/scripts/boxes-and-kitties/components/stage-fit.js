@@ -162,7 +162,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     };
 
     /** Move only covered labels around the painted art, keeping its size and layer. */
-    const clearPaintedLabels = (writing) => {
+    const clearPaintedLabels = (writing, bleed = false) => {
         const visible = node => shown(node) && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0;
         const art = [...stage.querySelectorAll('.bk-crest, .bk-stage-crest')].filter(visible).map(node => node.getBoundingClientRect());
         for (const slot of slots.filter(visible)) {
@@ -182,7 +182,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         if (!art.length) return false;
 
         const plate = stage.querySelector('.bk-plate').getBoundingClientRect();
-        const story = writing && stage.parentElement?.querySelector('.bk-manuscript')?.getBoundingClientRect();
+        const story = (writing || bleed) && stage.parentElement?.querySelector('.bk-manuscript')?.getBoundingClientRect();
         const room = {
             left: plate.left, right: plate.right, top: plate.top,
             bottom: story && story.top > plate.top ? Math.min(plate.bottom, story.top) : plate.bottom,
@@ -212,7 +212,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         return true;
     };
 
-    /** Where the faces end, for a notice above the story. The lowest one counts for the whole scene, in its normal position before the choices raise it, so the story's room does not change from page to page. */
+    /** Where the faces end, for a notice above the story: the lowest one, in its normal position before the choices raise it. */
     const markFaces = (jobs, phone, layout) => {
         const style = stage.parentElement?.style;
         if (!style) return;
@@ -424,7 +424,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         };
         let shade = 0;
         let fits = fitPair(jobs);
-        // An enlarged pair whose eyes would reach into the choices stands at its usual size on that page.
+        // An enlarged pair whose eyes reach the choices stands at its usual size there.
         if (grow > 1 && duo && fits.some((fit, i) => {
             const { over, face, lift } = fit ? facing(fit, jobs[i]) : {};
             return lift && face.top - lift + 0.75 * face.height > over.top;
@@ -438,7 +438,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const d = slot.dataset;
             const { at, over, face, lift } = facing(fit, jobs[i]);
             jobs[i].lift = lift;
-            // Eyes end three quarters of the way down a face; where they still reach into the box, its shading starts below them.
+            // The box's shading starts below eyes (three quarters down the face) that reach into it.
             if (!phone && layout === 'standing-stage' && lift && face.top - lift + face.height > over.top) shade = Math.max(shade, Math.ceil(face.top - lift + 0.75 * face.height - over.top));
             // The pair's shared head size changes only when a partner comes, goes or differs.
             const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, jobs[i].grow, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round), lift].join('|');
@@ -468,7 +468,8 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const shortTactical = narrowPortrait && kamige && layout === 'tactical-minimal' && root?.dataset.bkMode !== 'battle';
         const writing = narrowPortrait && kamige && table?.dataset.bkPhase === 'narrating';
         const phantomWriting = writing && layout === 'phantom-stage';
-        if ((!shortTactical && !phantomWriting) || !clearPaintedLabels(phantomWriting)) clearNames(jobs, writing);
+        const phantomPhone = phone && layout === 'phantom-stage' && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
+        if ((!shortTactical && !phantomWriting && !phantomPhone) || !clearPaintedLabels(phantomWriting, phantomPhone)) clearNames(jobs, writing);
         const moveTiles = narrowPortrait && layout === 'casebook-column';
         clearPartyFaces(moveTiles ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [], moveTiles);
         markFaces(jobs, phone, layout);
@@ -490,7 +491,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     for (const slot of slots) swaps?.observe(slot, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'data-bk-speaker', 'data-bk-solo'] });
     const finishFit = event => {
         const layout = root?.dataset.bkLayout;
-        if (shortPortrait?.matches && (layout === 'tactical-minimal' || (layout === 'phantom-stage' && table?.dataset.bkPhase === 'narrating'))
+        const phantomPagedPhone = layout === 'phantom-stage' && phoneQuery?.matches
+            && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
+        if (shortPortrait?.matches && (layout === 'tactical-minimal' || phantomPagedPhone)
             && /^(top|left|width|height|scale)$/.test(event.propertyName)) schedule();
     };
     for (const img of imgs) {
