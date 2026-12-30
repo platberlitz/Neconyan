@@ -258,6 +258,7 @@
 - Small text faults are gone in every language: the **Chat Lorebook** window names its chat again, **/help slash** shows "(optional)" in your language, and several error messages say what really happened.
 - After **Quick Image Gen** draws a picture in **Roleplay**, the next reply no longer stops with **Reply interrupted** and **This saved tool history needs a bound tool-capable connection.** Existing chats keep their picture and tool history and work again.
 - The **Chat images** window now uses Neconyan's own cards, switches and accent-aware buttons, clearly shows which section you are viewing, and fills the screen on phones.
+- Invited characters stay with me from **Setup** into **Play** in **Boxes & Kitties** and **Kamige Maker**, my Persona stays visible on the phone stage, and I can read long dialogue without scrolling inside the text box or losing my page. Narration no longer carries the Game Master's name and portrait, so the story gets the whole box.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -525,6 +526,7 @@
 - PR #1386 (2026-12-28) `fix(agents): keep Quest Log cards inside their box and themed everywhere`
 - PR #1387 (2026-12-28) `docs: require visible work to be played before review`
 - PR #1388 (2026-12-28) `chore: set staging version to 2.0.0`
+- PR #1389 (2026-12-30) `fix(bk): keep the phone stage and story pages readable`
 - PR #1391 (2026-12-28) `fix(chat): stop one chat being saved over another`
 - PR #1394 (2026-12-28) `perf: open chats, load history and start replies faster`
 - PR #1395 (2026-12-28) `fix(secrets): restore encrypted API key storage on Node 24`

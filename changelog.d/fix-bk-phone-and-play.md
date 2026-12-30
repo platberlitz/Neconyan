@@ -1,1 +1,0 @@
-Invited characters stay with me from **Setup** into **Play** in **Boxes & Kitties** and **Kamige Maker**, my Persona stays visible on the phone stage, and I can read long dialogue without scrolling inside the text box or losing my page. Narration no longer carries the Game Master's name and portrait, so the story gets the whole box.
