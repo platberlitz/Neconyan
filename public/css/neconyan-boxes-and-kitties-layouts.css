@@ -445,6 +445,8 @@
  /* A ruling split across pages fits its pieces on a short sideways page without the full-page strip padding. */
  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-roll-strip[open] { padding-bottom: 0; }
  #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-die-line { padding-top: 0; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-roll-card { padding: .125rem .375rem; gap: .25rem .5rem; }
+ #bk-root[data-bk-flow='pages']:not([data-bk-mode='battle']) [data-bk-small-pages][data-bk-tab='story'] .bk-ruling-more .bk-roll-dice { --bk-dt-size: 1.75rem; }
  #bk-root:not([data-bk-mode='battle']) [data-bk-small-pages] > .bk-tabs { display: grid; }
  /* Where the row below the names is too low for the round frame, it stands at the lower right and rises over the title card. */
  @media (max-width: 768px) {

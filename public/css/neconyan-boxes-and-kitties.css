@@ -813,7 +813,7 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
 #bk-root .bk-bubble-portrait { width: 100%; height: 100%; object-fit: cover; object-position: 50% 15%; display: block; }
 #bk-root .bk-bubble-portrait[data-bk-kind='sprite'] { object-position: var(--bk-focal-x, 50%) var(--bk-focal-y, 6%); transform-origin: var(--bk-focal-x, 50%) var(--bk-focal-y, 6%); scale: var(--bk-focal-zoom, 2); }
 #bk-root .bk-bubble-monogram { font-weight: 700; font-size: 1.125rem; color: var(--bk-ink-quiet); line-height: 1; }
-#bk-root .bk-stage-crest:not([hidden]) { position: absolute; inset: 14% 0 auto; display: grid; justify-items: center; gap: .5rem; color: var(--bk-stage-dark-ink); font-weight: 700; }
+#bk-root .bk-stage-crest:not([hidden]) { position: absolute; inset: 14% 0 auto; display: grid; justify-items: center; gap: .5rem; color: var(--bk-stage-dark-ink); font-weight: 700; width: fit-content; max-width: calc(100% - 1rem); margin-inline: auto; }
 #bk-root .bk-bubble-body { display: grid; gap: .375rem; min-width: 0; }
 #bk-root .bk-bubble[data-bk-tag='narrate'] .bk-bubble-body { grid-column: 1 / -1; }
 #bk-root .bk-bubble-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem .5rem; min-width: 0; }
@@ -1048,7 +1048,6 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root .bk-bubble.bk-bubble--context { margin-top: 0; opacity: 0.55; }
 #bk-root .bk-bubble--context :is(.bk-bubble-media, .bk-bubble-part, .bk-bubble-expr, .bk-bubble-badge, .bk-bubble-role) { display: none; }
 #bk-root .bk-bubble--context .bk-bubble-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: .875rem; }
-#bk-root [data-bk-small-pages] .bk-bubble--context .bk-bubble-text { -webkit-line-clamp: unset; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble { padding-block: .375rem; row-gap: .25rem; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-bubble-media { display: none; }
 #bk-root [data-bk-small-pages] .bk-page--tight .bk-aside-box { width: 100%; max-height: none; }
