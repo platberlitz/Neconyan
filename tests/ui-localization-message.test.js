@@ -361,7 +361,7 @@ describe('empty holes and Dialogue Colors localization', () => {
             ['ja-jp', '1件のメッセージの色を再適用しました（ホストがチャットの保存を確認しませんでした）。'],
             ['tr-tr', '1 mesaj yeniden renklendirildi; ana uygulama sohbet kaydını onaylamadı.'],
             ['it-it', 'Messaggi ricolorati: 1; l\'host non ha confermato il salvataggio della chat.'],
-            ['fr-fr', '1 message recoloré ; l\'hôte n\'a pas confirmé l\'enregistrement du chat.'],
+            ['fr-fr', '1 message recoloré\u00a0; l\'hôte n\'a pas confirmé l\'enregistrement du chat.'],
         ];
         for (const [language, expected] of recoloredCases) {
             const dictionary = loadShippedDictionary(language);
@@ -591,7 +591,7 @@ describe('M102a plural templates, Lorebook tooltip, and Pawthfinder diagnostics'
         expect(localizeString('Delete 3 selected agents?', loadShippedLocale('de-de').dictionary)).toBe('3 ausgewählte Agenten löschen?');
         expect(localizeString('Delete 3 selected agents?', loadShippedLocale('ko-kr').dictionary)).toBe('선택한 3개의 에이전트를 삭제할까요?');
         expect(localizeString('Added 3 lorebook entries to "Book".', loadShippedLocale('es-es').dictionary)).toBe('Se agregaron 3 entradas de lorebook a "Book".');
-        expect(localizeString('Delete 3 selected agents?', loadShippedLocale('fr-fr').dictionary)).toBe('Supprimer 3 agents sélectionnés ?');
+        expect(localizeString('Delete 3 selected agents?', loadShippedLocale('fr-fr').dictionary)).toBe('Supprimer 3 agents sélectionnés\u00a0?');
         expect(localizeString('Stored 3 snapshots; 2 failed.', loadShippedLocale('ru-ru').dictionary)).toBe('Сохранено снимков: 3; с ошибкой: 2.');
         expect(localizeString('Stored 3 snapshots; 2 failed.', loadShippedLocale('uk-ua').dictionary)).toBe('Збережено знімків: 3; не вдалося: 2.');
         expect(localizeString('Delete 3 selected agents?', loadShippedLocale('ar-sa').dictionary)).toBe('حذف الوكلاء المحددين (3)؟');
