@@ -282,7 +282,41 @@ for (const device of ['phone', 'desktop']) {
             const inStory = await notice.evaluate(card => Boolean(card.closest('.bk-manuscript')));
             const hostRoom = inStory ? await notice.evaluate(card => card.parentElement.getBoundingClientRect().height + (parseFloat(getComputedStyle(card.parentElement).marginBottom) || 0)) : 0;
             const active = pager.locator('.bk-page[data-bk-active="true"]');
-            const reading = await active.textContent();
+            const pageWords = () => pager.evaluate(root => {
+                const page = node => {
+                    const out = [];
+                    // Story words only: the ruling and controls can share the page without changing what is being read.
+                    for (const line of node.querySelectorAll('.bk-bubble:not([data-bk-context]) .bk-bubble-text')) {
+                        const walker = document.createTreeWalker(line, 4 /* NodeFilter.SHOW_TEXT */, {
+                            acceptNode(text) {
+                                const holder = text.parentElement;
+                                if (!holder || holder.closest('[hidden], .bk-bubble-part, .bk-sr-only')) return 2 /* NodeFilter.FILTER_REJECT */;
+                                // A hidden page is only off screen; hidden words inside this page are not read.
+                                const hidden = holder.closest('[aria-hidden="true"]');
+                                if (hidden && hidden !== line.closest('.bk-page')) return 2 /* NodeFilter.FILTER_REJECT */;
+                                return 1 /* NodeFilter.FILTER_ACCEPT */;
+                            },
+                        });
+                        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+                            for (const word of (text.nodeValue || '').trim().split(/\s+/)) if (word) out.push(word);
+                        }
+                    }
+                    return out;
+                };
+                const pages = [...root.querySelectorAll('.bk-page:not(.bk-page--choices)')];
+                const current = root.querySelector('.bk-page[data-bk-active="true"]');
+                const split = pages.map(page);
+                const index = pages.indexOf(current);
+                const activeStart = index < 0 ? -1 : split.slice(0, index).reduce((sum, list) => sum + list.length, 0);
+                return {
+                    pageCount: pages.length,
+                    activeIndex: Number(current?.dataset.bkPageIndex),
+                    activeStart,
+                    active: index < 0 ? (current ? page(current) : []) : split[index],
+                    all: split.flat(),
+                };
+            });
+            const beforeWords = await pageWords();
             // The unconstrained pager lies under the same page without its notice. Take it out and put it back in one layout pass before anything is clicked.
             const natural = inStory ? await page.evaluate(() => {
                 const card = document.querySelector('#bk-root .bk-table-notice .bk-storyteller-notice');
@@ -340,7 +374,21 @@ for (const device of ['phone', 'desktop']) {
                 expect(Math.abs(after.x - withNotice.x)).toBeLessThanOrEqual(1);
                 expect(Math.abs(after.width - withNotice.width)).toBeLessThanOrEqual(1);
             } else expect(after).toEqual(withNotice);
-            await expect(active).toHaveText(reading.trim());
+            await expect(active).toBeVisible();
+            const afterWords = await pageWords();
+            expect(beforeWords.all.length, 'the story holds its words').toBeGreaterThan(0);
+            expect(beforeWords.active.length, 'the reading page holds story words').toBeGreaterThan(0);
+            expect(beforeWords.activeStart, 'the reading page is one of the story pages').toBeGreaterThanOrEqual(0);
+            expect(afterWords.all, 'dismissing keeps every story word once and in order').toEqual(beforeWords.all);
+            expect(afterWords.activeStart, 'the active page still starts at the same words').toBe(beforeWords.activeStart);
+            if (!inStory) {
+                expect(afterWords.active, 'dismissing an overlay notice leaves the reading words exact and whole').toEqual(beforeWords.active);
+            } else {
+                expect(afterWords.active.slice(0, beforeWords.active.length), 'the reading words stay uninterrupted and in order').toEqual(beforeWords.active);
+                const added = afterWords.active.slice(beforeWords.active.length);
+                const next = afterWords.all.slice(beforeWords.activeStart + beforeWords.active.length, beforeWords.activeStart + afterWords.active.length);
+                expect(added, 'words added to the page are exactly the next words of the turn').toEqual(next);
+            }
             await goToChoicesPage(page, phone);
             await waitForChoices(page);
             await expect(notice).toHaveCount(0);
