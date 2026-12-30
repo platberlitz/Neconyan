@@ -1137,6 +1137,9 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         });
         return {
             media: matchMedia(query).matches,
+            pageIndex: page ? Number(page.dataset.bkPageIndex) : -1,
+            prosePresent: Boolean(page?.querySelector('.bk-bubble-text')?.textContent.trim()),
+            unread: Boolean(window.CSS?.highlights?.has?.('bk-unread')),
             pageHeight: page.clientHeight,
             pageScrollHeight: page.scrollHeight,
             pageScrollTop: page.scrollTop,
@@ -1161,10 +1164,39 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
             readerButtons: pager.querySelectorAll('.bk-reader button:not([hidden])').length,
         };
     }, COMPACT_NVL);
+    const settleReader = async (index, label) => {
+        await expect(active).toHaveAttribute('data-bk-page-index', String(index));
+        await page.waitForFunction(() => {
+            const open = document.querySelector('#bk-root .bk-page[data-bk-active="true"]');
+            const prose = open?.querySelector('.bk-bubble-text');
+            return Boolean(prose?.textContent.trim()) && !window.CSS?.highlights?.has?.('bk-unread');
+        });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const report = await compactReport();
+        expect(report.pageIndex, `${label}: the page with prose is active`).toBe(index);
+        expect(report.prosePresent, `${label}: the page still holds its text`).toBe(true);
+        expect(report.unread, `${label}: the reader has no hidden unread words`).toBe(false);
+    };
+    const checkPageEnd = async (index, label) => {
+        const top = await compactReport();
+        const scrolls = top.pageScrollHeight > top.pageHeight + 1;
+        if (scrolls) {
+            await active.evaluate(node => { node.scrollTo(0, node.scrollHeight); });
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        }
+        const end = await compactReport();
+        expect(end.pageIndex, `${label}: page ${index + 1} stays the open page while checking its end`).toBe(index);
+        expect(end.prosePresent, `${label}: page ${index + 1} still holds its text at its end`).toBe(true);
+        expect(end.unread, `${label}: page ${index + 1} has no hidden unread words at its end`).toBe(false);
+        if (scrolls) expect(end.pageScrollTop, `${label}: page ${index + 1} scrolls to its end`).toBeGreaterThan(0);
+        expect(end.linesReadable, `${label}: the words at the end of page ${index + 1} are readable`).toBeGreaterThan(0);
+        expect(end.lastLineVisible, `${label}: the last actual story line of page ${index + 1} is in view at the end of the page`).toBe(true);
+    };
     for (const zoom of ['100%', '150%']) {
         await show(800, 600, zoom, 'nvl-overlay');
         await expect(page.locator('#neconyan-workspace-rail')).toBeVisible();
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
+        await settleReader(0, `${zoom}, page 1`);
         await expect.poll(async () => (await compactReport()).faces, `${zoom}: a pictured character is visible`).toBeGreaterThan(0);
         await expect.poll(async () => (await compactReport()).linesReadable, `${zoom}: story words are laid out at the top of page 1`).toBeGreaterThan(0);
         const compact = await compactReport();
@@ -1189,12 +1221,7 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         expect(compact.readerButtons, `${zoom}: the reader controls are present below the page`).toBeGreaterThan(0);
         expect(compact.scrollTop, `${zoom}: the table starts at the top of the outer scroll`).toBe(0);
         // The end of the first page is reachable by scrolling the page itself.
-        await active.evaluate(node => { node.scrollTo(0, node.scrollHeight); });
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        const pageEnd = await compactReport();
-        expect(pageEnd.pageScrollTop, `${zoom}: the first page scrolls to its end`).toBeGreaterThan(0);
-        expect(pageEnd.linesReadable, `${zoom}: the words at the end of the page are readable`).toBeGreaterThan(0);
-        expect(pageEnd.lastLineVisible, `${zoom}: the last actual story line is in view at the end of the page`).toBe(true);
+        await checkPageEnd(0, zoom);
         await active.evaluate(node => { node.scrollTo(0, 0); });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const view = await left.locator('.bk-stage').boundingBox();
@@ -1245,11 +1272,18 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         const nextPoint = await centre(next);
         await page.mouse.click(nextPoint.x, nextPoint.y);
         await expect(active).toHaveAttribute('data-bk-page-index', '1');
+        await settleReader(1, `${zoom}, page 2`);
         await expect.poll(async () => (await compactReport()).linesReadable, `${zoom}, page 2: story words are readable`).toBeGreaterThan(0);
+        const pageTwo = await compactReport();
+        expect(pageTwo.pageIndex, `${zoom}, page 2: page 2 stays the open page while checking its words`).toBe(1);
+        expect(pageTwo.prosePresent, `${zoom}, page 2: page 2 still holds its text`).toBe(true);
+        expect(pageTwo.unread, `${zoom}, page 2: page 2 has no hidden unread words`).toBe(false);
+        await checkPageEnd(1, zoom);
         expect(await hit(previous), `${zoom}, page 2: Previous takes the pointer`).toBe('');
         const previousPoint = await centre(previous);
         await page.mouse.click(previousPoint.x, previousPoint.y);
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
+        await settleReader(0, `${zoom}, back on page 1`);
         await screenshot(page, info, `nvl-short-desktop-${parseInt(zoom)}`);
         const reader = left.locator('.bk-reader button:not([hidden])').first();
         await reader.scrollIntoViewIfNeeded();
