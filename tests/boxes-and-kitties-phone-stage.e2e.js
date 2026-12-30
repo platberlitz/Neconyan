@@ -1449,6 +1449,27 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             await box.evaluate(node => { node.style.maxHeight = 'none'; node.style.height = '80%'; });
             await expect(primary).toHaveAttribute('data-bk-lifted', '');
             await expect(primary).toHaveAttribute('data-bk-fit-glide', '');
+            await settleCssTransitions(page);
+            const placement = await primary.evaluate(slot => {
+                const img = slot.querySelector('img.bk-actor-sprite');
+                const vars = getComputedStyle(slot);
+                const sprite = getComputedStyle(img);
+                const shift = sprite.translate === 'none' ? [0, 0] : sprite.translate.split(' ').map(Number.parseFloat);
+                return {
+                    x: Number.parseFloat(vars.getPropertyValue('--bk-x')),
+                    y: Number.parseFloat(vars.getPropertyValue('--bk-y')),
+                    left: sprite.left,
+                    top: sprite.top,
+                    translate: [shift[0] || 0, shift[1] || 0],
+                    properties: sprite.transitionProperty,
+                };
+            });
+            expect(placement.left).toBe('0px');
+            expect(placement.top).toBe('0px');
+            expect(placement.translate[0]).toBeCloseTo(placement.x, 1);
+            expect(placement.translate[1]).toBeCloseTo(placement.y, 1);
+            expect(placement.properties).toContain('translate');
+            expect(placement.properties).not.toContain('inset');
             await box.evaluate(node => { node.style.height = '30%'; });
             await expect(primary).not.toHaveAttribute('data-bk-lifted');
             await expect(primary).toHaveAttribute('data-bk-fit-glide', '');

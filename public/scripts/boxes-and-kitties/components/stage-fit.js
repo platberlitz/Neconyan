@@ -464,8 +464,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             if (d.bkFit === 'head' && placed.get(slot) === who && !d.bkFitSig.endsWith(`|${lift}`)) d.bkFitGlide = '';
             else delete d.bkFitGlide;
             [fit.left, top - lift, fit.width, fit.height].forEach((v, n) => slot.style.setProperty(VARS[n], `${v}px`));
+            const sprite = slot.querySelector('.bk-actor-sprite');
+            if (sprite) sprite.style.translate = `${fit.left}px ${top - lift}px`;
             at[1] -= lift;
-            // A raised picture fades out behind the see-through box.
             const foot = (fit.cutout ? bounds?.maxY ?? 1 : 1) * fit.height;
             const fade = Math.min(64, Math.max(0, top - lift + foot - (over?.top ?? 0)));
             if (lift) d.bkLifted = '';

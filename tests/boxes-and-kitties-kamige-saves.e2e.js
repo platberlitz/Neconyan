@@ -1,4 +1,4 @@
-/* global document, window, MutationObserver */
+/* global document, getComputedStyle, window, MutationObserver */
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
@@ -242,12 +242,93 @@ for (const phone of [true, false]) {
         await press(page, slot(page, '1'), phone);
         await expect(asked(page)).toHaveText('Load this save?The ending you reached is kept. A roll already made stays the same.');
         await screenshot(page, info, `saves-ended-question-${size}`);
-        await answer(page, phone, 'Load save');
+        const [loadedSave] = await Promise.all([
+            page.waitForResponse(response => response.request().method() === 'POST' && /\/api\/boxes-and-kitties\/campaigns\/[^/]+\/load$/.test(new URL(response.url()).pathname)),
+            answer(page, phone, 'Load save'),
+        ]);
+        expect(loadedSave.ok()).toBe(true);
+        const activeId = (await loadedSave.json()).id;
+        expect(activeId).toBeTruthy();
         await expect(meta(page)).toHaveText(started, { timeout: 30000 });
         await settled(page);
         await goToChoicesPage(page, phone);
         await openMenu(page, phone, '.bk-menu-load-save');
         await expect(slot(page, '1')).toBeVisible();
+        await answer(page, phone, 'Close');
+
+        // A fresh page on the Hall has not loaded the kamige sheet yet: Load save must load it into the popup.
+        await page.reload();
+        await page.waitForFunction(() => window.durableFixtureAppReady === true, undefined, { timeout: 90000 });
+        await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
+        await openKamige(page);
+        await expect(page.locator('#bk-kamige-stylesheet')).toHaveCount(0);
+        const longTitle = 'Brass Seal in the Rain and a Very Long Unbroken Turn of Phrase '.repeat(2) + 'WithoutAnySpacesAtAllForWrapping';
+        const hallCard = page.locator(`${ROOT} .bk-card[data-campaign-id="${activeId}"]`);
+        const hallLoad = page.locator(`${ROOT} .bk-card-load-save[data-load-save-campaign-id="${activeId}"]`);
+        await expect(hallCard).toBeVisible();
+        await expect(hallLoad).toHaveCount(1);
+        let savesCall = null;
+        await page.route(/\/api\/boxes-and-kitties\/campaigns\/[^/]+\/saves$/, async route => {
+            savesCall = { method: route.request().method(), url: route.request().url(), status: 0 };
+            const response = await route.fetch();
+            savesCall.status = response.status();
+            const shelf = await response.json();
+            const entry = shelf.slots?.find(entry => entry.slot === '1');
+            if (!entry?.saved) throw new Error('The seeded save is missing from the response.');
+            entry.saved.sceneTitle = longTitle;
+            await route.fulfill({ response, json: shelf });
+        }, { times: 1 });
+        await press(page, hallLoad, phone);
+        await expect(page.locator(`dialog.popup[open] ${SAVES}`)).toBeVisible();
+        await expect(page.locator('#bk-kamige-stylesheet')).toHaveCount(1);
+        expect(savesCall).toBeTruthy();
+        expect(savesCall.method).toBe('GET');
+        expect(savesCall.status).toBe(200);
+        expect(new URL(savesCall.url).pathname).toBe(`/api/boxes-and-kitties/campaigns/${activeId}/saves`);
+        const layout = await page.evaluate(() => {
+            const dialogNode = document.querySelector('dialog.popup[open]');
+            const slotNode = dialogNode.querySelector('#bk-saves [data-bk-slot="1"]');
+            const rowNode = slotNode?.closest('li');
+            const binNode = [...(rowNode?.children ?? [])].find(node => node.classList.contains('bk-save-delete'));
+            const rows = [...dialogNode.querySelectorAll('#bk-saves li')].map(li => {
+                const control = [...li.children].find(node => node.classList.contains('bk-save-slot'));
+                const bin = [...li.children].find(node => node.classList.contains('bk-save-delete'));
+                return control ? { slot: control.dataset.bkSlot, paired: bin?.parentElement === li, label: bin?.getAttribute('aria-label') || '' } : null;
+            }).filter(Boolean);
+            const copy = slotNode.querySelector('.bk-save-copy');
+            const [label, scene, date] = [...copy.children];
+            const box = node => node.getBoundingClientRect();
+            const dialog = box(dialogNode);
+            const row = box(rowNode);
+            const main = box(slotNode);
+            const picture = box(slotNode.querySelector('.bk-save-picture'));
+            const text = box(copy);
+            const bin = box(binNode);
+            const insideText = child => child.left >= text.left - 1 && child.right <= text.right + 1 && child.right <= main.right - 1;
+            const insideDialog = child => child.left >= dialog.left - 1 && child.right <= dialog.right + 1;
+            return {
+                flex: getComputedStyle(slotNode).display,
+                column: getComputedStyle(copy).flexDirection,
+                wrap: getComputedStyle(scene).flexWrap,
+                separate: box(label).bottom <= box(scene).top + 1 && box(scene).bottom <= box(date).top + 1,
+                textInside: insideText(box(label)) && insideText(box(scene)) && insideText(box(date)),
+                sceneWraps: box(scene).height > box(scene.firstElementChild).height + 4,
+                slots: rows.map(item => item.slot),
+                rowsPaired: rows.length > 0 && rows.every(item => item.paired && item.label.startsWith('Delete ')),
+                slotInsideDialog: insideDialog(main) && slotNode.scrollWidth <= slotNode.clientWidth + 1,
+                rowInsideDialog: insideDialog(row),
+                binInsideDialog: insideDialog(bin),
+                dialogFits: dialogNode.scrollWidth <= dialogNode.clientWidth + 1 && dialog.left >= -1 && dialog.right <= window.innerWidth + 1,
+                pictureLeft: picture.left >= main.left && text.left >= picture.right,
+                deleteBeside: bin.left >= main.right && bin.width >= 44 && bin.height >= 44,
+                deleteLabel: binNode.getAttribute('aria-label'),
+                loadLabel: slotNode.textContent,
+            };
+        });
+        expect(layout).toMatchObject({ flex: 'flex', column: 'column', wrap: 'wrap', separate: true, textInside: true, sceneWraps: true, rowsPaired: true, slotInsideDialog: true, rowInsideDialog: true, binInsideDialog: true, dialogFits: true, pictureLeft: true, deleteBeside: true, deleteLabel: 'Delete Slot 1' });
+        expect(layout.slots).toContain('1');
+        expect(layout.loadLabel).toContain(longTitle);
+        await screenshot(page, info, `saves-hall-fresh-${size}`);
         await answer(page, phone, 'Close');
         if (record) console.log(`film ${size} at ${(Date.now() - filmed) / 1000}`);
         await page.context().close();

@@ -125,8 +125,10 @@ async function startSampler(page) {
                 if (slot.hidden || !img || getComputedStyle(slot).display === 'none') continue;
                 // Layout box without the speaking `scale`, which is deliberate emphasis, not a jump.
                 const box = slot.getBoundingClientRect();
-                const r = { left: box.left + img.offsetLeft, top: box.top + img.offsetTop, width: img.offsetWidth, height: img.offsetHeight };
-                const glide = img.getAnimations().some(a => /inset|left|top|width|height/.test(a.transitionProperty || ''));
+                const shifted = getComputedStyle(img).translate;
+                const [tx = 0, ty = 0] = !shifted || shifted === 'none' ? [] : shifted.split(' ').map(value => Number.parseFloat(value));
+                const r = { left: box.left + img.offsetLeft + tx, top: box.top + img.offsetTop + ty, width: img.offsetWidth, height: img.offsetHeight };
+                const glide = img.getAnimations().some(a => /translate|inset|left|top|width|height/.test(a.transitionProperty || ''));
                 s.samples.push({
                     action: s.action, page: pageIndex(), slot: slot.classList.contains('bk-actor-secondary') ? 'secondary' : 'primary',
                     speaker: slot.dataset.bkSpeaker || '', src: img.getAttribute('src') || '', fit: slot.dataset.bkFit || '',

@@ -20,12 +20,14 @@ export function followCampaign(api, id, handlers = {}) {
         const n = Number(e?.lastEventId);
         if (Number.isInteger(n) && n > lastCursor) lastCursor = n;
     };
+    const artPending = view => Number(view?.artJobs?.pendingCount) > 0;
     const deliver = (view, g = gen) => {
         if (closed || g !== gen || !view?.state || view.state.seq < lastSeq) return;
         lastSeq = view.state.seq;
         waiting = isWaiting(view);
         onProgress?.(view.storyteller?.progress || null);
         onView?.(view);
+        if (artPending(view)) schedule();
         if (view.state.status === 'archived') onSealed?.(view);
     };
     const schedule = () => {
@@ -49,7 +51,7 @@ export function followCampaign(api, id, handlers = {}) {
             if (err?.code === 'campaign_sealed') { onSealed?.(null); return; }
             if (err?.code === 'campaign_removed' || err?.status === 410) { onRemoved?.(id); return; }
         }
-        if (!view || isWaiting(view)) schedule();
+        if (!view || isWaiting(view) || artPending(view)) schedule();
     }
     function listen() {
         if (closed) return;

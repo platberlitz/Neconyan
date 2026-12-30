@@ -5,6 +5,7 @@ import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-
 import { paintActor } from '../shared/actor-art.js';
 import { personaNameOf, personaPortraitOf, personaSpriteArtOf, speakerOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
+import { canonicalNpcName } from '../shared/display-names.js';
 import { createStoryPages, latestTurn, shortLandscapeMedia } from './story-pages.js';
 import {
     choiceCountLabel,
@@ -30,8 +31,11 @@ const DRAWER_TITLES = Object.freeze({ journal: 'Journal', items: 'Items', chatro
 
 function namesFor(view) {
     const names = {};
+    for (const person of Object.values(view.state?.register?.people || {})) {
+        if (person?.id && person?.name) names[person.id] = canonicalNpcName(person.name, person.id);
+    }
     for (const item of view.state?.sheet?.inventory || []) names[item.key] = item.name;
-    for (const npc of [...(view.state?.npcs || []), ...(view.state?.adventure?.targets?.npcs || [])]) names[npc.id] = npc.name;
+    for (const npc of [...(view.state?.npcs || []), ...(view.state?.adventure?.targets?.npcs || [])]) names[npc.id] = canonicalNpcName(npc.name, npc.id);
     for (const m of [...(view.state?.party?.active || []), ...(view.state?.party?.reserve || [])]) {
         if (m?.name) { names[m.id] = m.name; if (m.castId) names[m.castId] = m.name; }
     }
@@ -754,6 +758,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         actions.sealed(view.id, view);
     }
 
+    function paintArtBadge(pending) {
+        artBadge.hidden = pending <= 0;
+        artBadge.textContent = pending > 1 ? `Drawing art (${pending})` : 'Drawing art...';
+        if (topbar.isConnected) fitTopbar();
+    }
+
     function renderTop() {
         const state = view.state;
         topTitle.textContent = view.world?.title || view.title || 'Boxes & Kitties';
@@ -765,9 +775,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         scene?.nameChapter(topMeta, act, state.turn, round);
         topClocks.textContent = clockLine('Doom', state.clocks?.doom);
         topClocks.dataset.bkSurface = clockUrgent(state.clocks?.doom) ? 'true' : 'false';
-        const artPending = Number(view.artJobs?.pendingCount) || 0;
-        artBadge.hidden = artPending <= 0;
-        artBadge.textContent = artPending > 1 ? `Drawing art (${artPending})` : 'Drawing art...';
+        paintArtBadge(Number(view.artJobs?.pendingCount) || 0);
         const continuedFromSave = Boolean(view.frozen?.origin?.continuedFromSave || view.save?.continuedFromSave);
         tierBadge.textContent = tierDisplayLabel(view.frozen?.tier, { kittyless, continuedFromSave });
         tierBadge.dataset.bkTier = view.frozen?.tier || '';
@@ -1515,6 +1523,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const sameState = stateKey === renderedStateKey;
         view = next;
         renderedStateKey = stateKey;
+        paintArtBadge(Number(view.artJobs?.pendingCount) || 0);
         renderNotice();
         syncMoment();
         hearing?.refresh();
@@ -1616,11 +1625,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onArtProgress: info => {
             if (destroyed || !info) return;
             const pending = Number(info.pendingCount) || 0;
-            artBadge.hidden = pending <= 0;
-            artBadge.textContent = pending > 1 ? `Drawing art (${pending})` : 'Drawing art...';
+            paintArtBadge(pending);
+            if (pending > 0 || info.status === 'done' || info.status === 'failed') follower?.poke();
             if (info.status === 'done') {
                 say('New artwork is ready.');
-                follower?.poke();
             } else if (info.status === 'failed' && info.error) {
                 say(info.error);
             }

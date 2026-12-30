@@ -732,11 +732,12 @@ for (const phone of [true, false]) {
     test(`${phone ? 'phone' : 'desktop'} table stays inside the screen while art is drawing`, async ({ app }, info) => {
         test.setTimeout(phone ? 420000 : 240000);
         const { page } = await openAccount(app, { phone });
+        let pending = 2;
         await page.route(url => /\/api\/boxes-and-kitties\/campaigns\/[^/]+$/.test(url.pathname), async route => {
             if (route.request().method() !== 'GET') return route.continue();
             const response = await route.fetch();
             const body = await response.json();
-            body.artJobs = { ...(body.artJobs || {}), pendingCount: 2 };
+            body.artJobs = { ...(body.artJobs || {}), pendingCount: pending };
             await route.fulfill({ response, json: body });
         });
         await openMode(page);
@@ -767,6 +768,12 @@ for (const phone of [true, false]) {
             expect(fit.menuRight, detail).toBeLessThanOrEqual(fit.width);
             if (phone) expect(fit.viewWidth, detail).toBe(fit.width);
         }
+        pending = 3;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toHaveText('Drawing art (3)', { timeout: 8000 });
+        pending = 0;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toBeHidden({ timeout: 8000 });
         await saveScreen(page, info, `${phone ? 'phone' : 'desktop'}-art-badge-topbar`);
     });
 }
