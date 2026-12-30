@@ -19,7 +19,7 @@
 #bk-root .bk-actor-slot .bk-actor-sprite { display: block; max-width: 100%; max-height: 100%; width: auto; height: 100%; object-fit: contain; object-position: 50% 100%; transform-origin: 50% 15%; filter: drop-shadow(0 6px 12px color-mix(in oklch, var(--bk-dark) 50%, transparent)); transition: filter var(--bk-focus-ms) var(--bk-ease), scale var(--bk-focus-ms) var(--bk-ease) }
 #bk-root .bk-actor-slot[data-bk-fit] { inset: 0; width: auto; height: auto; max-height: none; translate: none; display: block }
 #bk-root .bk-actor-slot[data-bk-fit] .bk-actor-sprite { position: absolute; inset: var(--bk-y) auto auto var(--bk-x); width: var(--bk-w); height: auto; max-width: none; max-height: none; translate: none }
-#bk-root [data-bk-lifted] > .bk-actor-sprite { mask-image: linear-gradient(rgb(0 0 0) var(--bk-fade), transparent var(--bk-foot)) }
+#bk-root [data-bk-lifted]>.bk-actor-sprite { mask-image: linear-gradient(rgb(0 0 0) var(--bk-fade), transparent var(--bk-foot)) }
 #bk-root .bk-actor-slot[data-bk-fit='pending'] { opacity: 0; transition: none }
 #bk-root [data-bk-fit-glide] > .bk-actor-sprite { transition: filter var(--bk-focus-ms) var(--bk-ease), scale var(--bk-focus-ms) var(--bk-ease), inset 240ms var(--bk-ease), width 240ms var(--bk-ease), height 240ms var(--bk-ease) }
 #bk-root .bk-actor-slot[data-bk-cutout='false'] .bk-actor-sprite { box-sizing: border-box; height: var(--bk-h); object-fit: cover; object-position: 50% 20%; border: 4px solid rgb(243 234 216); border-radius: 6px; rotate: -2deg; background: var(--bk-stage-dark); box-shadow: 0 10px 22px rgb(0 0 0 / 0.55) }
@@ -156,8 +156,8 @@
  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-pager-bar button { padding-inline: .25rem; }
  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-roll-sum { flex-wrap: wrap; white-space: normal; }
  @container bk-reading (width < calc(999rem - 15984px)) {
-  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-page .bk-bubble { grid-template-columns: 2.5rem minmax(0, 1fr); gap: .375rem; }
-  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-page .bk-bubble-media { width: 2.5rem; height: 2.5rem; }
+  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-page .bk-bubble { grid-template-columns: 2.5rem minmax(0, 1fr); gap: .375rem; }
+  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-page .bk-bubble-media { width: 2.5rem; height: 2.5rem; }
  }
 }
 @media not all and (max-width: 768px) {
