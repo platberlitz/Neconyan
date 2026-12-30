@@ -1,0 +1,1 @@
+The French interface has been read through and corrected: it says "vous" instead of "tu", a character card is always a **fiche**, a greeting a **message d'accueil**, and help texts name buttons as they appear on screen. **Meownuscript** is not included yet.
