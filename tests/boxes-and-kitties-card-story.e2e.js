@@ -100,12 +100,14 @@ const editOriel = (app, greetings) => fs.writeFileSync(
 const row = (page, words) => page.locator(`${PAGE} label.bk-accept`).filter({ hasText: words });
 const pick = (page, name) => page.locator(`${PAGE} .bk-cast-picker-option`).filter({ hasText: name });
 
-/** Waits until somebody stands on the stage and every picture there has loaded. */
+/** Waits until somebody with a picture stands on the stage and every picture there has loaded. */
 const stageFilled = page => expect.poll(() => page.locator(`${ROOT} .bk-actor-slot:not([hidden])`).evaluateAll(slots => {
     const loaded = image => Boolean(image?.complete && image.naturalWidth > 0);
     // The spare place beside a lone figure is left out by the stylesheet, not by [hidden].
     const shown = slots.filter(slot => slot.getClientRects().length > 0 && Number(window.getComputedStyle(slot).opacity) > 0);
-    return shown.length > 0 && shown.every(slot => loaded(slot.querySelector('img')));
+    // The Persona without art stands as an initials badge, which has no picture to load.
+    const pictures = shown.filter(slot => !slot.dataset.bkInitials);
+    return pictures.length > 0 && pictures.every(slot => loaded(slot.querySelector('img')));
 }), 'somebody stands on the stage, with a picture that has loaded').toBe(true);
 
 /** Turns the story's pages until these words are on the open one. */
