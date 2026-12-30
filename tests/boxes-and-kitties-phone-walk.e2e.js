@@ -341,16 +341,15 @@ async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop
         if (turn && noticed === 'checks') {
             json.storyteller = { ...json.storyteller, notice: { step: 'action', reason: 'checks_failed', detail: '', route: { attempts: [{ label: 'Current chat connection', reason: 'checks_failed' }] } } };
             Object.assign(json.state.scene, { title: 'The thirteenth fork', locationName: 'Bus Stop Shop' });
-            // Deal any missing fixture cards so this walk always reads both long choices.
-            if (kind === 'kamige') {
-                const offered = json.state.choices?.offered ?? [];
-                const missing = CHOICES.slice(offered.length).map((text, i) => ({ ...CARD, id: `walk-${offered.length + i + 1}`, text }));
-                json.state.choices = { ...json.state.choices, offered: [...offered, ...missing] };
-            }
-            (json.state.choices?.offered ?? []).slice(0, CHOICES.length).forEach((choice, i) => { choice.text = CHOICES[i]; });
-            if (dealt && json.state.choices) {
+            // Keep exactly the fixture cards: two long choices, then Fight only when it is dealt.
+            json.state.choices ??= {};
+            const offered = json.state.choices.offered ?? [];
+            json.state.choices.offered = CHOICES.map((text, i) => ({ ...CARD, ...offered[i], id: offered[i]?.id ?? `walk-${i + 1}`, text }));
+            if (dealt) {
                 Object.assign(json.state.choices, { encounter: FIGHT, turnRerollsUsed: 0 });
                 delete json.state.choices.rerollsLeft;
+            } else {
+                delete json.state.choices.encounter;
             }
         }
         await route.fulfill({ response, json });
@@ -785,10 +784,11 @@ test('NVL Overlay leaves the ruling, story and pager clear of a default action n
 
     async function turn(button) {
         // A normal wheel scroll must reach the button; clicking a locator would scroll it into view for us.
-        const paper = left.locator('.bk-manuscript');
-        const box = await paper.boundingBox();
+        // Wheel over the stage beside the story, as the outer table scroller receives it, not the story page's own scroller.
+        const stage = left.locator('.bk-stage');
+        const box = await stage.boundingBox();
         const viewport = page.viewportSize();
-        await page.mouse.move(box.x + box.width / 2, Math.max(1, Math.min(viewport.height - 12, box.y + box.height / 2)));
+        await page.mouse.move(box.x + box.width * 0.9, Math.max(1, Math.min(viewport.height - 12, box.y + box.height * 0.25)));
         let point;
         for (let attempt = 0; attempt < 6; attempt++) {
             point = await button.evaluate(element => {
