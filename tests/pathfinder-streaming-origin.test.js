@@ -267,6 +267,32 @@ describe('streaming message origin', () => {
         expect(context.addOneMessage).not.toHaveBeenCalled();
     });
 
+    test('a normal reply leaves the saved tool history record untouched', async () => {
+        const { context } = await stream();
+        const toolRecord = { name: 'System', is_system: true, is_user: false, mes: 'Tool calls',
+            extra: { isSmallSys: true, api: 'openai', model: 'model', tool_invocations: [
+                { id: 'call-picture', name: 'generate_image', parameters: '{"prompt":"harbour"}', result: 'Shown in the chat.' },
+            ] } };
+        context.chat = [toolRecord];
+        Object.assign(context, {
+            name2: 'Assistant', generation_started: new Date(), selected_group: null, characters: [], this_chid: 0,
+            getMessageTimeStamp: () => 'now', getGeneratingApi: () => 'openai', getGeneratingModel: () => 'model', getCurrentReasoningEffort: () => null,
+            processImageAttachment: async () => {}, addOneMessage: jest.fn(), statMesProcess() {}, parseReasoningInSwipes() {},
+            event_types: { MESSAGE_RECEIVED: 'message', CHARACTER_MESSAGE_RENDERED: 'rendered' },
+        });
+        vm.runInContext(source.match(/^export (async function saveReply\([\s\S]*?^})/m)[1], context);
+        const before = structuredClone(toolRecord);
+        await context.saveReply({ type: 'normal', getMessage: 'Next reply' });
+        expect(context.chat[0]).toEqual(before);
+        expect(context.chat[1]).toMatchObject({ mes: 'Next reply', is_user: false, extra: { reasoning: '' } });
+        const reply = { name: 'Assistant', is_user: false, mes: 'Old', swipes: ['Old'], swipe_id: 0, extra: {} };
+        context.chat = [structuredClone(toolRecord), reply];
+        await context.saveReply({ type: 'swipe', getMessage: 'Replacement', swipes: ['Old'] });
+        expect(context.chat[0]).toEqual(before);
+        expect(context.chat[1].extra.reasoning).toBe('');
+        expect(context.chat[1].mes).toBe('Replacement');
+    });
+
     test('does not let delayed reasoning completion repaint a different chat', async () => {
         const { context, processor, reasoningDomWrite } = await stream();
         let release;

@@ -425,7 +425,8 @@ function buildPromptHistory(records, { reasoningInPrompt = false, reasoning = nu
                 || record.is_system !== true || record.is_user !== false || typeof record.mes !== 'string'
                 || !signaturePolicy && (record.extra.api !== toolSource || record.extra.model !== toolModel)
                 || Object.keys(record).some(key => !['name', 'force_avatar', 'is_system', 'is_user', 'mes', 'extra', 'send_date', 'mewmory_id'].includes(key))
-                || Object.keys(record.extra).some(key => !['isSmallSys', 'tool_invocations', 'api', 'model'].includes(key))
+                || Object.keys(record.extra).some(key => !['isSmallSys', 'tool_invocations', 'api', 'model', 'reasoning'].includes(key))
+                || record.extra.reasoning !== undefined && typeof record.extra.reasoning !== 'string'
                 || calls.some(call => !call || typeof call.id !== 'string' || !call.id || call.id.length > 256
                     || typeof call.name !== 'string' || !call.name || call.name.length > 256
                     || typeof call.parameters !== 'string' || typeof call.result !== 'string'

@@ -95,7 +95,21 @@ async function chatState(page) {
     return page.evaluate(async () => (await import('/script.js')).chat.map(message => ({
         mes: message.mes, is_user: message.is_user, is_system: message.is_system,
         media: message.extra?.media || [], tool: Boolean(message.extra?.tool_invocations),
+        reasoning: message.extra?.reasoning,
     })));
+}
+
+async function chooseReplies(page, value) {
+    await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
+    await page.locator('.sb-settings-tab-btn[data-tab="advanced"]').click();
+    const select = page.locator('#reply_generation_location');
+    if (!(await select.isVisible())) await page.locator('#sb-reply-display-drawer > .inline-drawer-header').click();
+    await expect(select).toBeVisible();
+    const saved = page.waitForResponse(response => response.url().endsWith('/api/settings/save')
+        && response.request().postDataJSON()?.power_user?.reply_generation_location === value);
+    await select.selectOption(value);
+    expect((await saved).ok()).toBe(true);
+    await page.locator('#user-settings-block .sb-shell-close').click();
 }
 
 for (const phone of [false, true]) {
@@ -751,6 +765,76 @@ test('desktop a server Roleplay reply carries the tool picture inline', async ({
     await media.evaluate(img => img.decode());
     await expect(page.locator('#chat .tool-reply-steps')).toHaveCount(0);
     await shot(page, 'desktop-roleplay-server');
+});
+
+test('desktop a server reply continues after a browser image tool turn, an old reasoning marker and reload', async ({ app }) => {
+    const { account, images } = await toolAccount(app);
+    const page = await openChat(account);
+    const submissions = [];
+    page.on('request', request => { if (request.url().endsWith('/api/roleplay/workflow/submit')) submissions.push(request.url()); });
+    const input = page.locator('#send_textarea');
+    await input.fill('Can I see what you drew?');
+    await input.press('Enter');
+    await expect(page.locator('#chat .mes[mesid]').last().locator('.mes_text')).toHaveText(REPLY, { timeout: 60000 });
+    expect(images.calls).toHaveLength(1);
+    expect(submissions).toEqual([]);
+    const afterTool = await chatState(page);
+    const toolRow = afterTool.find(message => message.tool);
+    expect(toolRow, JSON.stringify(afterTool)).toBeTruthy();
+    expect(toolRow.reasoning).toBeUndefined();
+    expect(afterTool.some(message => message.media.some(media => media.source === 'generated'))).toBe(true);
+    // Existing chats saved before the fix carry the harmless empty marker the old page wrote onto the tool record.
+    await page.evaluate(async () => {
+        const core = await import('/script.js');
+        const row = core.chat.find(message => message.extra?.tool_invocations);
+        row.extra.reasoning = '';
+        await core.saveChatConditional();
+    });
+    await chooseReplies(page, 'server');
+    const next = 'She turns the page to the next sketch.';
+    app.provider.mode.reply = { choices: [{ index: 0, message: { role: 'assistant', content: next }, finish_reason: 'stop' }] };
+    const accepted = page.waitForResponse(response => response.url().endsWith('/api/roleplay/workflow/submit') && response.status() !== 409);
+    await input.fill('What happens next?');
+    await input.press('Enter');
+    const response = await accepted;
+    expect(response.ok(), await response.text()).toBe(true);
+    await account.settled((await response.json()).jobId);
+    await expect(page.locator('#chat .mes[mesid]').last().locator('.mes_text')).toHaveText(next, { timeout: 60000 });
+    await expect(page.locator('.toast-error')).toHaveCount(0);
+    const afterServer = await chatState(page);
+    expect(afterServer.filter(message => message.media.some(media => media.source === 'generated'))).toHaveLength(1);
+    expect(afterServer.find(message => message.tool)?.reasoning).toBe('');
+    expect(afterServer.find(message => message.tool)?.mes).toContain('The picture is now shown in the chat');
+    expect(afterServer.map(message => message.mes)).toEqual(expect.arrayContaining([
+        'Can I see what you drew?', 'Generated image', REPLY, 'What happens next?', next,
+    ]));
+    const chatId = await page.evaluate(async () => (await import('/script.js')).getCurrentChatId());
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'), undefined, { timeout: 120000 });
+    await page.evaluate(async ({ avatar, chatId }) => {
+        const core = await import('/script.js');
+        await core.getCharacters();
+        await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+        if (core.getCurrentChatId() !== chatId) await core.openCharacterChat(chatId);
+    }, { avatar: account.avatar, chatId });
+    await expect(page.locator('#chat .mes[mesid]').last().locator('.mes_text')).toHaveText(next, { timeout: 60000 });
+    const afterReload = 'The sketchbook closes gently.';
+    app.provider.mode.reply = { choices: [{ index: 0, message: { role: 'assistant', content: afterReload }, finish_reason: 'stop' }] };
+    const reloadedAccepted = page.waitForResponse(r => r.url().endsWith('/api/roleplay/workflow/submit') && r.status() !== 409);
+    await page.locator('#send_textarea').fill('And after that?');
+    await page.locator('#send_textarea').press('Enter');
+    const reloadedResponse = await reloadedAccepted;
+    expect(reloadedResponse.ok(), await reloadedResponse.text()).toBe(true);
+    await account.settled((await reloadedResponse.json()).jobId);
+    await expect(page.locator('#chat .mes[mesid]').last().locator('.mes_text')).toHaveText(afterReload, { timeout: 60000 });
+    await expect(page.locator('.toast-error')).toHaveCount(0);
+    const finalState = await chatState(page);
+    expect(finalState.filter(message => message.media.some(media => media.source === 'generated'))).toHaveLength(1);
+    expect(finalState.find(message => message.tool)?.reasoning).toBe('');
+    expect(finalState.map(message => message.mes)).toEqual(expect.arrayContaining([
+        'Can I see what you drew?', 'Generated image', REPLY, 'What happens next?', next, 'And after that?', afterReload,
+    ]));
+    await expect(page.locator('#chat .mes[mesid] img.mes_img').first()).toBeVisible();
 });
 
 for (const phone of [false, true]) {
