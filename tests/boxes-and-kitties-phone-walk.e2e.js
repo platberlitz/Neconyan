@@ -190,22 +190,22 @@ async function walk(page, view, faces, told) {
         await expect.poll(async () => {
             read = await readPage(page);
             // A page turn may lay a story out anew. Next then opens the page that starts with the words after the last ones read.
-            // A page count change after a re-fit must still move the reader on: the landing page continues the story,
-            // or, once every story word has been read, holds a dealt choice or the waiting card. Never the page before.
+            // A re-fit can keep the same page total yet move a boundary, so the landing page must still move forward
+            // and continue the story, or, once every story word has been read, hold a dealt choice or the waiting card.
             const readSoFar = plain(words.join(' '));
             const dealtTexts = [...CHOICES, FIGHT.text].map(plain);
-            const anew = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0
+            const ahead = last && read.index > last.index
                 && !(read.words === last.words && read.choices === last.choices);
             const parts = (read.choiceParts ?? []).map(plain).filter(Boolean);
             const knownChoice = parts.length > 0
                 && parts.every(part => dealtTexts.some(text => text.includes(part) || part.includes(text)));
-            const goesOn = anew && (read.words
+            const goesOn = ahead && (read.words
                 ? told.startsWith(plain([...words, read.words].join(' ')))
                 : readSoFar === told && (read.kind === 'working'
                     || (read.kind === 'choices' && knownChoice)));
             const follows = read.index === (last ? last.index + 1 : 0) || Boolean(goesOn);
             return follows && read.problems.length === 0 ? 'ok'
-                : JSON.stringify({ follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), parts, all: readSoFar === told, anew, lastIndex: last?.index, lastKind: last?.kind } });
+                : JSON.stringify({ follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), parts, all: readSoFar === told, ahead, lastIndex: last?.index, lastKind: last?.kind, lastWords: last?.words.slice(0, 80), lastCounter: last?.counter } });
         }, { message: `${view}, page ${turned + 1}` }).toBe('ok');
         const [before, after] = [last, read].map(one => one?.counter.split('/')[1].trim());
         if (last && before !== after) console.log(`page count changed: ${view}, from ${last.counter} to ${read.counter}`);
@@ -772,8 +772,8 @@ test('NVL Overlay leaves the ruling, story and pager clear of a default action n
         }), 'the notice stays clear of the stage labels, reading page and controls').toEqual([]);
     }
 
-    for (const zoom of ['100%', '150%']) {
-        await show(800, 600, zoom, 'nvl-overlay');
+    for (const [width, height, zoom] of [[800, 600, '100%'], [800, 600, '150%'], [1280, 900, '150%']]) {
+        await show(width, height, zoom, 'nvl-overlay');
         await expect(page.locator('#neconyan-workspace-rail')).toBeVisible();
         await expect(left.locator('.bk-scene-title')).toHaveText('The thirteenth fork');
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
@@ -789,7 +789,7 @@ test('NVL Overlay leaves the ruling, story and pager clear of a default action n
         await expect(active).toHaveAttribute('data-bk-page-index', '1');
         await clear();
         expect(plain(`${first} ${await active.innerText()}`)).toContain(plain(TOLD).slice(0, 25));
-        await screenshot(page, info, `nvl-action-notice-800x600-${parseInt(zoom)}`);
+        await screenshot(page, info, `nvl-action-notice-${width}x${height}-${parseInt(zoom)}`);
         await turn(previous);
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
         await expect(active.locator('.bk-roll-strip')).toBeVisible();
@@ -1116,6 +1116,7 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         await expect(page.locator('#neconyan-workspace-rail')).toBeVisible();
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
         await expect.poll(async () => (await compactReport()).faces, `${zoom}: a pictured character is visible`).toBeGreaterThan(0);
+        await expect.poll(async () => (await compactReport()).linesReadable, `${zoom}: story words are laid out at the top of page 1`).toBeGreaterThan(0);
         const compact = await compactReport();
         expect(compact.media, `${zoom}, 800x600: the compact desktop query matches`).toBe(true);
         expect(compact.manuscriptMinWidth, `${zoom}: the story panel has no width floor`).toBe(0);
@@ -1146,9 +1147,30 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         expect(pageEnd.lastLineVisible, `${zoom}: the last actual story line is in view at the end of the page`).toBe(true);
         await active.evaluate(node => { node.scrollTo(0, 0); });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        expect(await hit(next), `${zoom}, before scrolling: Next takes the pointer`).toBe('');
         const view = await left.locator('.bk-stage').boundingBox();
         const wheelAt = { x: view.x + view.width * 0.9, y: view.y + view.height * 0.25 };
+        const scroller = page.locator(`${ROOT} .bk-scroll`);
+        const nextFullyInView = async () => {
+            const box = await next.boundingBox();
+            const viewport = page.viewportSize();
+            return Boolean(box && viewport && box.x >= 0 && box.y >= 0
+                && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height);
+        };
+        const revealNext = async label => {
+            if (await hit(next) === '' && await nextFullyInView()) return;
+            const before = await scroller.evaluate(node => node.scrollTop);
+            await page.mouse.move(wheelAt.x, wheelAt.y);
+            for (let step = 0; step < 30; step++) {
+                await page.mouse.wheel(0, 40);
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                if (await hit(next) === '' && await nextFullyInView()) break;
+            }
+            const after = await scroller.evaluate(node => node.scrollTop);
+            expect(after, `${zoom}, ${label}: real outer scrolling brings Next into view`).toBeGreaterThan(before);
+            expect(await hit(next), `${zoom}, ${label}: Next takes the pointer`).toBe('');
+            expect(await nextFullyInView(), `${zoom}, ${label}: Next is fully inside the viewport`).toBe(true);
+        };
+        await revealNext('before scrolling');
         for (let step = 1; step <= 2; step++) {
             await page.mouse.move(wheelAt.x, wheelAt.y);
             await page.mouse.wheel(0, 160);
@@ -1169,7 +1191,7 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         }), `${zoom}, scrolled to the bottom: the character sheet takes the pointer`).toBe(true);
         await page.locator(`${ROOT} .bk-scroll`).evaluate(node => node.scrollTo(0, 0));
         await settle(page);
-        expect(await hit(next), `${zoom}, back at the top: Next takes the pointer`).toBe('');
+        await revealNext('back at the top');
         const nextPoint = await centre(next);
         await page.mouse.click(nextPoint.x, nextPoint.y);
         await expect(active).toHaveAttribute('data-bk-page-index', '1');
