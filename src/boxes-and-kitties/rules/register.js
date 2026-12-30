@@ -1,4 +1,5 @@
 import { ACT_HP_FACTOR, BATTLE_TIERS, ENEMY_TEMPLATES } from './tables/battle-v1.js';
+import { speakerDisplayName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 // The Campaign Register (plan 5.4): the live list of the people, places, foes,
 // clocks, facts and things an own-world campaign has met. The model proposes
@@ -88,7 +89,7 @@ function personFields(data) {
 
 const CHECKS = {
     'npc.introduced'(register, data, ctx) {
-        const name = text(data.name, REGISTER_LIMITS.name);
+        const name = speakerDisplayName(text(data.name, REGISTER_LIMITS.name));
         const id = registerId(data.id || name);
         if (!name || !id) return fail('no-name');
         if (RESERVED_IDS.has(id)) return fail('reserved-id');
@@ -262,7 +263,7 @@ export function parseRegisterLines(source, register = emptyCampaignRegister()) {
         const parts = match[2].split('|').map(part => part.trim());
         switch (type) {
             case 'npc.introduced':
-                out.push({ type, data: { name: parts[0], role: parts[1], look: parts[2], manner: parts[3] } });
+                out.push({ type, data: { name: speakerDisplayName(parts[0] ?? ''), role: parts[1], look: parts[2], manner: parts[3] } });
                 break;
             case 'npc.updated':
                 out.push({ type, data: { id: byName(register.people, parts[0]), manner: parts[1] } });
@@ -301,7 +302,7 @@ export function implicitIntroductions(lines, register, known = {}) {
         if (line?.tag !== 'say' && line?.tag !== 'aside') continue;
         const id = String(line.speaker ?? '');
         if (!id || RESERVED_IDS.has(id) || Object.hasOwn(known, id) || register?.people?.[id] || seen.has(id)) continue;
-        const name = text(line.speakerName, REGISTER_LIMITS.name);
+        const name = speakerDisplayName(text(line.speakerName, REGISTER_LIMITS.name));
         if (!name) continue;
         seen.add(id);
         out.push({ type: 'npc.introduced', data: { id, name, implicit: true } });

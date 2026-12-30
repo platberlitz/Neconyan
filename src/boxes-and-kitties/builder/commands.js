@@ -21,6 +21,7 @@ import { readStyles, resolveStyle } from '../store/chatroom-styles.js';
 import { StoreError, archiveDir, campaignDir, isCampaignId, newId } from '../store/paths.js';
 import { readUserScenario } from '../store/user-scenarios.js';
 import { kamigeSurprise } from '../surprise.js';
+import { syncMeterNamesFromInterview } from '../../../public/scripts/boxes-and-kitties/shared/meter-names.js';
 import { worldgenInput } from '../worldgen/run.js';
 import { slotSkill } from '../worldgen/stock.js';
 import { readCardSource, readLibraryCard } from './card-source.js';
@@ -664,10 +665,17 @@ function sealedCampaignPatch(next, body) {
     return next;
 }
 
+function withSyncedMeterNames(build, previousInterview) {
+    if (build?.kind !== 'kamige' || !build.brief?.kamige?.meters?.length || !build.interview) return build;
+    const synced = syncMeterNamesFromInterview(build.brief.kamige.meters, build.interview, previousInterview, { onlyChanged: true });
+    if (!synced.changed) return build;
+    return { ...build, brief: { ...build.brief, kamige: { ...build.brief.kamige, meters: synced.meters } } };
+}
+
 /** Lays the screen's changes over a sealed build: the brief, the answers and the setup choices only. */
 function sealedPatch(current, body, extra = {}) {
     if (body.title !== undefined || body.parts !== undefined) throw sealedError();
-    const next = clone(current);
+    let next = clone(current);
     if (body.brief !== undefined) {
         const settings = current.brief.kamige;
         next.brief = settings ? { ...body.brief, kamige: { ...body.brief.kamige, ...(settings.bonded ? { bonded: settings.bonded } : {}) } } : body.brief;
@@ -678,7 +686,7 @@ function sealedPatch(current, body, extra = {}) {
         const secrets = sealedSecrets(current, extra);
         next.interview = patchSealedInterview(current.interview, body.interview, secrets);
     }
-    return next;
+    return withSyncedMeterNames(next, current.interview);
 }
 
 /** A pending decision only applies when the saved check still names the same subject, card version, trait and words. */
@@ -737,6 +745,7 @@ function openPatch(saved, body, at, notices = [], castOf = undefined) {
         next = setPart(next, part, change.value, { by: { kind: 'player', label: '' }, at, basis: basisFor(next, part) });
     }
     for (const part of partIds) if (changes[part]?.locked === true) next = setLock(next, part, true);
+    if (current.kind === 'kamige') next = withSyncedMeterNames(next, current.interview);
     const adjusted = current.kind === 'kamige' ? withMeters(withRenames(withKeys(next, current), current), current, notices, castOf) : next;
     assertLockedUnchanged(next, adjusted);
     return markStale(withSceneBasis(adjusted, current));

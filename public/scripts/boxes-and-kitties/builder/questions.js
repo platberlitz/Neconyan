@@ -5,7 +5,9 @@
 import { button, h, sectionTitle } from '../ui.js';
 import { reasonClause } from '../components/storyteller.js';
 import { spriteUrl } from '../shared/gm-face.js';
+import { syncMeterNamesFromInterview } from '../shared/meter-names.js';
 import { note } from './fields.js';
+import { settings as kamigeFormSettings, setBrief } from './kamige-form.js';
 
 const NO_GM = 'Pick a Game Master and they will ask the questions.';
 const TRAITS = Object.freeze({ name: 'Name', looks: 'Looks', personality: 'Personality', history: 'History', relationships: 'Relationships', speech: 'How they talk', abilities: 'Abilities' });
@@ -40,10 +42,18 @@ export function renderTab(_id, ctx) {
     // A question shown as waiting stays there while the tab is open, so typing never moves it.
     const shownOpen = new Set();
     let shape = '';
+    const syncMeterNames = (next, before) => {
+        if (!ctx.shell && !state.brief()?.kamige) return;
+        const meters = kamigeFormSettings(state)?.meters;
+        const synced = syncMeterNamesFromInterview(meters, next, before, { onlyChanged: true });
+        if (synced.changed) setBrief(state, { meters: synced.meters });
+    };
     const change = fn => {
-        const next = JSON.parse(JSON.stringify(state.interview()));
+        const before = JSON.parse(JSON.stringify(state.interview()));
+        const next = JSON.parse(JSON.stringify(before));
         fn(next);
         state.editInterview(next);
+        syncMeterNames(next, before);
     };
 
     function questionCard(round, question) {

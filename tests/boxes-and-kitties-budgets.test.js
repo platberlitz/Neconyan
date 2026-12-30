@@ -484,7 +484,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1931.875 KiB (1,978,136 B measured) with the phone walking and stage fixes together.
         // Stayed within 1904.875 KiB (1,950,241 B measured after trimming comments, one duplicate observer and the steady label fixes) with the aside, label and story fixes together.
         // Stayed within 1931.875 KiB (1,978,178 B measured) with the steady labels, pager controls and progress together.
-        expect(total).toBeLessThanOrEqual(1931.875 * KIB);
+        // Raised to 1944.75 KiB (1,991,018 B measured) for the live art badge, global art switches, meter-name answers, named register NPC cast art and NPC pose prompts.
+        expect(total).toBeLessThanOrEqual(1944.75 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {

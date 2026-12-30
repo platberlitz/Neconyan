@@ -8,6 +8,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { canonicalNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 import {
     ALLOWED_DOWNLOAD_HOSTS,
@@ -545,7 +546,10 @@ function findActorForSlot(group, actorId, state, world) {
         return castObj[actorId];
     }
     const worldCast = Array.isArray(world?.sealed?.cast) ? world.sealed.cast : [];
-    return worldCast.find(entry => entry?.id === actorId) ?? null;
+    const found = worldCast.find(entry => entry?.id === actorId);
+    const person = state?.register?.people?.[actorId];
+    if (found) return person ? { ...found, name: canonicalNpcName(person.name, found.name, actorId) } : found;
+    return person ? { ...person, name: canonicalNpcName(person.name, actorId) } : null;
 }
 
 /**

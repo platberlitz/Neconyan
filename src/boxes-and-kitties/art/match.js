@@ -13,6 +13,7 @@ import { lookKeyFor, ownLook } from '../genres.js';
 import { storyBackground } from './story-art.js';
 import { isWorkroomPerson, workroomFace } from './workroom-cast.js';
 import { houseFaces } from '../rules/house-face.js';
+import { canonicalNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 export function isArtPlaceholder(value) {
     return typeof value === 'string' && value.trim().startsWith('bk-art/');
@@ -756,6 +757,7 @@ function collectPublicCast(state, world = null) {
         ...(Array.isArray(state?.met) ? state.met : []),
         ...(Array.isArray(state?.scene?.npcsPresent) ? state.scene.npcsPresent : []),
     ]);
+    const people = state?.register?.people ?? {};
     const worldCast = Array.isArray(world?.sealed?.cast) ? world.sealed.cast : [];
     // Keep hostile cast entries typed as enemies so pack boss/foe art can match them.
     for (const entry of worldCast) {
@@ -766,8 +768,8 @@ function collectPublicCast(state, world = null) {
         seen.add(cleanId);
         out.push({
             id: cleanId,
-            name: entry.name || '',
-            role: entry.role || '',
+            name: canonicalNpcName(people[cleanId]?.name, entry.name, cleanId),
+            role: people[cleanId]?.role || entry.role || '',
             archetype: entry.archetype || '',
             title: entry.title || '',
             epithet: entry.epithet || '',
@@ -776,6 +778,18 @@ function collectPublicCast(state, world = null) {
             tags: Array.isArray(entry.tags) ? entry.tags : [],
             kind: 'cast',
             side: entry.side || (entry.disposition === 'hostile' ? 'enemy' : 'ally'),
+        });
+    }
+    for (const id of disclosed) {
+        if (seen.has(id)) continue;
+        const person = people[id];
+        if (!person) continue;
+        const name = canonicalNpcName(person.name, id);
+        const role = person.role || '';
+        if (!hasPublicActorIdentity({ name, role })) continue;
+        seen.add(id);
+        out.push({
+            id, name, role, archetype: '', title: '', epithet: '', portrait: '', sprite: '', tags: [], kind: 'cast', side: 'ally',
         });
     }
     return out;
