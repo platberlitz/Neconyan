@@ -5,7 +5,9 @@ import vm from 'node:vm';
 const source = readFileSync(new URL('../public/scripts/swipe-picker.js', import.meta.url), 'utf8');
 const menusCss = readFileSync(new URL('../public/css/neconyan-menus.css', import.meta.url), 'utf8');
 const styleCss = readFileSync(new URL('../public/style.css', import.meta.url), 'utf8');
-const pickerCss = menusCss.slice(menusCss.indexOf('/* Swipe picker'));
+const pickerStart = menusCss.indexOf('/* Swipe picker');
+const pickerEnd = menusCss.indexOf('/* The language decision', pickerStart);
+const pickerCss = menusCss.slice(pickerStart, pickerEnd === -1 ? undefined : pickerEnd);
 
 function cssBlock(css, selector) {
     const start = css.indexOf(`${selector} {`);
