@@ -117,11 +117,11 @@ for (const phone of [true, false]) {
             const badgeBox = bar.querySelector('[data-bk-art-progress]').getBoundingClientRect();
             const menu = bar.querySelector('.bk-menu-button').getBoundingClientRect();
             return {
-                docOverflowX: document.documentElement.scrollWidth - innerWidth,
+                docOverflowX: document.documentElement.scrollWidth - window.innerWidth,
                 barOverflowX: bar.scrollWidth - bar.clientWidth,
-                badgeInside: badgeBox.left >= 0 && badgeBox.right <= innerWidth && badgeBox.top >= 0 && badgeBox.bottom <= bar.getBoundingClientRect().bottom + 1,
+                badgeInside: badgeBox.left >= 0 && badgeBox.right <= window.innerWidth && badgeBox.top >= 0 && badgeBox.bottom <= bar.getBoundingClientRect().bottom + 1,
                 menuRight: Math.round(menu.right),
-                width: innerWidth,
+                width: window.innerWidth,
                 badgeWidth: Math.round(badgeBox.width),
             };
         });

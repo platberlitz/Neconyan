@@ -1,7 +1,7 @@
 const DEFAULTS = { heart: 'Heart', trust: 'Trust', dread: 'Dread' };
 const MAX = 12;
 const NEG = /^(?:no|nope|nah|never|not|none|nothing|neither|don'?t|do not|keep|leave|remain|stay|unchanged|same)\b|\b(?:no changes?|unchanged|keep (?:them|it|the (?:meters?|tracks?)|heart|trust|dread)|leave (?:them|it)|as they are|as it is|not now|defaults? (?:are|is) fine)\b/iu;
-const LEAD = /^(?:(?:yes|yeah|yep|yup|sure|okay|ok|please|absolutely|definitely|certainly|of course|alright|and|but|so)\b[\s,;:!\-]*)+/iu;
+const LEAD = /^(?:(?:yes|yeah|yep|yup|sure|okay|ok|please|absolutely|definitely|certainly|of course|alright|and|but|so)\b[\s,;:!-]*)+/iu;
 const NAME_WORD = /\b(?:rename|renamed|renaming|relabel|relabelled|relabeled|call|called|calling|name|named|names)\b/iu;
 const CHANGE = /\b(?:change|changed|changing|replace|swap|switch)\b/iu;
 const TRACK = /\b(?:meters?|tracks?)\b/iu;
@@ -81,7 +81,7 @@ function parsePairs(text, meters) {
         if (used.has(hit.meter)) return null;
         const next = hits[i + 1];
         let target = text.slice(hit.end, next ? next.index : text.length).replace(/[.!?]+$/u, '').trim();
-        target = target.replace(/[\s,;/\-]*(?:\b(?:and|then|but|while|please)\b)?[\s,;/\-]*$/iu, '').trim();
+        target = target.replace(/[\s,;/-]*(?:\b(?:and|then|but|while|please)\b)?[\s,;/-]*$/iu, '').trim();
         const name = clean(target);
         if (!name) return null;
         used.add(hit.meter);

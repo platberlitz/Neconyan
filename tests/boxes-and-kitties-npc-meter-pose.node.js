@@ -11,7 +11,7 @@ import { findMissingSpriteTarget } from '../src/boxes-and-kitties/art/queue.js';
 test('lowercase speaker ids become readable authored names without changing their id', () => {
     assert.deepEqual(newSpeakerOf('chephren'), { id: 'chephren', name: 'Chephren' });
     assert.deepEqual(newSpeakerOf('Dehya'), { id: 'dehya', name: 'Dehya' });
-    assert.equal(speakerDisplayName("o'brien"), "O'Brien");
+    assert.equal(speakerDisplayName('o\'brien'), 'O\'Brien');
     assert.equal(speakerDisplayName('McDonald'), 'McDonald');
     assert.equal(speakerDisplayName('さくら'), 'さくら');
 });
