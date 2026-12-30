@@ -483,7 +483,7 @@ export function acceptSelectedRoleplayChanges(base, body, { statfs = filename =>
         const { state, scope, root } = held;
         if (state.accountId !== review.accountId || state.dataEpoch !== review.dataEpoch) throw changed();
         if (state.pending) {
-            throw roleplayError('ROLEPLAY_RECOVERY_PENDING', uiText('An unfinished save must be resolved first. Use Repair the whole library below, or reload and try again.'));
+            throw roleplayError('ROLEPLAY_RECOVERY_PENDING', uiText('An unfinished save must be resolved first. Use \'Repair the whole library instead\' below, or reload and try again.'));
         }
         const verified = chosen.map(id => ({ id, value: verifyCandidate(held, review, id) }));
         const stale = verified.filter(item => !item.value).map(item => item.id);

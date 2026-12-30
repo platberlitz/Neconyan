@@ -137,7 +137,7 @@ const TOOL_PAGES = Object.freeze({
                 targets: ['#pf--pipeline-settings'],
                 open: '#pf--pipeline-settings > .pf--collapsible-header',
                 title: 'Pipeline settings',
-                body: 'These appear once the Predictive Pipeline is on. **Max Candidates** limits how many entries it may add to one reply.\n**Connection Profile for Pipeline** lets that check use a cheaper, faster model than your main chat.',
+                body: 'These appear once the Predictive Pipeline is on. **Max Candidates** limits how many entries it may add to one reply.\n**Connection Profile for Retrieval** lets that check use a cheaper, faster model than your main chat.',
                 hint: 'A cheap model for the errands. Keep the good one for the conversation.',
             },
             {
@@ -818,7 +818,7 @@ const TOOL_PAGES = Object.freeze({
                 tab: '#mewmory-tab-now',
                 targets: ['#mewmory-pane-now'],
                 title: 'Reading and fixing memories',
-                body: 'With a saved chat open, **Now** starts with **Memories and passages selected for this reply**: press **Preview next memory** to see what Mewmory would add. Turn on **Use Mewmory in this chat** in the status card when you want it to remember this chat. That switch does not turn it on for other chats.\nBadges on each memory show when it is pinned, edited by you or not used in replies. Edit a wrong memory instead of keeping an incorrect fact. If this page is empty, open a saved Roleplay chat first; you can still follow the Settings steps now.',
+                body: 'With a saved chat open, **Now** starts with **Memories and passages selected for this reply**: press **Preview memories** to see what Mewmory would add. Turn on **Use Mewmory in this chat** in the status card when you want it to remember this chat. That switch does not turn it on for other chats.\nBadges on each memory show when it is pinned, edited by you or not used in replies. Edit a wrong memory instead of keeping an incorrect fact. If this page is empty, open a saved Roleplay chat first; you can still follow the Settings steps now.',
                 hint: 'Wrong notes are worse than no notes. Correct them.',
             },
             {
@@ -989,7 +989,7 @@ const TOOL_PAGES = Object.freeze({
                 id: 'card-actions', tab: '.ica--workspace-tab[data-workspace-view="manage"]',
                 targets: ['#ica--agentList .ica--agent-card .ica--card-actions', '#ica--agentList'],
                 title: 'Card buttons',
-                body: '**Run** or **Apply to reply** runs the agent now on the latest reply. **Quick settings** opens a short form with the most common options, and **Edit** opens every setting, which we look at next.\n**More actions** holds Preview, Apply to target, **To companion** or **To prompt or reply**, Export and Delete. Companion cards also show **Keep in chat**, how many **notes** to keep, and **Connections** to the other companions, all saved as soon as you change them.',
+                body: '**Run** or **Apply to reply** runs the agent now on the latest reply. **Quick settings** opens a short form with the most common options, and **Edit** opens every setting, which we look at next.\n**More actions** holds Preview, Apply to target, **To companion** or **To prompt or reply**, Export and Delete. Companion cards also show **Send note history** (**Send tracker history** on a tracker), how many **notes** to keep, and **Connections** to the other companions, all saved as soon as you change them.',
                 hint: 'Run it once by hand before you trust it on autopilot.',
             },
             {

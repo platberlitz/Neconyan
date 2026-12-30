@@ -47,7 +47,7 @@ function lookup(entryName, bookName, warn) {
         if (missing.length) {
             warn(`Lorebook content from ${missing.map(name => `"${name}"`).join(', ')} has not loaded yet. Try again in a moment.`);
         } else {
-            warn(`No lorebook entry named "${entryName}" found${bookName ? ` in "${bookName}"` : ''}.`);
+            warn(bookName ? `No lorebook entry named "${entryName}" found in "${bookName}".` : `No lorebook entry named "${entryName}" found.`);
         }
         return null;
     }

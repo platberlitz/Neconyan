@@ -15,7 +15,7 @@ import { formatLocaleSlots } from '../localization-format.js';
  */
 
 export const REFERENCE_LORE_HELP = 'Reference lorebooks are read-only setting context. AI requests in Catelier read their entries alongside the card\'s own lorebooks, so replies stay true to your world. They are never copied into the card, changed or published with it.';
-export const GLOBAL_LORE_HELP = 'Also read the lorebooks switched on globally for this account (the active list in World Info). Switching one on or off there changes what later requests read.';
+export const GLOBAL_LORE_HELP = 'Also read the lorebooks switched on globally for this account (the active list on the Lorebooks page). Switching one on or off there changes what later requests read.';
 
 const own = (draft, key) => Array.isArray(draft?.[key]) ? draft[key] : [];
 

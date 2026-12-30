@@ -575,7 +575,7 @@ class CreatorWorkspace {
         renderCreatorFormat(this, main);
         main.append(element('h3', '', 'Put all your canon info and extra details here'), textField('Character dossier', this.session.draft.dossier ?? '', value => this.edit(next => { next.dossier = value; }), {
             rows: 10,
-            hint: 'Paste anything you have: canon wiki notes, history, appearance, relationships, voice, setting, and your own additions or headcanons. Convert turns it into card fields for you to review. This text stays private to the draft and is never published with the card.',
+            hint: 'Paste anything you have: canon wiki notes, history, appearance, relationships, voice, setting, and your own additions or headcanons. \'Convert dossier to card\' turns it into card fields for you to review. This text stays private to the draft and is never published with the card.',
         }));
         const selection = new Set((this.session.draft.writing?.dossierFields ?? DOSSIER_FIELDS).filter(field => DOSSIER_FIELDS.includes(field)));
         const choices = element('fieldset', 'creator-fieldset creator-selector-card');

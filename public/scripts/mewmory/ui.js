@@ -789,7 +789,7 @@ function renderNow(root) {
         return;
     }
     const actions = node('div', 'mewmory-actions');
-    actions.append(button('Preview next memory', () => act(() => requestMewmory('recall', { tokenizer: getFriendlyTokenizerName() })), { primary: true }),
+    actions.append(button('Preview memories', () => act(() => requestMewmory('recall', { tokenizer: getFriendlyTokenizerName() })), { primary: true }),
         button(mewmory.busy ? 'Updating…' : 'Update now', () => processMewmory({ all: true, unreadOnly: true }), { disabled: mewmory.busy }));
     renderPreview(root, { actions });
     renderQuickSetup(root);
@@ -831,7 +831,7 @@ function renderPreview(root, { actions = null } = {}) {
     block.classList.add('mewmory-preview');
     if (actions) block.append(actions);
     if (!preview) {
-        block.append(node('p', 'mewmory-caption', 'Press Preview next memory to see what Mewmory would add to your next reply. Update now reads any new messages first.'));
+        block.append(node('p', 'mewmory-caption', 'Press \'Preview memories\' to see what Mewmory would add to your next reply. \'Update now\' reads any new messages first.'));
         root.append(block);
         return;
     }

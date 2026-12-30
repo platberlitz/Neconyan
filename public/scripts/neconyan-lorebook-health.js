@@ -85,7 +85,7 @@ function entryRules(entry, index, emit, translate = asWritten) {
     for (const key of [...usableKeys(entry.key), ...usableKeys(entry.keysecondary)]) {
         if (classifyKey(key) === 'invalid-regex') {
             emit({ rule: 'invalid-regex', severity: 'error', entryIds: [id], details: key.trim(),
-                message: formatLocaleSlots(translate('Entry "${0}" has a regex-shaped key that is not a valid regex - SillyTavern will not treat it as a regex.'), title) }, index);
+                message: formatLocaleSlots(translate('Entry "${0}" has a regex-shaped key that is not a valid regex - Neconyan will not treat it as a regex.'), title) }, index);
         }
     }
     const malformed = detectMalformedWrapper(String(entry.content ?? ''), [entryDelimiterName(entry), entryDelimiterNameFromKey(entry)]);
@@ -96,10 +96,10 @@ function entryRules(entry, index, emit, translate = asWritten) {
     const secondary = Array.isArray(entry.keysecondary) ? entry.keysecondary : [];
     if (secondary.length && entry.constant) {
         emit({ rule: 'secondary-keys-ignored', severity: 'warning', entryIds: [id],
-            message: formatLocaleSlots(translate('Entry "${0}" is constant - SillyTavern ignores all of its keys, including these secondary keys.'), title) }, index);
+            message: formatLocaleSlots(translate('Entry "${0}" is constant - Neconyan ignores all of its keys, including these secondary keys.'), title) }, index);
     } else if (secondary.length && !entry.selective) {
         emit({ rule: 'secondary-keys-ignored', severity: 'warning', entryIds: [id],
-            message: formatLocaleSlots(translate('Entry "${0}" is not selective - SillyTavern ignores its secondary keys.'), title) }, index);
+            message: formatLocaleSlots(translate('Entry "${0}" is not selective - Neconyan ignores its secondary keys.'), title) }, index);
     }
     if (entry.selective === true && !secondary.length) {
         emit({ rule: 'selective-without-secondary', severity: 'info', entryIds: [id],

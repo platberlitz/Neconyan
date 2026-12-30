@@ -891,7 +891,7 @@ class BulkEditOverlay {
     static #getDeletePopupContentHtml = (entityIds, isGroups) => {
         const question = formatInterfaceCount(isGroups ? 'bulk_delete_groups' : 'bulk_delete_characters', entityIds.length, i18n);
         const deleteOptions = isGroups
-            ? '<p>This will also delete all your chats with that group. If you want to delete a single conversation, select a "View past chats" option in the lower left menu.</p>'
+            ? '<p>This will also delete all your chats with that group. To delete a single conversation, choose \'Manage chat files\' in the menu at the lower left.</p>'
             : `<div id="bulk_delete_options" class="m-b-1">
                 <label for="del_char_checkbox" class="checkbox_label justifyCenter">
                     <input type="checkbox" id="del_char_checkbox" />

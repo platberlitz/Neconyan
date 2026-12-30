@@ -463,7 +463,7 @@ export async function initLocales(installationData) {
         'If the current locale is English, searches all other locales.',
         getMissingTranslations);
     registerDebugFunction('trackDynamicTranslate', 'Track dynamic translation',
-        'Toggles tracking of dynamic translations, which will be dumped into the missing translations translations too. ' +
+        'Toggles tracking of dynamic translations, which will be dumped into the missing translations too. ' +
         'This includes things translated via the t`...` function and translate(). It will only track strings translated <b>after</b> this is toggled on, '
         + 'and when they actually pop up, so refreshing the page and opening popups, etc, is needed. Will only track if the current locale is not English.',
         () => {

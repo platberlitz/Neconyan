@@ -2619,11 +2619,11 @@ function settingsView() {
                 }
                 saveSession({ scenarioNoteIds: [...selected] });
             }, null, /^Scenario Note \d+$/.test(note.name) ? {} : { 'data-i18n-ignore': '' })),
-            el('span', { className: 'sbtw-hint', text: 'Equipped only for this timeline; your host persona settings are not changed.' }),
+            el('span', { className: 'sbtw-hint', text: 'Equipped only for this timeline; your persona settings in Neconyan are not changed.' }),
         ]) : null,
 
         el('h3', { text: 'Who posts' }),
-        groups.length ? field('Use a host group as this timeline\'s cast', groupSelect, 'This copies the group members; you can then adjust the character list below.') : null,
+        groups.length ? field('Use a Neconyan group as this timeline\'s cast', groupSelect, 'This copies the group members; you can then adjust the character list below.') : null,
         // A group of checkboxes cannot live inside a single <label>; each has its own.
         el('div', { className: 'sbtw-field' }, [
             el('div', { className: 'sbtw-field-heading sbtw-row' }, [

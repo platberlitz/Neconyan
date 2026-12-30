@@ -24,19 +24,23 @@ function object(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-// Whole sentences for what a person writes, so that no English name stands inside a translated one.
+// Whole sentences, so that no English name stands inside a translated one.
 const TEXT_ERRORS = {
+    'card ID': uiText('The canvas card ID must be text up to ${0} characters.'),
+    'card type': uiText('The canvas card type must be text up to ${0} characters.'),
     'card text': uiText('The canvas card text must be text up to ${0} characters.'),
     'file path': uiText('The canvas file path must be text up to ${0} characters.'),
     'heading or block': uiText('The canvas heading or block must be text up to ${0} characters.'),
     link: uiText('The canvas link must be text up to ${0} characters.'),
+    'group label': uiText('The canvas group label must be text up to ${0} characters.'),
+    'group background': uiText('The canvas group background must be text up to ${0} characters.'),
+    'connection ID': uiText('The canvas connection ID must be text up to ${0} characters.'),
     'connection label': uiText('The canvas connection label must be text up to ${0} characters.'),
 };
 
 function string(value, label, max = 1024) {
     if (typeof value === 'string' && value.length <= max && !value.includes('\0')) return;
-    if (Object.hasOwn(TEXT_ERRORS, label)) fail(formatLocaleSlots(TEXT_ERRORS[label], max));
-    fail(`The canvas ${label} must be text up to ${max} characters.`);
+    fail(formatLocaleSlots(TEXT_ERRORS[label], max));
 }
 
 function colour(value) {
@@ -97,7 +101,7 @@ export function validateCanvasDocument(document) {
         }
         if (node.type === 'link') string(node.url, 'link', 4096);
         if (node.type === 'group') {
-            for (const key of ['label', 'background']) if (node[key] !== undefined) string(node[key], key);
+            for (const key of ['label', 'background']) if (node[key] !== undefined) string(node[key], `group ${key}`);
             if (node.backgroundStyle !== undefined && !['cover', 'ratio', 'repeat'].includes(node.backgroundStyle)) fail('That group background style is not supported by JSON Canvas 1.0.');
         }
     }

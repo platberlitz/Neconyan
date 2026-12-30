@@ -1492,7 +1492,7 @@ function typedToolProblem(error) {
     switch (error.code) {
         case 'roll': return t`'${line}' is not a dice roll. Try /roll 2d6+1.`;
         case 'roll-limit': return formatLocaleSlots(
-            translate('‘${0}’ asks for too much. Dice limit: ${1}. Sides per die: 2 to ${2}.', 'scoped.scratchpad.dice_limit',
+            translate('\'${0}\' asks for too much. Dice limit: ${1}. Sides per die: 2 to ${2}.', 'scoped.scratchpad.dice_limit',
                 { fallbackKey: '\'${0}\' asks for too much. Roll up to ${1} dice with 2 to ${2} sides.' }),
             line, formatLocaleNumber(MAX_ROLL_DICE, i18n.getCurrentLocale?.()), formatLocaleNumber(MAX_ROLL_SIDES, i18n.getCurrentLocale?.()));
         case 'calc-result': return t`'${line}' has no usable answer, such as a division by zero.`;

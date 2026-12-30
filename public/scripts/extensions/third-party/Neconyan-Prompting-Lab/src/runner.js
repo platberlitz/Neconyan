@@ -97,7 +97,7 @@ export async function preflight(cases, {
             blocked.push({
                 caseId: testCase?.id,
                 caseName: testCase?.name ?? '',
-                reason: 'This test may change the empty persona while switching conversations, but the current empty persona cannot be restored through Neconyan\'s supported APIs. Select a persona first.',
+                reason: 'No persona is selected, and this test may select one. Neconyan cannot undo that afterwards. Select a persona before running it.',
             });
             continue;
         }

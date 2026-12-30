@@ -1610,7 +1610,7 @@ function switchUiMode() {
     });
     if (effectiveFastUiMode) {
         $('#blur-strength-block').css('opacity', '0.2');
-        $('#blur_strength').prop('disabled', true).attr('title', t`Disabled: Fast UI Mode is on`);
+        $('#blur_strength').prop('disabled', true).attr('title', t`Disabled: 'No Blur Effect' is on`);
     } else {
         $('#blur-strength-block').css('opacity', '1');
         $('#blur_strength').prop('disabled', false).attr('title', '');
@@ -1719,7 +1719,7 @@ function applyNoShadows() {
     $('#noShadowsmode').prop('checked', power_user.noShadows);
     if (power_user.noShadows) {
         $('#shadow-width-block').css('opacity', '0.2');
-        $('#shadow_width').prop('disabled', true).attr('title', t`Disabled: No Shadows mode is on`);
+        $('#shadow_width').prop('disabled', true).attr('title', t`Disabled: 'No Text Shadows' is on`);
     } else {
         $('#shadow-width-block').css('opacity', '1');
         $('#shadow_width').prop('disabled', false).attr('title', '');
@@ -2480,10 +2480,10 @@ function applyNeconyanPalettePreset(presetId) {
     toastr.success(`${preset.label} applied.`, 'Neconyan palette');
 
     if (getEffectiveFastUiMode() && preset.values.blur_strength !== undefined) {
-        toastr.warning('Blur effects are disabled while Fast UI Mode is on.', 'Neconyan palette', { timeOut: 5000 });
+        toastr.warning('Blur effects are off while \'No Blur Effect\' is on.', 'Neconyan palette', { timeOut: 5000 });
     }
     if (power_user.noShadows && preset.values.shadow_width !== undefined) {
-        toastr.warning('Text shadows are disabled while No Shadows mode is on.', 'Neconyan palette', { timeOut: 5000 });
+        toastr.warning('Text shadows are off while \'No Text Shadows\' is on.', 'Neconyan palette', { timeOut: 5000 });
     }
 }
 
@@ -6101,7 +6101,7 @@ jQuery(async () => {
         eventSource.once(event_types.SETTINGS_UPDATED, function () {
             toastr.warning(
                 t`Click here to reload.`,
-                t`Toggling the Experimental Macro Engine requires a reload.`,
+                t`Turning 'New macro engine' on or off needs a reload.`,
                 {
                     onclick: () => window.location.reload(),
                     timeOut: 10000,
@@ -6595,7 +6595,7 @@ jQuery(async () => {
             Sets a UI theme by name.
         </div>
         <div>
-            If no theme name is is provided, this will return the currently active theme.
+            If no theme name is provided, this will return the currently active theme.
         </div>
         <div>
             <strong>Example:</strong>

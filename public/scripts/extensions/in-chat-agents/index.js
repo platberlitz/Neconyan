@@ -810,7 +810,7 @@ async function loadSelectedAgentSetup() {
         const remembered = await rememberAgentSetupSelection();
         if (!canPersist()) return;
         setAgentSetupStatus(!remembered ? `Loaded ${preset.name}, but its selection could not be saved.`
-            : missing.size ? `Loaded ${preset.name}; ${missing.size} connection references are unavailable.` : `Loaded ${preset.name}.`, !remembered || missing.size ? 'warn' : 'saved');
+            : missing.size ? `Loaded ${preset.name}. Connections that are not available here: ${missing.size}.` : `Loaded ${preset.name}.`, !remembered || missing.size ? 'warn' : 'saved');
     } catch (error) {
         if (!canPersist()) return;
         setAgentSetupStatus(error.message ? shownError(error) : t`Setup could not be loaded.`, 'error');
@@ -1416,7 +1416,7 @@ function getFixTrackersUnavailableMessage() {
         return 'In-Chat Agents are disabled.';
     }
     if (!hasTrackerFixAgents()) {
-        return 'No tracker or connected companion agents are installed. Add one from Templates first.';
+        return 'No tracker or connected companion agents are installed. Add one from the Library first.';
     }
     if (!hasAnyFixableAgents()) {
         const scope = getAgentChatScopeLabel() === 'Group chats' ? t`group chats` : t`individual chats`;
@@ -2451,9 +2451,11 @@ async function confirmDuplicateAgentAddition(agent, existingAgents = getAgents()
         return true;
     }
 
-    const agentName = String(agent?.name ?? '').trim() || translate('this template', 'scoped.ica.this_template');
+    const agentName = String(agent?.name ?? '').trim();
     const result = await new Popup(
-        `You already have a "${escapeHtml(agentName)}" agent installed. Add another copy?`,
+        agentName
+            ? `You already have a "${escapeHtml(agentName)}" agent installed. Add another copy?`
+            : 'You already have an agent from this template. Add another copy?',
         POPUP_TYPE.CONFIRM,
         'Duplicate agent',
         {

@@ -546,7 +546,7 @@ export async function unfinishedImports(app) {
     }
     if (!stages.length) list.append(h('li', { class: 'notes-hint', text: 'No unfinished imports.' }));
     const shown = listPopup(h('div', { class: 'notes-dialog' }, h('h3', { text: 'Unfinished imports' }),
-        h('p', { class: 'notes-hint', text: 'Previews survive a restart for 30 minutes. An import that has started stays here until it finishes.' }), list), { okButton: 'Close' });
+        h('p', { class: 'notes-hint', text: 'Previews are kept for 30 minutes after they are made, even if Neconyan restarts. An import that has started stays here until it finishes.' }), list), { okButton: 'Close' });
     popup = shown.popup;
     await shown.closed;
 }

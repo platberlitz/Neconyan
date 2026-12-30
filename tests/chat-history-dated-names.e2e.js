@@ -63,10 +63,10 @@ for (const phone of [false, true]) {
         });
         await labelDated.click();
         const confirmation = page.locator('dialog[open]').filter({ hasText: 'Auto-label timestamp-named chats?' });
-        await expect(confirmation).toContainText('6 chat(s)');
+        await expect(confirmation).toContainText('Chats to rename: 6.');
         await confirmation.locator('.popup-button-ok').click();
         await expect.poll(() => renamed.length, { timeout: 60000 }).toBe(datedNames.length);
-        await expect(page.locator('#chat_cleanup_status')).toContainText('Auto-labeled 6/6 chat(s).');
+        await expect(page.locator('#chat_cleanup_status')).toContainText('Chats auto-labelled: 6 of 6.');
 
         expect(renamed.map(request => request.original_file.replace(/\.jsonl$/, '')).sort()).toEqual([...datedNames].sort());
         expect(app.provider.calls).toHaveLength(6);

@@ -579,7 +579,7 @@ export async function applyCase(hostRef = getContext, pins = null, { signal = nu
         && getCharacterAvatar(hostRef) !== pins.characterAvatar;
     const originalPersona = originalState?.personaKey ?? String(ctxOf(hostRef)?.userAvatar ?? '');
     if (originalPersona === '' && (pins?.personaKey || switchesConversation)) {
-        throw new Error(uiText('This test case may change the empty persona while switching conversations, but Neconyan cannot restore an exact empty persona through its supported APIs. Select a persona before running it.'));
+        throw new Error(uiText('No persona is selected, and this test may select one. Neconyan cannot undo that afterwards. Select a persona before running it.'));
     }
     const modeProblem = presetModeProblem(hostRef, pins);
     if (modeProblem) {

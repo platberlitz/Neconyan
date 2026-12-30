@@ -755,7 +755,7 @@ export function initDefaultSlashCommands() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'quiet',
-                description: t`Do not show warning if multiple charactrers are found`,
+                description: t`Do not show warning if multiple characters are found`,
                 typeList: [ARGUMENT_TYPE.BOOLEAN],
                 defaultValue: 'false',
                 enumProvider: commonEnumProviders.boolean('trueFalse'),
@@ -889,7 +889,7 @@ export function initDefaultSlashCommands() {
         }),
         SlashCommandNamedArgument.fromProps({
             name: 'avatarPromptResize',
-            description: t`Whether to show the avatar resize/crop dialog when uploading (default: true). Ignored if "Never resize avatars" is enabled in settings.`,
+            description: t`Whether to show the avatar resize/crop dialogue when uploading (default: true). Ignored if 'Keep avatars full size' is enabled in settings.`,
             typeList: [ARGUMENT_TYPE.BOOLEAN],
             defaultValue: 'true',
             enumProvider: commonEnumProviders.boolean('trueFalse'),
@@ -1189,7 +1189,7 @@ export function initDefaultSlashCommands() {
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({
                 name: 'at',
-                description: 'the ID of the message to modify (index-based, corresponding to message id). If omitted, the last message is chosen.\nNegative values are accepted and will work similarly to how \'depth\' usually works. For example, -1 will modify the message right before the last message in chat. At must be nonzero.',
+                description: 'the ID of the message to modify (index-based, corresponding to message id). If omitted, the last message is chosen.\nNegative values are accepted and will work similarly to how \'depth\' usually works. For example, -1 will modify the message right before the last message in chat. The value of \'at\' must not be zero.',
                 typeList: [ARGUMENT_TYPE.NUMBER],
                 defaultValue: '',
                 enumProvider: commonEnumProviders.messages({ allowIdAfter: true }),
@@ -1231,7 +1231,7 @@ export function initDefaultSlashCommands() {
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({
                 name: 'at',
-                description: 'the ID of the message to modify (index-based, corresponding to message id). If omitted, the last message is chosen.\nNegative values are accepted and will work similarly to how \'depth\' usually works. For example, -1 will modify the message right before the last message in chat. At must be nonzero.',
+                description: 'the ID of the message to modify (index-based, corresponding to message id). If omitted, the last message is chosen.\nNegative values are accepted and will work similarly to how \'depth\' usually works. For example, -1 will modify the message right before the last message in chat. The value of \'at\' must not be zero.',
                 typeList: [ARGUMENT_TYPE.NUMBER],
                 defaultValue: '',
                 enumProvider: commonEnumProviders.messages({ allowIdAfter: true }),
@@ -1836,7 +1836,7 @@ export function initDefaultSlashCommands() {
             ${t`If <code>compact</code> is set to <code>true</code>, the message is sent using a compact layout.`}
         </div>
         <div>
-            ${t`If <code>name</code> is set, it will be displayed as the message sender. Can be an empty for no name.`}
+            ${t`If <code>name</code> is set, it will be displayed as the message sender. Can be left empty for no name.`}
         </div>
         <div>
             <strong>${t`Example:`}</strong>
@@ -2208,7 +2208,7 @@ export function initDefaultSlashCommands() {
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'color',
-                description: t`custom CSS color of the toast message. Accepts all valid CSS color values (e.g. 'red', '#FF0000', 'rgb(255, 0, 0)').<br />>Can be more customizable with the 'cssClass' argument and custom classes.`,
+                description: t`custom CSS colour of the toast message. Accepts all valid CSS colour values (e.g. 'red', '#FF0000', 'rgb(255, 0, 0)').<br />For more control, use the 'cssClass' argument and custom classes.`,
             }),
             SlashCommandNamedArgument.fromProps({
                 name: 'escapeHtml',
@@ -2389,7 +2389,7 @@ export function initDefaultSlashCommands() {
             ${t`Adds a swipe to the last chat message.`}
         </div>
         <div>
-            ${t`Use switch=true to switch to directly switch to the new swipe.`}
+            ${t`Use switch=true to switch directly to the new swipe.`}
         </div>`,
     }));
     SlashCommandParser.addCommandObject(SlashCommand.fromProps({
@@ -2654,7 +2654,7 @@ export function initDefaultSlashCommands() {
         name: 'run',
         aliases: ['call', 'exec'],
         callback: runCallback,
-        returns: t`result of the executed closure of QR`,
+        returns: t`result of the closure or Quick Reply that was run`,
         namedArgumentList: [
             new SlashCommandNamedArgument(
                 'args', t`named arguments`, [ARGUMENT_TYPE.STRING, ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.BOOLEAN, ARGUMENT_TYPE.LIST, ARGUMENT_TYPE.DICTIONARY], false, true,

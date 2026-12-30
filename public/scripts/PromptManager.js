@@ -1369,7 +1369,7 @@ class PromptManager {
 
         // Restore default state of a characters prompt order
         this.handleCharacterReset = () => {
-            Popup.show.confirm(t`This will reset the prompt order for this character. You will not lose any prompts.`, null)
+            Popup.show.confirm(t`Reset the prompt order for all characters? Your prompts will be kept.`, null)
                 .then(userChoice => {
                     if (!userChoice) return;
 

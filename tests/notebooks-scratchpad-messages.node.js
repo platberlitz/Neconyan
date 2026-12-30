@@ -35,5 +35,9 @@ test('canvas text that is too long is refused in one sentence', () => {
     refused([card({ type: 'file', file: 'a.md', subpath: 7 })], 'The canvas heading or block must be text up to 1024 characters.');
     refused([card({ type: 'link', url: 7 })], 'The canvas link must be text up to 4096 characters.');
     refused([card({ type: 'text', text: 'a' })], 'The canvas connection label must be text up to 4096 characters.', [{ id: 'e', fromNode: 'a', toNode: 'a', label: 7 }]);
-    refused([card({ type: 'group', background: 7 })], 'The canvas background must be text up to 1024 characters.');
+    refused([card({ type: 'group', background: 7 })], 'The canvas group background must be text up to 1024 characters.');
+    refused([card({ type: 'group', label: 7 })], 'The canvas group label must be text up to 1024 characters.');
+    refused([card({ id: 7, type: 'text' })], 'The canvas card ID must be text up to 128 characters.');
+    refused([card({ type: 7 })], 'The canvas card type must be text up to 128 characters.');
+    refused([card({ type: 'text', text: 'a' })], 'The canvas connection ID must be text up to 128 characters.', [{ id: 7, fromNode: 'a', toNode: 'a' }]);
 });

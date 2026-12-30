@@ -1184,7 +1184,7 @@ async function showTagImportPopup(character, existingTags, newTags, folderTags) 
     const result = await callGenericPopup(popupContent, POPUP_TYPE.TEXT, null, {
         wider: true, okButton: 'Import', cancelButton: true,
         customButtons: Object.values(importButtons),
-        customInputs: [{ id: 'import_remember_option', label: 'Remember my choice', tooltip: 'Remember the chosen import option\nIf anything besides \'Cancel\' is selected, this dialog will not show up anymore.\nTo change this, go to the settings and modify "Tag Import Option".\n\nIf the "Import" option is chosen, the global setting will stay on "Ask".' }],
+        customInputs: [{ id: 'import_remember_option', label: 'Remember my choice', tooltip: 'If you choose \'Import None\', \'Import All\' or \'Import Existing\', Neconyan will do that from now on without asking. If you choose \'Import\', it will keep asking.\nYou can change this in the settings, under \'Card tags on import\'.' }],
         onClose: onCloseRemember,
     });
     if (!result) {
@@ -1628,7 +1628,7 @@ function printTagFilters(type = tag_filter_type.character) {
 
     // Print all action tags. (Rework 'Folder' button to some kind of onboarding if no folders are enabled yet)
     let actionTags = Object.values(ACTIONABLE_TAGS);
-    actionTags.find(x => x == ACTIONABLE_TAGS.FOLDER).name = power_user.bogus_folders ? 'Show only folders' : 'Enable \'Tags as Folder\'\n\nAllows characters to be grouped in folders by their assigned tags.\nTags have to be explicitly chosen as folder to show up.\n\nClick here to start';
+    actionTags.find(x => x == ACTIONABLE_TAGS.FOLDER).name = power_user.bogus_folders ? 'Show only folders' : 'Turn on \'Tags as Folders\'\n\nGroups characters into folders by tag.\n\nClick here to choose which tags become folders.';
 
     // For group contexts, filter actionable tags to only show relevant ones
     if (isGroupContext(type)) {
