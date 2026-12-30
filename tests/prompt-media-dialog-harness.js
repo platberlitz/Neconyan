@@ -43,7 +43,11 @@ export async function loadDialog(jest) {
     await jest.unstable_mockModule('../public/scripts/popup.js', () => ({
         POPUP_TYPE: { TEXT: 'text', CONFIRM: 'confirm' },
         Popup: class {
-            constructor(content, type, input, options = {}) { this.content = content; this.type = type; this.options = options; env.popups.push(this); }
+            constructor(content, type, input, options = {}) {
+                this.content = content; this.type = type; this.options = options; env.popups.push(this);
+                const classes = new Set();
+                this.dlg = { classList: { classes, add: name => classes.add(name) } };
+            }
             async show() { env.shownPanels.push(this.content); return env.popupResult; }
             static show = { confirm: async (header, content) => { env.confirmations.push({ header, content }); return env.confirmResult; } };
         },

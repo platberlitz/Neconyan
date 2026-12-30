@@ -43,16 +43,16 @@ function choiceOption(mode) {
     const option = element('option', choiceName(mode)); option.value = mode;
     return option;
 }
-function button(text, action) {
-    const node = element('button', text, 'menu_button'); node.type = 'button'; node.addEventListener('click', action); return node;
+function button(text, action, variant = '') {
+    const node = element('button', text, variant ? `menu_button ${variant}` : 'menu_button'); node.type = 'button'; node.addEventListener('click', action); return node;
 }
 // A button with a short label and, directly beneath it, one brief line that is its accessible description. The caller looks up both texts. The block
 // wrapper keeps the dialog's column gap between pairs, not inside one.
 let noteCounter = 0;
-function buttonWithNote(text, note, action) {
-    const node = button(text, action), line = element('p', note, 'prompt-media-note'), id = `prompt-media-note-${++noteCounter}`;
+function buttonWithNote(text, note, action, variant = '') {
+    const node = button(text, action, variant), line = element('p', note, 'prompt-media-note'), id = `prompt-media-note-${++noteCounter}`;
     line.id = id; node.setAttribute('aria-describedby', id);
-    const pair = element('div'); pair.append(node, line);
+    const pair = element('div', '', 'nn-pm-note-pair'); pair.append(node, line);
     return pair;
 }
 function locator() {
@@ -115,8 +115,8 @@ export async function setAccountChoice(checked) {
     }
 }
 // content is the label's text, or its parts when a name sits in the middle of it.
-function checkbox(content, checked, action) {
-    const row = element('label', '', 'checkbox_label');
+function checkbox(content, checked, action, className = '') {
+    const row = element('label', '', className ? `checkbox_label ${className}` : 'checkbox_label');
     const input = document.createElement('input'); input.type = 'checkbox'; input.checked = checked;
     input.addEventListener('change', async () => {
         input.disabled = true;
@@ -187,22 +187,24 @@ export async function showPromptMediaReview(origin = null) {
 /** The Roleplay dialog, opened on initialLocator. From a refusal's origin, the chat is read first and a chat that cannot be read gets no dialog. */
 async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = false } = {}) {
     const captured = currentAccount();
-    const panel = element('div', '', 'flex-container flexFlowColumn'); panel.id = 'prompt-media-review';
-    panel.append(element('h3', translate('Chat images', 'scoped.prompt_media.RVW-10')),
-        element('p', t`Choose what the model receives from each image when it writes new replies. Show only keeps an image in the chat but sends the model neither the image nor its saved description.`));
-    const explanation = element('details');
-    explanation.append(element('summary', t`What these choices do not change`),
+    const panel = element('div', '', 'flex-container flexFlowColumn nn-pm-panel'); panel.id = 'prompt-media-review';
+    panel.append(element('h3', translate('Chat images', 'scoped.prompt_media.RVW-10'), 'nn-pm-title'),
+        element('p', t`Choose what the model receives from each image when it writes new replies. Show only keeps an image in the chat but sends the model neither the image nor its saved description.`, 'nn-pm-intro'));
+    const explanation = element('details', '', 'nn-pm-disclosure');
+    explanation.append(element('summary', t`What these choices do not change`, 'nn-pm-disclosure-title'),
         element('p', t`These choices do not change message text, descriptions already copied into it, or saved memories.`),
         element('p', t`Replies that are already being written keep the images they started with. Press Stop to cancel one.`),
         element('p', t`Using the caption service to describe an image, and reference images you give a tool, still send the image when you use them.`),
         element('p', t`Other extensions may send images by their own rules.`));
     panel.append(explanation);
-    const accountChoice = checkbox(t`Don't send chat images to the model`, power_user.neconyan_prompt_media?.images === 'display-only', setAccountChoice);
+    const accountChoice = checkbox(t`Don't send chat images to the model`, power_user.neconyan_prompt_media?.images === 'display-only', setAccountChoice, 'nn-pm-switch-row');
     accountChoice.input.dataset.promptImagesAccount = 'true'; panel.append(accountChoice.row);
     // The status line only ever holds final text: a sentence looked up here, or a server reason looked up by its exact text.
-    const status = final(element('p')); status.setAttribute('role', 'status'); panel.append(status);
+    const status = final(element('p', '', 'nn-pm-status')); status.setAttribute('role', 'status'); panel.append(status);
     const say = text => { status.replaceChildren(); status.textContent = text; };
-    const navigation = element('div', '', 'flex-container flexWrap'), content = element('div', '', 'flex-container flexFlowColumn'); panel.append(navigation, content);
+    const navigation = element('div', '', 'flex-container flexWrap nn-pm-nav'), content = element('div', '', 'flex-container flexFlowColumn nn-pm-content'); panel.append(navigation, content);
+    const navButtons = new Map();
+    const setActiveView = view => { for (const [name, node] of navButtons) node.setAttribute('aria-current', name === view ? 'page' : 'false'); };
     let busy = false, closed = false, page = null, pending = null;
     const run = async action => {
         if (busy || closed) return; busy = true; say(translate('Working…', 'scoped.prompt_media.RVW-14'));
@@ -253,40 +255,40 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
     const showChat = async (target, offset = 0, save = true) => {
         if (save && sameLocator(target) && !await saveChatConditional()) throw new Error(t`The open chat could not be saved, so its images cannot be listed yet. Try again in a moment.`);
         const next = await request('scan', { locator: target, offset, ...(offset && page ? { observation: page.observation } : {}) }, captured);
-        if (closed) return; page = next; content.replaceChildren();
+        if (closed) return; page = next; content.replaceChildren(); setActiveView('chat');
         // The chat's name is the person's own text. The count and the sentence under it are looked up and each is a final element of its
         // own, on its own line, so they never read as one run of words.
-        const counts = final(element('p'));
+        const counts = final(element('p', '', 'nn-pm-counts'));
         counts.append(element('span', fillTemplate(translate('Attachments found: ${0}', 'scoped.prompt_media.RVW-31'), next.total)), document.createElement('br'),
             element('span', next.limited ? t`Only the first 10,000 are listed.` : t`Listing does not download anything from websites.`));
-        content.append(authored('h4', target.chat), counts);
-        const chatChoice = checkbox(t`Don't send this chat's images to the model`, next.chatPreference?.images === 'display-only', checked => run(() => apply([], { chatPreference: { version: 1, images: checked ? 'display-only' : 'include' } })));
+        content.append(authored('h4', target.chat, 'nn-pm-chat-name'), counts);
+        const chatChoice = checkbox(t`Don't send this chat's images to the model`, next.chatPreference?.images === 'display-only', checked => run(() => apply([], { chatPreference: { version: 1, images: checked ? 'display-only' : 'include' } })), 'nn-pm-switch-row');
         content.append(chatChoice.row);
-        if (power_user.neconyan_prompt_media?.images === 'display-only') content.append(final(element('p', t`'Don't send chat images to the model' is on for your account, so it applies here whatever you choose below.`)));
-        content.append(element('p', t`Show only does not change text: a message's own title, descriptions already copied into the message and saved memories are used as before.`),
-            element('p', t`To send an image, use Chat Completion with 'Send inline media' turned on, and a model that can see images.`));
+        if (power_user.neconyan_prompt_media?.images === 'display-only') content.append(final(element('p', t`'Don't send chat images to the model' is on for your account, so it applies here whatever you choose below.`, 'nn-pm-callout')));
+        content.append(element('p', t`Show only does not change text: a message's own title, descriptions already copied into the message and saved memories are used as before.`, 'nn-pm-help'),
+            element('p', t`To send an image, use Chat Completion with 'Send inline media' turned on, and a model that can see images.`, 'nn-pm-help'));
         const chosen = new Map();
         for (const issue of next.issues) {
-            const row = element('fieldset', '', 'flex-container flexFlowColumn');
-            row.append(element('legend', reviewLegend(issue)));
+            const row = element('fieldset', '', 'flex-container flexFlowColumn nn-pm-card');
+            row.append(element('legend', reviewLegend(issue), 'nn-pm-legend'));
             // What the attachment is, then the image's own saved description, which is the person's text and sits in its own element.
-            const state = final(element('p'));
+            const state = final(element('p', '', 'nn-pm-state'));
             state.append(element('span', reviewStatusLabel(issue.status)));
             if (issue.title) state.append(document.createElement('br'), element('span', savedDescriptionLabel()), ': ', authored('span', issue.title));
             row.append(state);
-            if (!issue.actions.length) { row.append(element('p', t`Audio and video are not changed here.`)); content.append(row); continue; }
-            const select = element('select', '', 'text_pole'); select.setAttribute('aria-label', t`What the model receives from this image`);
+            if (!issue.actions.length) { row.append(element('p', t`Audio and video are not changed here.`, 'nn-pm-help')); content.append(row); continue; }
+            const select = element('select', '', 'text_pole nn-pm-select'); select.setAttribute('aria-label', t`What the model receives from this image`);
             for (const mode of issue.actions) select.append(choiceOption(mode));
             select.value = issue.actions.includes(issue.mode) ? issue.mode : issue.actions[0];
             // D20: a saved source is offered only when it has text, typing is always offered, and a saved choice of a source that
             // has none stays selected and explained. Nothing here picks another source or saves anything.
             const sources = descriptionSourceOptions(issue);
-            const captionSource = element('select', '', 'text_pole'); captionSource.setAttribute('aria-label', t`Where the description comes from`);
+            const captionSource = element('select', '', 'text_pole nn-pm-select'); captionSource.setAttribute('aria-label', t`Where the description comes from`);
             for (const { value, label } of sources.options) { const option = element('option', label); option.value = value; captionSource.append(option); }
             captionSource.value = sources.selected;
-            const sourceHelp = element('p', t`An image's saved description comes from the caption service, from the prompt that made it, or from the image library.`);
-            const sourceGone = element('p', t`The saved description source for this image is empty or longer than 16 KiB, so it cannot be used. To use a description, choose another source or type one, then save.`);
-            const text = element('textarea', '', 'text_pole');
+            const sourceHelp = element('p', t`An image's saved description comes from the caption service, from the prompt that made it, or from the image library.`, 'nn-pm-help');
+            const sourceGone = element('p', t`The saved description source for this image is empty or longer than 16 KiB, so it cannot be used. To use a description, choose another source or type one, then save.`, 'nn-pm-warning');
+            const text = element('textarea', '', 'text_pole nn-pm-textarea');
             const typePrompt = t`Type the description the model receives`;
             text.setAttribute('placeholder', typePrompt); text.setAttribute('aria-label', typePrompt);
             if (issue.caption) text.value = issue.caption.text ?? '';
@@ -298,17 +300,17 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
             select.addEventListener('change', describe); captionSource.addEventListener('change', describe); describe();
             const action = () => ({ index: issue.index, swipe: issue.swipe, mediaIndex: issue.mediaIndex, identity: issue.identity, mode: select.value,
                 ...(select.value === 'caption' ? { caption: { source: captionSource.value, ...(captionSource.value === 'custom' ? { text: text.value } : {}) } } : {}) });
-            const selection = checkbox(translate('Select this image', 'scoped.prompt_media.RVW-45'), false, checked => { if (checked) chosen.set(issue.identity, action); else chosen.delete(issue.identity); });
+            const selection = checkbox(translate('Select this image', 'scoped.prompt_media.RVW-45'), false, checked => { if (checked) chosen.set(issue.identity, action); else chosen.delete(issue.identity); }, 'nn-pm-check-row');
             row.append(selection.row, select, captionSource, sourceHelp, sourceGone, text, button(translate('Save choice', 'scoped.prompt_media.RVW-46'), () => run(async () => {
                 if (select.value === 'detach' && !await confirmChange(t`Remove this image from the message?`, t`Its file stays on the server. You can undo this in Change history while the chat stays unchanged.`)) return;
                 await apply([action()]);
-            })));
-            if (issue.status === 'embedded-image') row.append(button(t`Save a copy as it is`, () => run(() => apply([{ ...action(), saveCopy: true }]))));
+            }), 'menu_button_primary'));
+            if (issue.status === 'embedded-image') row.append(button(t`Save a copy as it is`, () => run(() => apply([{ ...action(), saveCopy: true }])), 'nn-pm-accent'));
             if (issue.hasPromptCopy) row.append(button(t`Show the compatible copy in the chat`, () => run(async () => {
                 if (!await confirmChange(t`Show the compatible copy instead of the original?`, t`The copy replaces the image shown in the chat. Your choices for what the model receives still apply. The original file stays on the server. You can undo this in Change history while the chat stays unchanged.`)) return;
                 await apply([{ ...action(), adoptCopy: true }]);
-            })));
-            if (issue.status === 'invalid-gallery-selection') row.append(button(t`Make this the gallery's chosen image`, () => run(() => apply([{ ...action(), selectGallery: true }]))));
+            }), 'nn-pm-accent'));
+            if (issue.status === 'invalid-gallery-selection') row.append(button(t`Make this the gallery's chosen image`, () => run(() => apply([{ ...action(), selectGallery: true }])), 'nn-pm-accent'));
             if (issue.proposedSource) {
                 let proposed;
                 try { proposed = new URL(issue.proposedSource); } catch { proposed = null; }
@@ -320,11 +322,11 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
                         body.append(before, authored('code', proposed.pathname), after);
                         if (!await confirmChange(t`Use the image already on this server?`, body)) return;
                         await apply([{ ...action(), localUrl: proposed.pathname }]);
-                    })));
+                    }), 'nn-pm-accent'));
                 }
             }
             if (issue.mediaIndex >= 0) {
-                row.append(button(t`Prepare a converted copy`, () => run(() => prepare(action()))));
+                row.append(button(t`Prepare a converted copy`, () => run(() => prepare(action())), 'nn-pm-accent'));
                 const upload = document.createElement('input'); upload.type = 'file'; upload.accept = 'image/png,image/jpeg,image/webp';
                 // Dismissing the picker fires 'cancel' at the input. It bubbles, and the dialog would take it for its own cancel and close the whole review.
                 upload.addEventListener('cancel', event => event.stopPropagation());
@@ -341,7 +343,7 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
             if (!actions.length) throw new Error(t`Select at least one image.`);
             if (actions.some(action => action.mode === 'detach') && !await confirmChange(t`Remove the selected images from their messages?`, t`Their files stay on the server.`)) return;
             await apply(actions);
-        })));
+        }), 'menu_button_primary'));
         content.append(buttonWithNote(t`Save copies of selected images`, t`Only images stored in the chat.`, () => run(async () => {
             const actions = [...chosen.entries()].map(([identity, action]) => {
                 if (next.issues.find(issue => issue.identity === identity)?.status !== 'embedded-image') throw new Error(t`Select only images stored in the chat. Other images need a converted copy, prepared one at a time.`);
@@ -349,17 +351,17 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
             });
             if (!actions.length) throw new Error(t`Select at least one image stored in the chat.`);
             await apply(actions);
-        })));
+        }), 'menu_button_primary'));
         say(translate('Images listed.', 'scoped.prompt_media.RVW-54'));
         if (next.next !== null) content.append(button(translate('More images', 'scoped.prompt_media.RVW-55'), () => run(() => showChat(target, next.next, false))));
     };
     const showLibrary = async (offset = 0) => {
-        const list = await request('chats', { offset }, captured); content.replaceChildren();
+        const list = await request('chats', { offset }, captured); content.replaceChildren(); setActiveView('library');
         content.append(element('h4', translate('Choose chats', 'scoped.prompt_media.RVW-17')), element('p', t`Each chat is changed and backed up separately. If one chat fails, the others keep their changes.`));
         const chosen = new Map();
         // One row per chat in the result list: its name in an element of its own, and what happened to it.
         // A list by role rather than by tag, so the rows take the dialog's existing paragraph rules (wrapping a long name) and need no new style.
-        const outcomes = document.createElement('div'); outcomes.className = 'flex-container flexFlowColumn'; outcomes.setAttribute('role', 'list'); outcomes.setAttribute('aria-live', 'polite');
+        const outcomes = document.createElement('div'); outcomes.className = 'flex-container flexFlowColumn nn-pm-outcomes'; outcomes.setAttribute('role', 'list'); outcomes.setAttribute('aria-live', 'polite');
         const record = (target, result) => {
             const item = final(document.createElement('p')), outcome = final(document.createElement('span'));
             item.setAttribute('role', 'listitem');
@@ -367,12 +369,12 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
             item.append(authored('span', target.chat), ': ', outcome); outcomes.append(item);
         };
         for (const target of list.chats) {
-            const key = JSON.stringify(target), row = element('div', '', 'flex-container flexWrap');
+            const key = JSON.stringify(target), row = element('div', '', 'flex-container flexWrap nn-pm-chat-row');
             // A group is a word we say; the character's file name and the chat's name are the person's own, each in its own element.
             const label = target.group ? [element('span', t`Group chat`), ': ', authored('span', target.chat)]
                 : [authored('span', target.avatar.replace(/\.png$/, '')), ': ', authored('span', target.chat)];
-            row.append(checkbox(label, false, checked => { if (checked) chosen.set(key, target); else chosen.delete(key); }).row,
-                button(t`Review`, () => run(() => showChat(target)))); content.append(row);
+            row.append(checkbox(label, false, checked => { if (checked) chosen.set(key, target); else chosen.delete(key); }, 'nn-pm-chat-select').row,
+                button(t`Review`, () => run(() => showChat(target)), 'nn-pm-accent')); content.append(row);
         }
         content.append(button(t`Stop sending images in selected chats`, () => run(async () => {
             if (!chosen.size) throw new Error(t`Select at least one chat.`);
@@ -391,7 +393,7 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
             }
             say('');
             announceSettingsChanged();
-        })));
+        }), 'menu_button_primary'));
         content.append(buttonWithNote(t`Save copies in selected chats`, t`Only images stored in the chat.`, () => run(async () => {
             if (!chosen.size) throw new Error(t`Select at least one chat.`);
             if (!await confirmChange(t`Save copies of images stored in the selected chats?`, t`Images stored inside each chat file are saved as compatible copies, as they are. The chat keeps showing the originals, and your choices are kept. Each chat is backed up separately. A chat with more than 128 such images, or with images that need converting, must be reviewed on its own.`)) return;
@@ -420,21 +422,21 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
                 } catch (error) { record(target, error); }
             }
             say('');
-        })));
+        }), 'menu_button_primary'));
         if (list.next !== null) content.append(button(translate('More chats', 'scoped.prompt_media.BAT-15'), () => run(() => showLibrary(list.next))));
         content.append(outcomes);
         // Loaded: the status line no longer says 'Working…'. (Errors are shown by run() and never reach this line.)
         say('');
     };
     const showHistory = async (offset = 0) => {
-        const history = await request('history', { offset }, captured); content.replaceChildren(element('h4', translate('Change history', 'scoped.prompt_media.RVW-18')));
+        const history = await request('history', { offset }, captured); content.replaceChildren(element('h4', translate('Change history', 'scoped.prompt_media.RVW-18'))); setActiveView('history');
         for (const operation of history.operations) {
-            const row = element('fieldset');
+            const row = element('fieldset', '', 'flex-container flexFlowColumn nn-pm-card nn-pm-history-card');
             // A chat's name is the person's own; a change with no chat yet is a word we say.
-            row.append(operation.locator?.chat != null ? authored('legend', operation.locator.chat) : element('legend', translate('Unfinished change', 'scoped.prompt_media.HIS-01')));
+            row.append(operation.locator?.chat != null ? authored('legend', operation.locator.chat, 'nn-pm-legend') : element('legend', translate('Unfinished change', 'scoped.prompt_media.HIS-01'), 'nn-pm-legend'));
             // The date is formatted for the interface language and is not text anyone translates; the stage is a label from a map.
             const when = formatChangeDate(operation.createdAt, document.documentElement.lang || 'en');
-            const state = final(element('p'));
+            const state = final(element('p', '', 'nn-pm-state'));
             if (when) state.append(authored('span', when), ' · ');
             state.append(element('span', historyStageLabel(operation)));
             row.append(state);
@@ -475,8 +477,9 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
     };
     // The chat that is actually open now, which is not always the chat this dialog opens on.
     const openChat = locator();
-    if (openChat) navigation.append(button(t`Current chat`, () => run(() => showChat(openChat))));
-    navigation.append(button(translate('Choose chats', 'scoped.prompt_media.RVW-17'), () => run(() => showLibrary())), button(translate('Change history', 'scoped.prompt_media.RVW-18'), () => run(() => showHistory())));
+    const navButton = (text, action, view) => { const node = button(text, () => run(action)); navButtons.set(view, node); node.setAttribute('aria-current', 'false'); return node; };
+    if (openChat) navigation.append(navButton(t`Current chat`, () => showChat(openChat), 'chat'));
+    navigation.append(navButton(translate('Choose chats', 'scoped.prompt_media.RVW-17'), () => showLibrary(), 'library'), navButton(translate('Change history', 'scoped.prompt_media.RVW-18'), () => showHistory(), 'history'));
     if (fromOrigin) {
         try { await showChat(initialLocator, 0, false); } catch (error) {
             // The server answers a missing chat file, a chat folder that is gone and an unreadable file alike (ROLEPLAY_IMAGE_RECOVERY). ENOENT is kept for any other missing path.
@@ -485,8 +488,9 @@ async function showRoleplayPromptMediaReview(initialLocator, { fromOrigin = fals
             return;
         }
     }
-    const popup = new Popup(panel, POPUP_TYPE.TEXT, '', { wide: true, large: true, leftAlign: true, allowVerticalScrolling: true,
+    const popup = new Popup(panel, POPUP_TYPE.TEXT, '', { wide: true, leftAlign: true, allowVerticalScrolling: true,
         okButton: t`Close`, onClose: () => { closed = true; } });
+    popup.dlg?.classList.add('nn-prompt-media-dialog');
     const shown = popup.show();
     if (!fromOrigin && initialLocator) void run(() => showChat(initialLocator)); else if (!initialLocator) say(t`No chat is open. Choose chats to review, or change the setting for all chats above.`);
     await shown;
@@ -589,10 +593,10 @@ async function showConversationPromptMediaReview() {
     const captured = currentAccount(), avatar = context.getCurrentCharAvatar();
     const branch = context.getActiveConversationBranch(avatar, { create: false });
     if (!branch) throw new Error(t`Open a Conversation chat to review its images.`);
-    const panel = element('div', '', 'flex-container flexFlowColumn'); panel.id = 'prompt-media-review';
-    panel.append(element('h3', translate('Conversation images', 'scoped.prompt_media.CNV-02')),
-        element('p', t`Choose what the model receives from each image when it writes new replies. Show only keeps an image in the Conversation but sends the model neither the image nor its saved description. It does not change message text or saved memories.`));
-    const accountChoice = checkbox(t`Don't send chat images to the model`, power_user.neconyan_prompt_media?.images === 'display-only', setAccountChoice);
+    const panel = element('div', '', 'flex-container flexFlowColumn nn-pm-panel'); panel.id = 'prompt-media-review';
+    panel.append(element('h3', translate('Conversation images', 'scoped.prompt_media.CNV-02'), 'nn-pm-title'),
+        element('p', t`Choose what the model receives from each image when it writes new replies. Show only keeps an image in the Conversation but sends the model neither the image nor its saved description. It does not change message text or saved memories.`, 'nn-pm-intro'));
+    const accountChoice = checkbox(t`Don't send chat images to the model`, power_user.neconyan_prompt_media?.images === 'display-only', setAccountChoice, 'nn-pm-switch-row');
     accountChoice.input.dataset.promptImagesAccount = 'true'; panel.append(accountChoice.row);
     const branchIdentity = { id: branch.id, lifetimeSeed: branch.lifetimeSeed };
     const currentBranch = () => {
@@ -630,18 +634,18 @@ async function showConversationPromptMediaReview() {
         const before = current.neconyan_prompt_media, next = { version: 1, images: checked ? 'display-only' : 'include' };
         current.neconyan_prompt_media = next;
         return () => { if (current.neconyan_prompt_media === next) { if (before === undefined) delete current.neconyan_prompt_media; else current.neconyan_prompt_media = before; } };
-    })).row);
-    if (power_user.neconyan_prompt_media?.images === 'display-only') panel.append(final(element('p', t`'Don't send chat images to the model' is on for your account, so it applies here whatever you choose below.`)));
+    }), 'nn-pm-switch-row').row);
+    if (power_user.neconyan_prompt_media?.images === 'display-only') panel.append(final(element('p', t`'Don't send chat images to the model' is on for your account, so it applies here whatever you choose below.`, 'nn-pm-callout')));
     for (const [index, message] of branch.messages.entries()) {
         const extra = message.extra ?? {};
         const media = [...(Array.isArray(extra.media) ? extra.media.map((item, mediaIndex) => ({ item, mediaIndex })) : []),
             ...(extra.image_url ? [{ item: { url: extra.image_url, type: 'image', title: extra.image_prompt || 'Generated image', neconyan_prompt: extra.neconyan_image_prompt }, mediaIndex: null }] : [])];
         for (const { item, mediaIndex } of media.filter(({ item }) => (item?.type ?? 'image') === 'image')) {
-            const row = element('fieldset', '', 'flex-container flexFlowColumn'); row.append(element('legend', conversationImageLegend(index, mediaIndex)));
-            const select = element('select', '', 'text_pole'); select.setAttribute('aria-label', t`What the model receives from this image`);
+            const row = element('fieldset', '', 'flex-container flexFlowColumn nn-pm-card'); row.append(element('legend', conversationImageLegend(index, mediaIndex), 'nn-pm-legend'));
+            const select = element('select', '', 'text_pole nn-pm-select'); select.setAttribute('aria-label', t`What the model receives from this image`);
             for (const mode of ['display-only', 'caption', 'include']) select.append(choiceOption(mode));
             select.value = item.neconyan_prompt?.mode ?? 'include';
-            const text = element('textarea', '', 'text_pole'); text.setAttribute('aria-label', t`Description sent to the model`); text.setAttribute('placeholder', t`Type the description the model receives`);
+            const text = element('textarea', '', 'text_pole nn-pm-textarea'); text.setAttribute('aria-label', t`Description sent to the model`); text.setAttribute('placeholder', t`Type the description the model receives`);
             text.value = item.neconyan_prompt?.caption?.text ?? item.title ?? '';
             const update = () => { text.hidden = select.value !== 'caption'; }; select.addEventListener('change', update); update();
             let originalHash = promptAttachmentHash(extra);
@@ -660,19 +664,19 @@ async function showConversationPromptMediaReview() {
                     });
                     originalHash = promptAttachmentHash(currentMessage(currentBranch(), message.id).extra ?? {});
                 } catch (error) { toast('error', error.message); }
-            })); panel.append(row);
+            }, 'menu_button_primary')); panel.append(row);
         }
         if (extra.conversation_attachment_context || extra.conversation_reply_to?.attachmentSummary || extra.conversation_reply_to?.text) {
             // A row with saved attachment text is the older combined case (CNV-18, CNV-19, CNV-22, CNV-26, CNV-27). A row with only a quoted
             // reply has no file text to leave out, so it gets its own legend, explanation, error and confirmation (CNV-28 to CNV-32). CNV-30
             // reuses the existing 'This message changed' key instead of a key of its own.
             const quoteOnly = !extra.conversation_attachment_context;
-            const row = element('fieldset', '', 'flex-container flexFlowColumn');
-            row.append(element('legend', quoteOnly ? conversationQuoteLegend(index) : conversationContextLegend(index)),
+            const row = element('fieldset', '', 'flex-container flexFlowColumn nn-pm-card');
+            row.append(element('legend', quoteOnly ? conversationQuoteLegend(index) : conversationContextLegend(index), 'nn-pm-legend'),
                 element('p', quoteOnly
                     ? t`This reply contains a quote. If your image settings require a review and the quote cannot be checked against its original message, the model receives what you choose here instead of the quote: your reviewed text, or nothing. The message as shown is not changed.`
-                    : t`This older message saved image descriptions and file text together, so Show only cannot separate them. Choose what the model receives instead: your reviewed text, or nothing. Leaving it out also leaves out the file text. The message as shown is not changed.`));
-            const text = element('textarea', '', 'text_pole'); text.setAttribute('aria-label', t`Text sent to the model instead`); text.setAttribute('placeholder', t`Type the text the model receives instead`);
+                    : t`This older message saved image descriptions and file text together, so Show only cannot separate them. Choose what the model receives instead: your reviewed text, or nothing. Leaving it out also leaves out the file text. The message as shown is not changed.`, 'nn-pm-help'));
+            const text = element('textarea', '', 'text_pole nn-pm-textarea'); text.setAttribute('aria-label', t`Text sent to the model instead`); text.setAttribute('placeholder', t`Type the text the model receives instead`);
             const sourceHash = promptAttachmentHash([extra.conversation_attachment_context ?? '', extra.conversation_reply_to ?? null]);
             const choose = async mode => {
                 try {
@@ -687,7 +691,7 @@ async function showConversationPromptMediaReview() {
                     });
                 } catch (error) { toast('error', error.message); }
             };
-            row.append(text, button(translate('Use this text', 'scoped.prompt_media.CNV-24'), () => choose('replace')), button(translate('Leave it out', 'scoped.prompt_media.CNV-25'), async () => {
+            row.append(text, button(translate('Use this text', 'scoped.prompt_media.CNV-24'), () => choose('replace'), 'menu_button_primary'), button(translate('Leave it out', 'scoped.prompt_media.CNV-25'), async () => {
                 const confirmed = quoteOnly
                     ? await confirmChange(t`Leave out the quote?`, t`If your image settings require a review and the quote cannot be checked against its original message, the model receives this reply without the quote. What was written in the message is not changed.`)
                     : await confirmChange(t`Leave out the saved attachment text?`, t`The file text saved with it is left out too. What was written in the message is not changed.`);
@@ -695,5 +699,7 @@ async function showConversationPromptMediaReview() {
             })); panel.append(row);
         }
     }
-    await new Popup(panel, POPUP_TYPE.TEXT, '', { wide: true, large: true, leftAlign: true, allowVerticalScrolling: true, okButton: t`Close` }).show();
+    const popup = new Popup(panel, POPUP_TYPE.TEXT, '', { wide: true, leftAlign: true, allowVerticalScrolling: true, okButton: t`Close` });
+    popup.dlg?.classList.add('nn-prompt-media-dialog');
+    await popup.show();
 }

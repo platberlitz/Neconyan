@@ -27,6 +27,9 @@ describe('the Conversation dialog', () => {
         expect(panel.children[1].textContent).toBe('Choose what the model receives from each image when it writes new replies. Show only keeps an image in the Conversation but sends the model neither the image nor its saved description. It does not change message text or saved memories.');
         expect(env.lookups).toContainEqual(['Conversation images', 'scoped.prompt_media.CNV-02']);
         expect(env.popups[0].options.okButton).toBe('Close');
+        expect(env.popups[0].dlg.classList.classes.has('nn-prompt-media-dialog')).toBe(true);
+        expect(panel.className).toContain('nn-pm-panel');
+        expect(rows(panel).every(row => row.className.includes('nn-pm-card'))).toBe(true);
     });
 
     test('the legends are complete phrases, one of them shared with the Roleplay dialog, and they are final', async () => {
