@@ -966,4 +966,50 @@ describe('the dialog\'s style rules (D-5 to D-8)', () => {
         expect(own.length).toBeGreaterThan(0);
         expect(own.flatMap(rule => rule.declarations).filter(declaration => declaration.startsWith('opacity'))).toEqual([]);
     });
+
+    test('the native Chat images window: popup class, cards, switches and accent-aware primary actions', async () => {
+        env.routes.scan = () => scanResult([scanIssue()], target);
+        const { panel, content, navigation } = await env.open(target);
+        expect(env.popups[0].dlg.classList.classes.has('nn-prompt-media-dialog')).toBe(true);
+        expect(panel.className).toContain('nn-pm-panel');
+        expect(navigation.className).toContain('nn-pm-nav');
+        expect(content.className).toContain('nn-pm-content');
+        expect(byTag(panel, 'details')[0].className).toContain('nn-pm-disclosure');
+        expect(elements(panel, node => node.tag === 'label' && node.className.includes('nn-pm-switch-row'))).toHaveLength(2);
+        expect(rowsOf(content)[0].className).toContain('nn-pm-card');
+        expect(choiceSelect(rowsOf(content)[0]).className).toContain('nn-pm-select');
+        expect(buttonsNamed(rowsOf(content)[0], 'Save choice')[0].className).toContain('menu_button_primary');
+        expect(elements(panel, node => node.tag === 'label' && node.className.includes('nn-pm-check-row'))).toHaveLength(1);
+    });
+
+    test('the displayed section is marked current on open and after switching views, while actions stay actions', async () => {
+        env.routes.scan = () => scanResult([scanIssue()], target);
+        env.routes.chats = () => ({ chats: [target], next: null });
+        env.routes.history = () => ({ operations: [], next: null });
+        const { panel, navigation, content } = await env.open(target);
+        const buttons = byTag(navigation, 'button');
+        expect(buttons.map(node => node.textContent)).toEqual(['Current chat', 'Choose chats', 'Change history']);
+        expect(buttons.map(node => node.getAttribute('aria-current'))).toEqual(['page', 'false', 'false']);
+        expect(byTag(content, 'button').every(node => !node.hasAttribute('aria-current'))).toBe(true);
+        await buttons[1].click(); await settle();
+        expect(buttons.map(node => node.getAttribute('aria-current'))).toEqual(['false', 'page', 'false']);
+        await buttons[2].click(); await settle();
+        expect(buttons.map(node => node.getAttribute('aria-current'))).toEqual(['false', 'false', 'page']);
+        await buttons[0].click(); await settle();
+        expect(buttons.map(node => node.getAttribute('aria-current'))).toEqual(['page', 'false', 'false']);
+        expect(byTag(panel, 'button').filter(node => node.getAttribute('aria-current') === 'page')).toHaveLength(1);
+    });
+
+    test('the native styling uses Neconyan tokens, a native switch, a selected nav section and a full-screen phone sheet, with no hex colours', () => {
+        const css = readFileSync(new URL('../public/css/neconyan-menus.css', import.meta.url), 'utf8');
+        const native = css.slice(css.indexOf('/* Image input review: a Neconyan dialog'), css.indexOf('/* Chat browser'));
+        expect(native).toContain('dialog.popup.nn-prompt-media-dialog');
+        expect(native).toContain('var(--neco-ginger)');
+        expect(native).toContain('var(--neco-on-accent)');
+        expect(native).toContain('--sb-popup-fills-screen: 1');
+        expect(native).toContain('.nn-pm-nav .menu_button[aria-current="page"]');
+        expect(native).toMatch(/\.nn-pm-switch-row > input\[type="checkbox"\]\s*\{[^}]*appearance: none/);
+        expect(native).not.toMatch(/:\s*#[0-9a-fA-F]{3,8}\b/);
+        expect(native).not.toMatch(/font-size:\s*[0-9.]+px/);
+    });
 });

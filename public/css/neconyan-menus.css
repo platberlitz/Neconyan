@@ -590,6 +590,623 @@ body.neconyan dialog.language-choice-popup .popup-button-ok {
 /* The line under a button is small description text in the emphasis colour, which every bundled theme keeps readable. */
 #prompt-media-review .prompt-media-note { font-size: smaller; color: var(--SmartThemeEmColor); }
 #prompt-media-review [hidden] { display: none; }
+
+/* Image input review: a Neconyan dialog with native cards, switches and accent-aware actions. */
+html body.neconyan dialog.popup.nn-prompt-media-dialog {
+    width: min(920px, 94dvw);
+    min-width: 0;
+    max-width: 94dvw;
+    height: min(86dvh, 840px);
+    max-height: 86dvh;
+    padding: 0;
+    border: 1px solid var(--neco-border);
+    border-radius: 18px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    overflow: hidden;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog .popup-body {
+    height: 100%;
+    max-height: none;
+    box-sizing: border-box;
+    padding: 18px;
+    border-radius: 18px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog .popup-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding-inline-end: 4px;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog .popup-controls {
+    margin: 12px 0 0;
+    padding: 12px 0 0;
+    border-top: 1px solid var(--neco-border);
+    gap: 8px;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog .popup-controls > .menu_button {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 16px;
+    border-radius: 10px;
+    font-weight: 700;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog .popup-controls > .menu_button.popup-button-ok:not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background-color: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog .popup-controls > .menu_button.popup-button-ok:not(.disabled):not([disabled]):is(:hover, :focus-visible) {
+    border-color: var(--neco-ginger-hover);
+    background-color: var(--neco-ginger-hover);
+    color: var(--neco-on-accent);
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review {
+    --nn-pm-btn-min: 38px;
+    gap: 12px;
+    color: var(--neco-ink);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review > h3 {
+    margin: 0;
+    padding-inline-end: 40px;
+    color: var(--neco-ink);
+    font-family: var(--sb-font-display);
+    font-size: 1.3333em;
+    font-weight: 400;
+    line-height: 1.25;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review > p {
+    margin: 0;
+    color: var(--neco-ink);
+    font-size: 0.9333em;
+    line-height: 1.5;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-disclosure {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--neco-border);
+    border-radius: 10px;
+    background-color: var(--neco-raised);
+    color: var(--neco-ink);
+    font-size: 0.8667em;
+    line-height: 1.45;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-disclosure-title {
+    cursor: pointer;
+    font-weight: 600;
+    line-height: 1.35;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-disclosure-title::marker {
+    color: var(--neco-ginger);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-disclosure > p {
+    margin: 8px 0 0;
+    color: var(--neco-muted);
+    font-size: 0.8333em;
+    line-height: 1.45;
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 48px;
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--neco-border);
+    border-radius: 10px;
+    background-color: var(--neco-surface);
+    color: var(--neco-ink);
+    font-size: 0.9em;
+    font-weight: 600;
+    line-height: 1.3;
+    text-align: start;
+    cursor: pointer;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row > span {
+    flex: 1 1 auto;
+    order: 1;
+    min-width: 0;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row > input[type="checkbox"] {
+    position: relative;
+    display: block;
+    flex: 0 0 auto;
+    order: 2;
+    appearance: none;
+    -webkit-appearance: none;
+    width: 40px;
+    min-width: 40px;
+    max-width: 40px;
+    height: 24px;
+    min-height: 24px;
+    max-height: 24px;
+    margin: 0;
+    padding: 0;
+    border: 1px solid var(--neco-border);
+    border-radius: 999px;
+    background-color: var(--neco-raised);
+    background-image: none;
+    box-shadow: none;
+    cursor: pointer;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row > input[type="checkbox"]::before {
+    content: '';
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 16px;
+    height: 16px;
+    margin: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--neco-muted);
+    transform: none;
+    box-shadow: none;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row > input[type="checkbox"]::after {
+    content: none;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row > input[type="checkbox"]:checked {
+    border-color: var(--neco-ginger);
+    background-color: var(--neco-ginger);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row > input[type="checkbox"]:checked::before {
+    translate: 16px 0;
+    background: var(--neco-on-accent);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row > input[type="checkbox"]:focus-visible,
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-check-row > input[type="checkbox"]:focus-visible,
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-chat-select > input[type="checkbox"]:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row:has(> input[type="checkbox"]:checked) {
+    border-color: color-mix(in srgb, var(--neco-ginger) 50%, var(--neco-border));
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review :is(.nn-pm-switch-row > input[type="checkbox"], .nn-pm-check-row > input[type="checkbox"], .nn-pm-chat-select > input[type="checkbox"]):disabled {
+    opacity: .5;
+    cursor: default;
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-status {
+    margin: 0;
+    color: var(--neco-muted);
+    font-size: 0.8333em;
+    line-height: 1.4;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-status:empty {
+    display: none;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-callout {
+    margin: 0;
+    padding: 9px 12px;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 40%, var(--neco-border));
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--neco-ginger) 10%, var(--neco-surface));
+    color: var(--neco-ink);
+    font-size: 0.8333em;
+    line-height: 1.45;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-help {
+    margin: 0;
+    color: var(--neco-muted);
+    font-size: 0.8333em;
+    line-height: 1.45;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-warning {
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid color-mix(in srgb, var(--neco-ginger) 45%, var(--neco-border));
+    border-radius: 8px;
+    background-color: color-mix(in srgb, var(--neco-ginger) 8%, var(--neco-surface));
+    color: var(--neco-ink);
+    font-size: 0.8333em;
+    line-height: 1.45;
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px;
+    border: 1px solid var(--neco-border);
+    border-radius: 10px;
+    background-color: var(--neco-raised);
+    box-sizing: border-box;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-nav .menu_button {
+    flex: 1 1 0;
+    min-width: min-content;
+    min-height: var(--nn-pm-btn-min);
+    padding: 0 10px;
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+    color: var(--neco-ink);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-nav .menu_button:not(.disabled):not([disabled]):is(:hover, :focus-visible) {
+    border-color: var(--neco-border);
+    background-color: var(--neco-surface);
+    color: var(--neco-ink);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-content {
+    gap: 12px;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-content > h4 {
+    margin: 2px 0 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--neco-ink);
+    font-family: var(--sb-font-display);
+    font-size: 1.1333em;
+    font-weight: 400;
+    line-height: 1.25;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-counts {
+    margin: 0;
+    color: var(--neco-muted);
+    font-size: 0.8333em;
+    line-height: 1.45;
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: 10px;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid var(--neco-border);
+    border-radius: 12px;
+    background-color: var(--neco-raised);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > legend {
+    padding: 0 6px;
+    color: var(--neco-ink);
+    font-size: 0.8667em;
+    font-weight: 700;
+    line-height: 1.3;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > p,
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > select.nn-pm-select,
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > textarea.nn-pm-textarea,
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > .nn-pm-check-row {
+    flex: 1 1 100%;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > .menu_button {
+    flex: 0 1 calc(50% - 5px);
+    min-inline-size: min(150px, 100%);
+    min-height: var(--nn-pm-btn-min);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > .nn-pm-note-pair {
+    flex: 0 1 calc(50% - 5px);
+    min-inline-size: min(150px, 100%);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-state {
+    margin: 0;
+    color: var(--neco-muted);
+    font-size: 0.8333em;
+    line-height: 1.4;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-state > span:first-child {
+    color: var(--neco-ink);
+    font-weight: 600;
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review select.nn-pm-select,
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review textarea.nn-pm-textarea {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    box-sizing: border-box;
+    margin: 0;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+    background-color: var(--neco-surface);
+    color: var(--neco-ink);
+    font-family: inherit;
+    font-size: 0.8667em;
+    line-height: 1.35;
+    box-shadow: none;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review select.nn-pm-select {
+    min-height: 40px;
+    padding: 8px 10px;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review textarea.nn-pm-textarea {
+    min-height: 84px;
+    padding: 8px 10px;
+    resize: vertical;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review :is(select.nn-pm-select, textarea.nn-pm-textarea):focus-visible {
+    border-color: var(--neco-ginger);
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review textarea.nn-pm-textarea::placeholder {
+    color: var(--neco-muted);
+    opacity: 1;
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-check-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    margin: 0;
+    padding: 0;
+    color: var(--neco-ink);
+    font-size: 0.8667em;
+    font-weight: 500;
+    line-height: 1.35;
+    cursor: pointer;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-check-row > input[type="checkbox"],
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-chat-select > input[type="checkbox"] {
+    position: relative;
+    flex: 0 0 auto;
+    appearance: none;
+    -webkit-appearance: none;
+    width: 20px;
+    min-width: 20px;
+    max-width: 20px;
+    height: 20px;
+    min-height: 20px;
+    max-height: 20px;
+    margin: 0;
+    padding: 0;
+    border: 1.5px solid var(--neco-border);
+    border-radius: 6px;
+    background-color: var(--neco-surface);
+    background-image: none;
+    box-shadow: none;
+    cursor: pointer;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review :is(.nn-pm-check-row > input[type="checkbox"], .nn-pm-chat-select > input[type="checkbox"]):checked {
+    border-color: var(--neco-ginger);
+    background-color: var(--neco-ginger);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review :is(.nn-pm-check-row > input[type="checkbox"], .nn-pm-chat-select > input[type="checkbox"]):checked::before {
+    content: '';
+    position: absolute;
+    left: 6px;
+    top: 2px;
+    width: 5px;
+    height: 10px;
+    margin: 0;
+    border: solid var(--neco-on-accent);
+    border-width: 0 2px 2px 0;
+    border-radius: 0;
+    background: none;
+    transform: rotate(45deg);
+    box-shadow: none;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review :is(.nn-pm-check-row > input[type="checkbox"], .nn-pm-chat-select > input[type="checkbox"]):checked::after {
+    content: none;
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-chat-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--neco-border);
+    border-radius: 10px;
+    background-color: var(--neco-raised);
+    box-sizing: border-box;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-chat-select {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1 1 180px;
+    min-width: 0;
+    min-height: 36px;
+    margin: 0;
+    color: var(--neco-ink);
+    font-size: 0.9em;
+    font-weight: 500;
+    line-height: 1.35;
+    cursor: pointer;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-chat-select > span {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-chat-row > .menu_button {
+    flex: 0 0 auto;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-outcomes {
+    gap: 6px;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-outcomes:empty {
+    display: none;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-outcomes > p {
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+    background-color: var(--neco-raised);
+    color: var(--neco-ink);
+    font-size: 0.8333em;
+    line-height: 1.4;
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-note-pair {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 0;
+    max-width: 100%;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-note-pair > .menu_button {
+    max-width: 100%;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > .nn-pm-note-pair > .menu_button {
+    inline-size: 100%;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-content > .nn-pm-note-pair {
+    align-self: stretch;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .prompt-media-note {
+    margin: 0;
+    line-height: 1.35;
+}
+
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .menu_button:not(.menu_button_primary) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--nn-pm-btn-min);
+    margin: 0;
+    padding: 0 12px;
+    box-sizing: border-box;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+    background-color: var(--neco-raised);
+    color: var(--neco-ink);
+    font-family: inherit;
+    font-size: 0.8667em;
+    font-weight: 600;
+    line-height: 1.2;
+    text-shadow: none;
+    box-shadow: none;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .menu_button.menu_button_primary:not(.disabled):not([disabled]) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: var(--nn-pm-btn-min);
+    margin: 0;
+    padding: 0 12px;
+    box-sizing: border-box;
+    border: 1px solid var(--neco-ginger);
+    border-radius: 8px;
+    background-color: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-family: inherit;
+    font-size: 0.8667em;
+    font-weight: 700;
+    line-height: 1.2;
+    text-shadow: none;
+    box-shadow: none;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .menu_button.menu_button_primary:not(.disabled):not([disabled]):is(:hover, :focus-visible) {
+    border-color: var(--neco-ginger-hover);
+    background-color: var(--neco-ginger-hover);
+    color: var(--neco-on-accent);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .menu_button.nn-pm-accent:not(.menu_button_primary):not(.disabled):not([disabled]) {
+    border-color: color-mix(in srgb, var(--neco-ginger) 45%, var(--neco-border));
+    background-color: color-mix(in srgb, var(--neco-ginger) 10%, var(--neco-surface));
+    color: var(--neco-ink);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .menu_button.nn-pm-accent:not(.menu_button_primary):not(.disabled):not([disabled]):is(:hover, :focus-visible) {
+    border-color: var(--neco-ginger);
+    background-color: color-mix(in srgb, var(--neco-ginger) 18%, var(--neco-surface));
+    color: var(--neco-ink);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .menu_button:not(.menu_button_primary):not(.disabled):not([disabled]):is(:hover, :focus-visible) {
+    border-color: var(--neco-ginger);
+    background-color: color-mix(in srgb, var(--neco-ginger) 12%, var(--neco-surface));
+    color: var(--neco-ink);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .menu_button:disabled {
+    opacity: .55;
+    cursor: default;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-nav .menu_button:not(.menu_button_primary):not(.disabled):not([disabled]) {
+    padding: 0 6px;
+    border-color: transparent;
+    background-color: transparent;
+    box-shadow: none;
+    color: var(--neco-ink);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-nav .menu_button:not(.menu_button_primary):not(.disabled):not([disabled]):is(:hover, :focus-visible) {
+    border-color: var(--neco-border);
+    background-color: var(--neco-surface);
+    color: var(--neco-ink);
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-nav .menu_button[aria-current="page"]:not(.menu_button_primary):not(.disabled):not([disabled]) {
+    border-color: var(--neco-ginger);
+    background-color: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-weight: 700;
+    box-shadow: none;
+}
+html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-nav .menu_button[aria-current="page"]:not(.menu_button_primary):not(.disabled):not([disabled]):is(:hover, :focus-visible) {
+    border-color: var(--neco-ginger-hover);
+    background-color: var(--neco-ginger-hover);
+    color: var(--neco-on-accent);
+}
+
+@media (max-width: 768px) {
+    html body.neconyan dialog.popup.nn-prompt-media-dialog {
+        --sb-popup-fills-screen: 1;
+        width: 100dvw;
+        max-width: 100dvw;
+        height: 100dvh;
+        min-height: 0;
+        max-height: 100dvh;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 0;
+    }
+    html body.neconyan dialog.popup.nn-prompt-media-dialog .popup-body {
+        flex: 1 1 auto;
+        height: 100%;
+        max-height: none;
+        box-sizing: border-box;
+        border-radius: 0;
+        padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, var(--sb-popup-safe-area-bottom, env(safe-area-inset-bottom))) max(12px, env(safe-area-inset-left));
+    }
+    html body.neconyan dialog.popup.nn-prompt-media-dialog .popup-content {
+        flex: 1 1 auto;
+        min-height: 0;
+        padding-inline-end: 2px;
+    }
+    html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review {
+        --nn-pm-btn-min: 44px;
+    }
+    html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-switch-row {
+        min-height: 52px;
+    }
+    html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-check-row,
+    html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review .nn-pm-chat-select {
+        min-height: 44px;
+    }
+    html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review select.nn-pm-select {
+        min-height: 44px;
+    }
+    html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > .menu_button,
+    html body.neconyan dialog.popup.nn-prompt-media-dialog #prompt-media-review fieldset.nn-pm-card > .nn-pm-note-pair {
+        flex-basis: 100%;
+        min-inline-size: 0;
+    }
+}
 /* Chat browser: a separate scroll layer above the compact composer. */
 body.neconyan #sb-bottom-chat-bar #sb-bottom-chat-select[hidden] { display: none; }
 body.neconyan #sb-bottom-chat-picker-button {
