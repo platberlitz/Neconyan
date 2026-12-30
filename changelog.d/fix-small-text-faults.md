@@ -1,1 +1,0 @@
-Small text faults are gone in every language: the **Chat Lorebook** window names its chat again, **/help slash** shows "(optional)" in your language, and several error messages say what really happened.

@@ -255,6 +255,7 @@
 - Running `/import from=...` for a Quick Reply that does not exist now names the missing target in the error message instead of showing blank quotes.
 - Regex scripts in group chats now expand `{{char}}` using the message speaker in replacement text and pattern matching, matching trim strings and **Agents**.
 - After a failed **Prompting Lab** import, the next file you choose is now the one imported, and failed imports no longer use up the room Labs needs for other work.
+- Small text faults are gone in every language: the **Chat Lorebook** window names its chat again, **/help slash** shows "(optional)" in your language, and several error messages say what really happened.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -546,6 +547,7 @@
 - PR #1414 (2026-12-29) `test(boxes-and-kitties): handle sealed battles and act breaks in campaign tests`
 - PR #1415 (2026-12-29) `fix(i18n): cache damaged server page dictionary reads briefly`
 - PR #1417 (2026-12-30) `fix(labs): import the newly chosen suite after a failed one`
+- PR #1418 (2026-12-30) `fix(i18n): correct small text faults in every language`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
