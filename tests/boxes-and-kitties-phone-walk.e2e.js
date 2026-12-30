@@ -590,6 +590,61 @@ test('Tactical Minimal keeps the place and names visible around the art on a sho
     }
 });
 
+test('Phantom Stage keeps the place title and location clear of the figure on a short phone', async ({ app }, info) => {
+    const { page, show } = await openTurn(app, 'campaign', false, false, { title: 'The thirteenth fork', locationName: 'Saltmere Quay' });
+    await show(360, 640, '150%', 'phantom-stage');
+    const pager = page.locator(`${ROOT} .bk-story-pager`);
+    const previous = pager.locator('.bk-pager-prev');
+    const choiceOnPage = async () => page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] .bk-plaque .bk-plaque-text`).first().isVisible().catch(() => false);
+    let found = await choiceOnPage();
+    for (let i = 0; i < 120 && !found && await previous.isEnabled(); i++) {
+        await previous.tap();
+        await settle(page);
+        found = await choiceOnPage();
+    }
+    expect(found, 'a choice page is shown').toBe(true);
+    const stage = page.locator(`${ROOT} .bk-stage`);
+    await expect.poll(() => stage.evaluate(node => {
+        const room = node.getBoundingClientRect();
+        const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible' && Number(getComputedStyle(el).opacity) > 0;
+        const figures = [...node.querySelectorAll('.bk-actor-slot[data-bk-fit="head"] img, .bk-crest, .bk-stage-crest')]
+            .filter(el => shown(el) && (!el.matches('img') || el.naturalWidth));
+        if (!figures.some(el => el.matches('.bk-actor-slot img'))) return ['the figure is not on stage'];
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(room.width);
+        canvas.height = Math.ceil(room.height);
+        const paint = canvas.getContext('2d');
+        for (const figure of figures) {
+            const box = figure.getBoundingClientRect();
+            if (figure.matches('.bk-actor-slot img') && figure.closest('.bk-actor-slot').dataset.bkCutout === 'true') {
+                paint.drawImage(figure, box.left - room.left, box.top - room.top, box.width, box.height);
+            } else {
+                paint.fillRect(box.left - room.left, box.top - room.top, box.width, box.height);
+            }
+        }
+        const problems = [];
+        for (const label of node.querySelectorAll('.bk-scene-title, .bk-scene-location')) {
+            if (!label.textContent.trim() || !shown(label)) continue;
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            for (const box of text.getClientRects()) {
+                if (!box.width || !box.height) continue;
+                if (box.left < room.left - 1 || box.right > room.right + 1 || box.top < room.top - 1 || box.bottom > room.bottom + 1) {
+                    problems.push(`cut: ${label.textContent}`);
+                    continue;
+                }
+                const x = Math.ceil(box.left - room.left), y = Math.ceil(box.top - room.top);
+                const w = Math.floor(box.right - room.left) - x, h = Math.floor(box.bottom - room.top) - y;
+                if (w > 0 && h > 0 && paint.getImageData(x, y, w, h).data.some((value, i) => i % 4 === 3 && value > 100)) {
+                    problems.push(`art over ${label.textContent}`);
+                }
+            }
+        }
+        return problems;
+    }, { timeout: 10000 }), 'the place title and location are clear of the figure on Phantom Stage').toEqual([]);
+    await screenshot(page, info, 'names-phantom-stage-360x640');
+});
+
 test('NVL Overlay keeps the cast readable with large text on a short desktop', async ({ app }, info) => {
     test.setTimeout(300000);
     const { page, show } = await openTurn(app, 'kamige', false);
