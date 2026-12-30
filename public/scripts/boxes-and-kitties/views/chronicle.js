@@ -290,9 +290,9 @@ export function renderChronicle({ result, campaignId, api, kittyless = false, ch
         kind: 'ending',
         label: 'Ending',
         render: () => h('div', { class: 'bk-chronicle-body' }, [
-            h('div', { class: 'bk-chronicle-ending', dataset: { bkEnding: ending.class || 'none', i18nIgnore: '' } }, [
+            h('div', { class: 'bk-chronicle-ending', dataset: { bkEnding: ending.quiet ? 'quiet' : ending.class || 'none', i18nIgnore: '' } }, [
                 h('h2', { class: 'bk-heading bk-chapter-title', text: ending.title || endingClassLabel(ending.class, inKamige()) }),
-                ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class, inKamige()) }) : null,
+                !ending.quiet && ending.class ? h('span', { class: 'bk-ending-class', text: endingClassLabel(ending.class, inKamige()) }) : null,
                 storyLine(ending.story),
                 (epilogue.length || (Array.isArray(chronicle.epilogue?.lines) && chronicle.epilogue.lines.length))
                     ? (renderLinesOrProse(chronicle.epilogue?.lines, chronicle.epilogue?.text, viewShape, kittyless)

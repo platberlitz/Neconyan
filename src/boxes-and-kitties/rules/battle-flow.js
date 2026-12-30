@@ -1,4 +1,4 @@
-import { actCompletes, advanceOffers } from './arc.js';
+import { actCompletes, actCompletionEvents } from './arc.js';
 import { buildDeck } from './battle-deck.js';
 import { publicCheck } from './check-record.js';
 import { SCAR_MAX_HEALTH_COST } from './constants.js';
@@ -321,7 +321,7 @@ export function battleRound(state, game, choice, say, stances, { callout = null,
         }
         tail.push(event('ending.triggered', state.turn, { ...ending, at: game.at ?? null }));
     } else if (res.end && actCompletes(after)) {
-        tail.push(event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) }));
+        tail.push(...actCompletionEvents(after, game.world));
     }
     if (tail.length > 0) {
         events.push(...tail);

@@ -149,7 +149,10 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 62.625 KiB (64,022 B measured) for a closed notice at the other end of its row.
         // Raised to 62.75 KiB (64,167 B measured) so the Folio notice starts below the wrapped title.
         // Raised to 62.875 KiB (64,343 B measured) so the folded ruling leaves the face clear.
+        // Raised to 63 KiB (64,422 B measured) with the soft lower edge of raised figures.
         // Raised to 63.125 KiB (64,578 B measured) so a short phone's story keeps its room under a kamige's tight notice.
+        // Raised to 63.375 KiB (64,770 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
+        // Raised to 63.5 KiB (64,908 B measured) with the raised figures' soft lower edge and the sideways Tactical strip together, before the strip's room grew again.
         // Raised to 63.625 KiB (65,073 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
         // Then to 64 KiB (65,410 B measured) so a sideways notice stays readable in the story column.
         // Then to 64.25 KiB (65,660 B measured) so a sideways tight notice keeps no margin and the strip gives way at large text.
@@ -244,7 +247,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,898 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together within 1904.875 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -443,7 +446,11 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1885.875 KiB (1,931,039 B measured) so faces stay clear above an aside and Phantom labels keep their places.
         // Then to 1886.375 KiB (1,931,421 B measured) so Phantom Stage names clear the initials badge at large text.
         // Raised to 1898 KiB (1,943,500 B measured after trimming comments) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
-        expect(total).toBeLessThanOrEqual(1898 * KIB);
+        // Raised to 1902.625 KiB (1,948,269 B measured) with the written cast, Workroom stories, choices-page faces and Character size.
+        // Raised to 1904.625 KiB (1,950,271 B measured) with both together.
+        // Raised to 1904.875 KiB (1,950,492 B measured) with the notice on a cramped open page.
+        // Stayed within 1904.875 KiB (1,950,241 B measured after trimming comments, one duplicate observer and the steady label fixes) with the aside, label and story fixes together.
+        expect(total).toBeLessThanOrEqual(1904.875 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {

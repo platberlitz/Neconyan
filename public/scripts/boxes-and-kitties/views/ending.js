@@ -92,8 +92,8 @@ function albumNote(album) {
 export function renderEnding({ result, kittyless = false, actions }) {
     const chronicle = result?.chronicle || {};
     const ending = chronicle.ending || {};
-    const cls = ending.class || 'defeat';
-    const kind = endingClassLabel(cls, inKamige());
+    const cls = ending.quiet ? 'quiet' : ending.class || 'defeat';
+    const kind = ending.quiet ? '' : endingClassLabel(cls, inKamige());
     const turns = Array.isArray(chronicle.turns) ? chronicle.turns : [];
     const lastTurn = turns[turns.length - 1];
     const lastTray = lastTurn ? tray(lastTurn, namesFor(chronicle), { open: true }) : null;
@@ -119,7 +119,7 @@ export function renderEnding({ result, kittyless = false, actions }) {
                     return img;
                 })(),
                 h('span', { class: 'bk-ending-mark' }, [icon(ENDING_ICONS[cls] || 'fa-book')]),
-                h('span', { class: 'bk-ending-class', text: kind }),
+                kind ? h('span', { class: 'bk-ending-class', text: kind }) : null,
                 heading(ending.title || chronicle.title || 'The end', 2, 'bk-heading bk-ending-title'),
                 storyLine(ending.story),
                 ending.cause ? h('p', { class: 'bk-quiet bk-ending-cause', text: ending.cause }) : null,
@@ -136,9 +136,9 @@ export function renderEnding({ result, kittyless = false, actions }) {
             storytellerNotice(chronicle.epilogue?.notice),
             albumNote(result?.album),
             h('div', { class: 'bk-ceremony' }, [
-                h('div', { class: 'bk-wax', role: 'img', 'aria-label': `${kind} seal` }, [
+                h('div', { class: 'bk-wax', role: 'img', 'aria-label': kind ? `${kind} seal` : ending.title }, [
                     icon(ENDING_ICONS[cls] || 'fa-book'),
-                    h('span', { class: 'bk-wax-class', text: kind }),
+                    kind ? h('span', { class: 'bk-wax-class', text: kind }) : null,
                     h('span', { class: 'bk-wax-meta', text: formatDate(chronicle.endedAt) }),
                     h('span', { class: 'bk-wax-meta', text: tierDisplayLabel(chronicle.difficulty, { kittyless, continuedFromSave: Boolean(chronicle.origin?.continuedFromSave || result?.continuedFromSave) }) }),
                 ]),

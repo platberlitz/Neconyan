@@ -177,7 +177,7 @@ function battleKind(was, now) {
     return '';
 }
 
-/** Sound events implied by moving between table views. Rolls, choices and page turns come from the table itself. */
+/** Sound events implied by a table view change. */
 export function viewEvents(prev, next) {
     if (!prev?.state || !next?.state || prev.id !== next.id) return [];
     const out = [];
@@ -191,6 +191,8 @@ export function viewEvents(prev, next) {
     const up = next.state.levels?.latest;
     const levelled = up?.atActEnd && up.key !== prev.state.levels?.latest?.key;
     if (!levelled && prev.state.phase !== 'awaiting-advance' && next.state.phase === 'awaiting-advance') out.push({ type: 'act-break', data: {} });
-    if (prev.state.status !== 'ending' && next.state.status === 'ending') out.push({ type: 'ending', data: { class: next.state.ending?.class || '' } });
+    if (prev.state.status !== 'ending' && next.state.status === 'ending') out.push({
+        type: next.state.ending?.quiet ? 'page' : 'ending', data: { class: next.state.ending?.class || '' },
+    });
     return out;
 }

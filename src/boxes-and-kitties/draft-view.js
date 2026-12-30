@@ -1,4 +1,5 @@
 import { clone } from './rules/canonical.js';
+import { storyHouseFaces } from './rules/house-face.js';
 
 // What the browser may see of a setup draft. A sealed scenario (Surprise Me)
 // shows only what the player may know before Begin: the title, the pitch, the
@@ -78,7 +79,7 @@ function publicDraftArt(art) {
  */
 export function publicDraftView(draft, world, job, art = null, chatroom = null) {
     const sealed = draft.scenario.spoilerSealed === true;
-    const scenario = scenarioView(draft.scenario);
+    const scenario = { ...scenarioView(draft.scenario), ...(sealed ? {} : storyHouseFaces(world)) };
     if (draft.surprise && !draft.surprise.ready) {
         scenario.title = null;
         scenario.pitch = null;

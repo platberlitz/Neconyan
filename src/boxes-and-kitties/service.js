@@ -5,10 +5,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { readAssistantGender } from '../docs-reader.js';
 import { genreFor } from './content/genres.js';
 import { genreSummaries, hasCampaignGenre, hasGenre, isCustomWorld, knownGenre, lookKeyFor, ownLook } from './genres.js';
 import { OPEN_TABLE_ID } from './rules/open-table.js';
 import { emptyCampaignRegister } from './rules/register.js';
+import { layOutWorkroomWorld, workroomStoryGenders, WORKROOM_PEOPLE } from './rules/story-gender.js';
 import { DEFAULT_GM_ID, HOUSE_GMS, housePackFor, packHash, publicPack, resolveWardrobeGenre } from './content/gm-packs.js';
 import {
     campaignArt,
@@ -339,6 +341,7 @@ import {
     readGmSource,
     writeGmPack,
 } from './gms.js';
+import { gmIsStoryFace, houseFaces, homeHouseFace, sameHouseFace, storyHouseFaces } from './rules/house-face.js';
 import gmVoiceModule from './modules/gm-voice.js';
 import surpriseModule from './modules/surprise.js';
 import pcCardModule from './modules/pc-card.js';
@@ -420,6 +423,7 @@ import { drawSurprise, isSurpriseProfile, normaliseSurpriseProfile, surpriseOpti
 import { listUserScenarios, readUserScenario, removeUserScenario, requireUserScenario, writeUserScenario } from './store/user-scenarios.js';
 import { ORCHESTRATION_MODES, gmVoiceFor, narrateJobEvents } from './turn-job.js';
 import { createCampaignStreamHub } from './story-stream.js';
+import { bundledStoryBook } from './story-lore.js';
 import { createChatroom } from './chatroom.js';
 import { DEFAULT_ROOM_STYLE } from './modules/chatroom.js';
 import { readStyles, resolveStyle, styleChoices } from './store/chatroom-styles.js';
@@ -827,6 +831,7 @@ function gameFor(loaded, world, at = now(), root = null) {
         signatureId: signatureIdFor(campaign),
         genreId: campaign.frozen.genre,
         world,
+        ...(houseFaces(world).length ? { gm: campaign.frozen.gm } : {}),
         at,
         ...(committedDraws ? { committedDraws } : {}),
     };
@@ -5262,7 +5267,7 @@ export function publicOutcome(outcome, view) {
 // house GM in the story and the template opening.
 function firstPlayableEvents(created, world, { frozenPowers, companion = null, persona = null, cast = null, sheetFields = null, levels = null, carried = null, at }) {
     const loaded = { dir: created.dir, campaign: created.campaign, state: created.state, seed: created.seed };
-    const game = { ...gameFor(loaded, world, at), persona, carried };
+    const game = { ...gameFor(loaded, world, at), persona, carried, guest: cast?.members?.[0]?.name };
     const leads = (cast?.members ?? []).filter(member => member.role === 'starter');
     // The persona sheet's words (plan 8.4); its numbers are already in the first sheet.
     const sheet = sheetFields && !created.state.sheetPack ? [{ type: 'sheet.enabled', turn: 0, data: { ...sheetTerms(), source: 'begin', kind: sheetFields.kind, sheet: sheetFields } }] : [];
@@ -5410,7 +5415,10 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
     }
     const { frozen: powers, saved: savedPowers } = powersForBegin(root, powersDraftId, tierId, entry.scenario.genre, body.powers);
     const gmPack = await gmPackFor(root, body.gm ?? DEFAULT_GM_ID);
-    const inStory = body.gmInStory === true;
+    const faces = houseFaces(entry.world);
+    const occupied = gmIsStoryFace(entry.world, gmPack);
+    const inStory = body.gmInStory === true && !occupied;
+    if (faces.some(person => person.houseFace === companion)) companion = null;
     // A house GM in the story also fights beside you; its fall in battle is its death in the story.
     if (inStory && companion === null && GM_MEMBER_IDS.includes(gmPack.id)) companion = gmPack.id;
     const castSelectionRef = body.castSelection && typeof body.castSelection === 'object'
@@ -5436,9 +5444,15 @@ async function beginInputs(root, body, entry, powersDraftId = null, { fromBuild 
         const directories = directoriesFor(root);
         if (selection.items.length > 0 && directories) {
             try {
-                frozenCast = await buildFrozenCast(selection, directories, { at: now() });
+                frozenCast = await buildFrozenCast(selection, directories, {
+                    at: now(),
+                    checkIdentity: faces.length ? (card, name) => {
+                        const person = faces.find(face => sameHouseFace(face, { id: homeHouseFace(card), name }, { byName: true }));
+                        if (person) throw new StoreError(409, 'duplicate_house_face', `${person.name} is already in this story.`);
+                    } : undefined,
+                });
             } catch (error) {
-                if (!people || !(error instanceof StoreError)) throw error;
+                if (!people || !(error instanceof StoreError) || error.code === 'duplicate_house_face') throw error;
                 throw await unreadableCastError(people, selection.items, directories, entry.scenario.spoilerSealed === true);
             }
         }
@@ -5458,6 +5472,9 @@ function campaignTerms(root, body, entry, inputs) {
     const { tierId, lengthId, tier, length, snapshot, sheet, signatureId, intensity, title, companion, powers, gmPack, inStory, frozenCast } = inputs;
     const world = fitIntensity(clone(entry.world), entry.scenario, intensity);
     if (inputs.people) followBeginCast(world, inputs.people, frozenCast.manifest);
+    const voices = entry.workroomVoices;
+    const storyGenders = voices ? workroomStoryGenders(homeStoryGenders(root), body.storyGenders) : null;
+    if (storyGenders) layOutWorkroomWorld(world, storyGenders, voices);
     const accountSettingsValues = readSettings(root).values ?? {};
     const accountCustomPrompt = accountSettingsValues.customPrompt ?? '';
     const customPrompt = normaliseCustomPrompt(
@@ -5514,7 +5531,11 @@ function campaignTerms(root, body, entry, inputs) {
         wardrobeGenre,
         signature: signatureId,
         content: { intensity },
-        scenario: { id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario) },
+        scenario: {
+            id: entry.scenario.id, source: entry.scenario.source, hash: scenarioHash(entry.scenario),
+            ...(entry.scenario.source === 'build' && bundledStoryBook(entry.scenario.basedOn) ? { basedOn: entry.scenario.basedOn } : {}),
+        },
+        ...(storyGenders ? { storyGenders } : {}),
         gm: gmSnapshot(gmPack, { asNpc: inStory, companion }),
         battleRules: battleTerms(),
         powersHash: powers.hash,
@@ -5576,6 +5597,7 @@ function campaignNotes(build, worldInput, world, { sheet, frozenCast, gmSource =
             player: sheet.name,
             ally: (world.sealed?.allies ?? []).find(ally => Number(ally.joinsAct) === 1)?.name ?? null,
             members: frozenCast.manifest?.members,
+            linkedPeople: houseFaces(world),
             gm: world.sealed?.kamige?.gm ?? null,
             gmSource,
         }),
@@ -5684,20 +5706,30 @@ function ofKind(rows, kind) {
     return rows.filter(row => (row.kind === 'kamige') === (kind === 'kamige'));
 }
 
+function homeStoryGenders(root) {
+    const account = root ? path.dirname(root) : undefined;
+    return Object.fromEntries(WORKROOM_PEOPLE.map(id => [id, readAssistantGender(account, id)]));
+}
+
 /** The bundled stories of one kind, as cards. A kamige's genre and warnings travel with its card. */
 function bundledCards(kind, dataRoot, root = null) {
-    const cardOf = scenario => ({ ...scenarioCard(scenario), art: scenarioArt(scenario, { dataRoot }) });
-    if (kind !== 'kamige') return Object.values(bundledScenarios().entries).map(({ scenario }) => cardOf(scenario));
+    const cardOf = ({ scenario, world, workroomVoices }) => ({
+        ...scenarioCard(scenario),
+        ...storyHouseFaces(world),
+        art: scenarioArt(scenario, { dataRoot }),
+        ...(workroomVoices ? { storyGenders: homeStoryGenders(root), storyGenreLabel: 'Slice of life' } : {}),
+    });
+    if (kind !== 'kamige') return Object.values(bundledScenarios().entries).map(cardOf);
     const finished = root ? finishedBefore(root) : new Set();
-    return Object.values(bundledKamige().entries).map(({ scenario, card, world }) => ({
-        ...cardOf(scenario),
-        ...(finished.has(scenario.id) ? { finished: true } : {}),
+    return Object.values(bundledKamige().entries).map(entry => ({
+        ...cardOf(entry),
+        ...(finished.has(entry.scenario.id) ? { finished: true } : {}),
         kind: 'kamige',
-        focus: world.sealed.kamige.focus,
-        genreLabel: genreFor(scenario.genre).label,
-        levels: genreFor(scenario.genre).content.allowed,
-        premise: card.premise,
-        description: card.description,
+        focus: entry.world.sealed.kamige.focus,
+        genreLabel: genreFor(entry.scenario.genre).label,
+        levels: genreFor(entry.scenario.genre).content.allowed,
+        premise: entry.card.premise,
+        description: entry.card.description,
     }));
 }
 
@@ -5779,6 +5811,14 @@ function draftWorld(root, draft) {
     return readDraftWorld(root, draft.id);
 }
 
+function draftWorkroomVoices(root, draft) {
+    if (draft.prebuilt) return scenarioEntry(root, draft.scenarioId)?.workroomVoices;
+    // The kept layout identifies the original story, even in a draft saved before
+    // Play offered its Workroom choices. It does not make the copy a bundled game.
+    const id = /^bundled\|([a-z0-9-]+)$/.exec(draft.build?.input?.seed ?? '')?.[1];
+    return id ? storyEntry(id)?.workroomVoices : undefined;
+}
+
 function draftView(root, draft) {
     const job = draft.worldJobId ? runner.get(draft.worldJobId) : null;
     const dataRoot = resolveArtDataRoot(root);
@@ -5793,7 +5833,9 @@ function draftView(root, draft) {
             pitch: draft.scenario?.pitch,
         };
     const art = scenarioArt(publicScenario, { dataRoot, useArtPacks });
-    return publicDraftView(draft, draftWorld(root, draft), job, art, draft.build?.chatroom ? chatroomTerms(root, draft.build.chatroom) : null);
+    const view = publicDraftView(draft, draftWorld(root, draft), job, art, draft.build?.chatroom ? chatroomTerms(root, draft.build.chatroom) : null);
+    if (draftWorkroomVoices(root, draft)) view.draft.storyGenders = homeStoryGenders(root);
+    return view;
 }
 
 function checkRevision(draft, revision) {
@@ -6350,7 +6392,8 @@ export async function beginDraft(accountRoot, id, body) {
         const picks = draft.surprise?.draws ?? {};
         // A build's levelling choices stand when Setup sends none (Simple Mode hides the row).
         const settled = { ...(draft.buildLevels ? { levels: draft.buildLevels } : {}), ...body, ...(picks.tier ? { tier: picks.tier } : {}), ...(picks.gm ? { gm: picks.gm } : {}) };
-        const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, { scenario: draft.scenario, world }), {
+        const entry = { scenario: draft.scenario, world, workroomVoices: draftWorkroomVoices(root, draft) };
+        const result = await beginWith(root, settled, withMemberPowers(root, powersDraftId, entry), {
             powersDraftId,
             build: draft.build ?? null,
             worldInput: draft.prebuilt ? prebuiltInput(root, draft.scenarioId) : draftWorldInput(draft),
@@ -6393,7 +6436,7 @@ function checkScenarioRoom(root) {
 
 function scenarioDetail(root, entry) {
     const { scenario } = entry;
-    const shown = scenario.spoilerSealed ? scenarioCard(scenario) : clone(scenario);
+    const shown = { ...(scenario.spoilerSealed ? scenarioCard(scenario) : clone(scenario)), ...storyHouseFaces(entry.world) };
     return { scenario: shown, worldReady: Boolean(entry.world), editable: scenario.source === 'user' && !scenario.spoilerSealed };
 }
 

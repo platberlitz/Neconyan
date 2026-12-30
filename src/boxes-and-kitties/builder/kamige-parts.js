@@ -165,7 +165,7 @@ const script = (ctx, value, where) => {
     const clean = record({
         scenes: mapOf(COUNTS.scenes, scriptScene),
         hearts: mapOf(COUNTS.hearts, followUps),
-        earlyEndings: record(Object.fromEntries(EARLY_STOPS.map(how => [how, record({ title: words(), lines: listOf(8, words()) })]))),
+        earlyEndings: record(Object.fromEntries(EARLY_STOPS.map(how => [how, record({ title: words(), cause: words(), lines: listOf(8, words()) })]))),
     })(ctx, value, where);
     if (clean && scriptCharacters(clean) > SCRIPT_CHARACTERS) return refuse(ctx, 'script:too-long');
     return clean;
@@ -175,7 +175,9 @@ export const KAMIGE_SHAPES = Object.freeze({
     scenes: record({ scenes: listOf(COUNTS.scenes, scene), flags: listOf(COUNTS.flags, data) }),
     talks: mapOf(COUNTS.scenes, listOf(COUNTS.talks, talk)),
     script,
-    testimonies: record({ testimonies: listOf(COUNTS.testimonies, hearing), deductions: listOf(COUNTS.deductions, deduction) }),
+    testimonies: record({
+        testimonies: listOf(COUNTS.testimonies, hearing), deductions: listOf(COUNTS.deductions, deduction), lostHearing: data,
+    }),
     bonds: record({ people: mapOf(COUNTS.people, person) }),
     routes: record({
         lock: record({ scene: id, mode: oneOf(['earned', 'chosen']), stage: id, ask: data, said: data }),

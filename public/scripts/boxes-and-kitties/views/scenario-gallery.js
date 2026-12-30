@@ -126,7 +126,7 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
     }
 
     function genreText(card) {
-        const genre = genreLabels.get(card.genre)?.label || card.genre;
+        const genre = card.storyGenreLabel || genreLabels.get(card.genre)?.label || card.genre;
         const secondary = card.secondaryGenre ? genreLabels.get(card.secondaryGenre)?.label || card.secondaryGenre : '';
         return [secondary ? `${genre} with ${secondary}` : genre, lengthLabel(card.length)].filter(Boolean).join(' · ');
     }

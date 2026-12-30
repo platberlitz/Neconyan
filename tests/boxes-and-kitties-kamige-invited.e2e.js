@@ -6,15 +6,44 @@ import { createBuild } from '../src/boxes-and-kitties/builder/commands.js';
 import { updateBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { UI_PRESETS } from '../public/scripts/boxes-and-kitties/shared/ui-schema.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { LIVE_SETTINGS } from './boxes-and-kitties-builder-e2e-fixture.js';
-import { ROOT, goToChoice, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
-import { closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { ROOT, STORY_SCREENSHOTS, goToChoice, goToChoicesPage, goToSetupStep, installStoryScreenshotArt, layoutProblems, openAccount, press, screenshot, settle, storyScreenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { checkTravellingInvite, closeStageCard, follow, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { script } from './boxes-and-kitties-kamige-maker-model.js';
 import { next } from './boxes-and-kitties-kamige-server.js';
 
 // A library character invited into a story written ahead: they come along and can be talked to, with no model connected.
+
+/** Records how much room the question leaves for a face. It never fails the test. */
+async function recordFaceRoom(page, info, choice) {
+    for (const zoom of ['100%', '125%']) {
+        let found;
+        try {
+            await page.evaluate(value => { document.documentElement.style.fontSize = value; }, zoom);
+            await settle(page);
+            await goToChoice(page, choice, false);
+            await settleCssTransitions(page);
+            found = await page.locator(`${ROOT} .bk-left`).evaluate(left => {
+                const stage = left.querySelector('.bk-stage').getBoundingClientRect();
+                const box = left.querySelector('.bk-manuscript').getBoundingClientRect();
+                const heads = [...left.querySelectorAll('.bk-actor-slot[data-bk-fit="head"]')].filter(slot => slot.getClientRects().length).map(slot => {
+                    const px = name => Number.parseFloat(slot.style.getPropertyValue(name));
+                    return { name: slot.dataset.bkSpeaker, top: slot.getBoundingClientRect().top - stage.top + px('--bk-head-y'), height: px('--bk-head-s') };
+                });
+                return { layout: left.closest('#bk-root').dataset.bkLayout, stageHeight: stage.height, roomAboveBox: box.top - stage.top, boxHeight: box.height, heads };
+            });
+        } catch (error) {
+            found = { error: String(error?.message || error) };
+        }
+        const record = JSON.stringify({ zoom, ...found });
+        console.log(`Noon choices page: ${record}`);
+        await info.attach(`noon-choice-room-${zoom}`, { contentType: 'application/json', body: record });
+        await screenshot(page, info, `noon-choice-room-desktop-${zoom.slice(0, -1)}`).catch(error => console.log(`No picture at ${zoom}: ${error.message}`));
+    }
+}
 
 async function pick(page, control, phone) {
     await goToChoice(page, control, phone);
@@ -317,5 +346,88 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         }
         expect((await state()).kamige.scene?.title).not.toBe(atScene);
         await screenshot(page, info, `kamige-my-party-owned-next-scene-${size}`);
+    });
+
+    test(`an invited character travels and has a written part in Noon at Midnight on ${size}`, async ({ app }, info) => {
+        test.setTimeout(180000);
+        const scenario = 'noon-at-midnight';
+        await installStoryScreenshotArt(app, scenario);
+        const { page } = await openAccount(app, { phone });
+        fs.writeFileSync(path.join(app.dataRoot, 'default-user', 'characters', 'rowan-kite.png'), makeCharacterPng({
+            name: 'Rowan Kite',
+            description: 'A bicycle courier who carries a folding lamp on their belt.',
+            personality: 'Makes room for people and remembers the names of their cats.',
+        }));
+
+        await openKamige(page);
+        await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+        await goToSetupStep(page, 'story', phone);
+        await press(page, page.locator(`${ROOT} .bk-scn-pick[data-bk-scenario='noon-at-midnight']`), phone);
+        await storyScreenshot(page, info, scenario, phone, 'gallery');
+        await goToSetupStep(page, 'gm', phone);
+        await press(page, page.locator(`${ROOT} .bk-gm-card[data-bk-gm='mecha-kris']`), phone);
+        await expect(page.locator('#bk-setup-gm-story')).toBeChecked();
+        await expect(page.locator('#bk-setup-gm-story')).toBeDisabled();
+
+        await goToSetupStep(page, 'character', phone);
+        await page.locator('#bk-setup-name').fill('Wren Ashdown');
+        const cast = page.locator(`${ROOT} details[data-bk-setup-extra="cast"]`);
+        await press(page, cast.locator('summary'), phone);
+        const row = cast.locator('[data-cast-key="rowan-kite.png"]');
+        const castSave = request => request.method() === 'PUT' && /\/cast-selections\/[^/]+$/.test(new URL(request.url()).pathname);
+        const saveAllowed = Promise.withResolvers();
+        await page.route(/\/cast-selections\/[^/]+$/, async route => {
+            if (castSave(route.request())) await saveAllowed.promise;
+            await route.continue();
+        });
+        const begin = page.locator(`${ROOT} .bk-begin`);
+        // A quick Begin must still freeze the invitation while its save is in flight.
+        const [begun] = await Promise.all([
+            page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/boxes-and-kitties/begin'),
+            (async () => {
+                try {
+                    await Promise.all([page.waitForRequest(castSave), press(page, row.locator('.bk-cast-picker-option'), phone)]);
+                    await goToSetupStep(page, 'terms', phone);
+                    await press(page, page.locator('#bk-setup-accept'), phone);
+                    await press(page, begin, phone);
+                    await expect(begin).toBeDisabled();
+                } finally {
+                    saveAllowed.resolve();
+                }
+            })(),
+        ]);
+        expect(begun.ok()).toBe(true);
+        const { campaignId, campaign } = await begun.json();
+        expect(campaign.invitedCast).toMatchObject({ count: 1, starters: 1, members: [{ name: 'Rowan Kite' }] });
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+        await settled(page);
+        await closeStageCard(page, phone);
+        await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText('Rowan Kite has the next stool along and is already on a second boat of shrimp.');
+        await storyScreenshot(page, info, scenario, phone, 'opening', { moment: 'cg-9eaf8b6cea' });
+        await screenshot(page, info, `noon-first-scene-${size}`);
+        if (STORY_SCREENSHOTS) await press(page, page.getByRole('button', { name: 'Back to the scene', exact: true }), phone);
+
+        await goToChoicesPage(page, phone);
+        const choices = page.locator(`${ROOT} .bk-page--choices`);
+        const choose = async name => {
+            const button = choices.getByRole('button', { name, includeHidden: true });
+            await goToChoice(page, button, phone);
+            await follow(page, () => press(page, button, phone), campaignId);
+        };
+        await expect(choices.locator('.bk-my-party')).toHaveCount(0);
+        await choose(/^Talk to Auntie\b/);
+        await choose('Ask Berta who she is watching the stairs for');
+        await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText('Somebody has walked off with a canister of bearings');
+        await checkTravellingInvite(page, phone, 'Rowan Kite');
+        const answer = choices.getByRole('button', { name: /Tell Mecha-Kris exactly how stupid the hat looks/, includeHidden: true });
+        await goToChoice(page, answer, phone);
+        await storyScreenshot(page, info, scenario, phone, 'choice');
+        await follow(page, () => press(page, answer, phone), campaignId);
+        await settled(page);
+        const stool = choices.getByRole('button', { name: /Pull your stool in against Mecha-Kris/, includeHidden: true });
+        await goToChoice(page, stool, phone);
+        expect(await layoutProblems(page)).toEqual([]);
+        await screenshot(page, info, `noon-first-choice-${size}`);
+        if (STORY_SCREENSHOTS && !phone) await recordFaceRoom(page, info, stool);
     });
 }

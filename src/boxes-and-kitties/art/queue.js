@@ -222,7 +222,8 @@ function buildActorDescriptor({ root, loaded, world, persona, cast, speaker, dir
         if (partyMember.gm) {
             return buildActorDescriptor({ root, loaded, world, persona, cast, speaker: 'gm', directories });
         }
-        if (partyMember.id === 'beau' || partyMember.id === 'bella' || partyMember.id === 'mecha-kris') return null;
+        if (partyMember.id === 'beau' || partyMember.id === 'bella' || partyMember.id === 'mecha-kris'
+            || (world?.sealed?.cast ?? []).some(person => person.houseFace && person.id === partyMember.npcId)) return null;
         const castMember = resolvePartyCastLink(partyMember, cast, { memberId: partyMember.id });
         return {
             base: `party:${partyMember.id}`,
@@ -253,6 +254,7 @@ function buildActorDescriptor({ root, loaded, world, persona, cast, speaker, dir
     }
 
     const worldNpc = (world?.sealed?.cast ?? []).find(entry => entry.id === bareId);
+    if (worldNpc?.houseFace) return null;
     if (worldNpc) {
         return {
             base: `cast:${worldNpc.id}`,

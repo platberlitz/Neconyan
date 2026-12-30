@@ -76,6 +76,21 @@ export function actFor(world, act) {
     return world?.sealed?.acts?.find(entry => entry.n === act) ?? null;
 }
 
+/** The clue and act break earned together, whatever filled the Objective. */
+export function actCompletionEvents(state, world, { settled = false } = {}) {
+    const events = [];
+    const clue = actFor(world, state.act)?.factOnComplete;
+    if (clue && !state.revealedFacts.includes(clue)) {
+        events.push({ type: 'effects.applied', turn: state.turn, data: { effects: [{ type: 'fact.reveal', id: clue }], stage: 'act' } });
+    }
+    events.push({
+        type: 'act.completed',
+        turn: state.turn,
+        data: { act: state.act, offers: advanceOffers(state), ...(settled ? { settled: true } : {}) },
+    });
+    return events;
+}
+
 export function objectiveMaxFor(world, act, lengthId) {
     const entry = actFor(world, act);
     return Number.isInteger(entry?.objectiveSegments) ? entry.objectiveSegments : lengthFor(lengthId).objectiveSegments;
@@ -132,9 +147,9 @@ function fightFreeKamige(state) {
     return Boolean(state.kamige && state.kamige.systems?.fights !== true);
 }
 
-// Melee and Ranged are rolled only in fights, so a kamige without them never offers either.
+// A story without fights never offers training in Melee or Ranged.
 function usableSkills(state) {
-    return fightFreeKamige(state) ? SKILL_ORDER.filter(skill => !['melee', 'ranged'].includes(skill)) : SKILL_ORDER;
+    return state.noFights || fightFreeKamige(state) ? SKILL_ORDER.filter(skill => !['melee', 'ranged'].includes(skill)) : SKILL_ORDER;
 }
 
 function mostUsedSkill(state) {

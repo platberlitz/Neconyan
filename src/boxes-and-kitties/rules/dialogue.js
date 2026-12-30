@@ -6,7 +6,7 @@
 
 import { clone } from './canonical.js';
 import { activeEdge } from './adventure.js';
-import { actCompletes, advanceOffers } from './arc.js';
+import { actCompletes, actCompletionEvents } from './arc.js';
 import { buildCheckRecord, publicCheck } from './check-record.js';
 import { skillRating } from './character.js';
 import { rollFor } from './dice.js';
@@ -331,8 +331,11 @@ export function startPatience(state, npc, partner = null, travellingDisposition 
 
 /** Whether the hero can open a conversation with this person now. */
 export function canTalkTo(state, world, npc) {
-    return Boolean(state?.adventure && castMember(world, npc) && localWillTalk(state.npcs?.[npc])
-        && state.scene?.npcsPresent?.includes(npc));
+    const person = castMember(world, npc);
+    if (!state?.adventure || !person || !localWillTalk(state.npcs?.[npc])) return false;
+    const travelling = person.houseFace && state.party?.members?.[npc]?.health?.now > 0
+        && [...(state.party.active ?? []), ...(state.party.reserve ?? [])].includes(npc);
+    return Boolean(travelling || state.scene?.npcsPresent?.includes(npc));
 }
 
 /** The local's own refusal and living status, independently of scene presence. */
@@ -377,13 +380,18 @@ function sealCtx(state, game, index) {
 export function talkCards(state, game, set = 0) {
     if (!state?.adventure || state.status !== 'active' || (state.mode && state.mode !== 'exploration')) return [];
     const cards = [];
-    for (const npc of state.scene?.npcsPresent ?? []) {
+    const local = state.scene?.npcsPresent ?? [];
+    const linked = list(game.world?.sealed?.cast).filter(person => person.houseFace).map(person => person.id);
+    for (const npc of new Set([...linked, ...local])) {
         if (cards.length >= TALK_ROW_MAX) break;
         // The Game Master's chip comes from offeredTalks, bonded or not.
         if (npc === GM_AVATAR_ID || !canTalkTo(state, game.world, npc)) continue;
         const topics = availableTopics(state, game.world, npc).filter(topic => topic.kind !== 'banter' || topic.scene);
-        if (!topics.length) continue;
-        cards.push(talkCard(`t${state.turn}s${set}k${cards.length}`, npc, state.kamige ? calledBy(npcName(game.world, npc)) : shortName(npcName(game.world, npc)), topics.some(topic => topic.kind === 'tell' || Boolean(topic.scene)), state));
+        const person = linked.includes(npc) ? castMember(game.world, npc) : null;
+        if (!topics.length && (!person || state.kamige)) continue;
+        const name = person?.name ?? (state.kamige ? calledBy(npcName(game.world, npc)) : shortName(npcName(game.world, npc)));
+        const label = person && person.houseFace === game.gm?.id ? `${name} (GM)` : name;
+        cards.push(talkCard(`t${state.turn}s${set}k${cards.length}`, npc, label, topics.some(topic => topic.kind === 'tell' || Boolean(topic.scene)), state));
     }
     return cards;
 }
@@ -639,8 +647,8 @@ function closeOrOffer(events, after, game, { solved = false } = {}) {
     else if (talk.patience <= 0) reason = 'patience';
     else if (solved) reason = 'solved';
     else if (!availableTopics(state, game.world, talk.npc).length) reason = 'left';
-    if (ending) push([event('dialogue.ended', state.turn, { reason }), event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })]);
-    else if (reason) push(endEvents(state, game, { reason }));
+    if (ending) push([event('dialogue.ended', state.turn, { reason, ...(state.kamige ? { answered: true } : {}) }), event('ending.triggered', state.turn, { ...ending, at: game.at ?? null })]);
+    else if (reason) push(endEvents(state, game, { reason, ...(state.kamige ? { answered: true } : {}) }));
     else push([dialogueOffer(state, game)]);
     return { after: state, ended: reason };
 }
@@ -653,7 +661,7 @@ function endEvents(state, game, data) {
     if (state.kamige) return endSceneTalk(state, game, data);
     const ended = event('dialogue.ended', state.turn, data);
     const after = applyPreview(state, [ended], game.at);
-    return actCompletes(after) ? [ended, event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [ended];
+    return actCompletes(after) ? [ended, ...actCompletionEvents(after, game.world)] : [ended];
 }
 
 // In a kamige a talk that ran out of patience still hands over what the scene
@@ -662,7 +670,7 @@ function endSceneTalk(state, game, data) {
     const cut = data.reason === 'patience' ? cutShort(state, game.world, state.adventure.talk.npc) : { ids: [], gists: [], effects: [] };
     const ended = event('dialogue.ended', state.turn, { ...data, ...(cut.ids.length ? { cut: cut.ids, summary: cut.gists } : {}) });
     const { events, after } = afterTalk(applyPreview(state, [ended], game.at), game, cut, (at, effects) => resolveEffects(at, effects, effectCtx(at, game)).effects);
-    const done = actCompletes(after) ? [event('act.completed', state.turn, { act: after.act, offers: advanceOffers(after) })] : [];
+    const done = actCompletes(after) ? actCompletionEvents(after, game.world) : [];
     return [ended, ...events, ...done];
 }
 
@@ -691,6 +699,7 @@ function replyContext(state, game, topic, { outcome = null, won = true } = {}) {
         name,
         role: talk.partner?.role ?? String(member?.role ?? ''),
         ...(profile ? travelling ? { companion: profile } : { invited: profile } : {}),
+        ...(member?.storyVoice ? { storyVoice: member.storyVoice } : {}),
         ...(gm ? { gm } : {}),
         disposition: state.npcs?.[talk.npc]
             ? (Number(state.npcs[talk.npc].disposition) || 0)

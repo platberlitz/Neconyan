@@ -1,4 +1,5 @@
 import { resolvePartyCastLink } from '../party-cast-link.js';
+import { gmIsStoryFace } from './house-face.js';
 
 export const GM_TABLE_ID = 'gm:table';
 
@@ -31,7 +32,7 @@ export function travellingStarters(state, cast) {
 }
 
 // Ordinary travelling Talk must leave locals to their authored scene roles.
-export function talkPartners(state, { cast, gm } = {}) {
+export function talkPartners(state, { cast, gm, world } = {}) {
     if (!state?.adventure || state.status !== 'active' || state.choices?.finale
         || !['exploration', 'dialogue'].includes(state.mode ?? 'exploration')) return [];
     const people = new Map();
@@ -44,7 +45,7 @@ export function talkPartners(state, { cast, gm } = {}) {
         if (avatar?.alive && avatar.health?.now > 0) {
             people.set(avatar.id, { id: avatar.id, name: avatar.name, role: 'avatar' });
         }
-    } else if (gm?.displayName) {
+    } else if (gm?.displayName && !gmIsStoryFace(world, gm)) {
         people.set(GM_TABLE_ID, { id: GM_TABLE_ID, name: gm.displayName, role: 'narrator' });
     }
     return [...people.values()];

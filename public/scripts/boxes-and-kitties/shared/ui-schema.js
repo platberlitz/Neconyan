@@ -333,6 +333,12 @@ export function presetValues(preset = DEFAULT_DESKTOP_PRESET) {
     return out;
 }
 
+/** Chosen character size against the layout's own default. */
+export function spriteSize(values, preset) {
+    const own = presetValues(preset).stage.spriteScale;
+    return (Number(values?.stage?.spriteScale) || own) / own;
+}
+
 export function defaultUi() {
     return {
         schema: UI_SCHEMA,

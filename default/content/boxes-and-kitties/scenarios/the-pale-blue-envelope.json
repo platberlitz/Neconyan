@@ -1,0 +1,442 @@
+{
+  "schema": "bk.bundled-scenario/1",
+  "scenario": {
+    "schema": "bk.scenario/1",
+    "id": "the-pale-blue-envelope",
+    "source": "bundled",
+    "title": "The Pale-Blue Envelope",
+    "cover": "bk-art/cover-the-pale-blue-envelope",
+    "genre": "cyberpunk",
+    "secondaryGenre": "cosy-mystery",
+    "pitch": "It is Paper-Snow Day, and there is a pale-blue envelope under Mecha-Kris's door. The city wants his flat by six tonight, with eleven cats still in it. You are the friend who can talk to people.",
+    "length": "standard",
+    "recommendedTier": "alley-cat",
+    "content": {
+      "intensity": "mild"
+    },
+    "premise": {
+      "setting": "The Rain-Shadow Sector, where no direct sun reaches and rent goes by the weight on your floor. Four times a year the Stampworks empties its shredded appeals over the rooftops, and people chase the scraps with nets.",
+      "playerRole": "You are a friend of Mecha-Kris, and the one of you two who can talk to people. You came round for breakfast.",
+      "objective": "File an honest answer in full, or make the warrant go away, before six tonight.",
+      "threat": "A lockout at six, a repo crew whose warrant takes everything heavy in the flat, him included, and sweepers sent out hours early."
+    },
+    "notes": "",
+    "locks": {
+      "genre": true,
+      "length": false,
+      "tier": false
+    },
+    "seeds": null,
+    "prebuiltWorld": "the-pale-blue-envelope",
+    "spoilerSealed": false,
+    "basedOn": null
+  },
+  "words": {
+    "core": {
+      "digest": "Homemade robots are ordinary tenants here, and they pay by the kilo. This morning the Stampworks tripled Mecha-Kris's floor-joist surcharge and booked a lockout for six tonight, with a warrant for everything heavy in the flat, him included. Nobody on his stairs has it in for him. The superintendent has shaved his weight on the form for years, a broker will bury anything for a price, and an auditor stamped the file that was next in her tray. Behind it all is a complaint about a shaking floor, forty years old and never answered. Until somebody answers it, it comes back.",
+      "start": "The Fourth-Floor Landing",
+      "places": [
+        "South Overpass Market",
+        "The Fourth-Floor Landing",
+        "The Suspended Moss-Bridges",
+        "The Automated Media Archive",
+        "The Quiet Transit Concourse",
+        "The Stampworks"
+      ],
+      "acts": [
+        {
+          "title": "Paper-Snow",
+          "goal": "Find out what the notice really asks for, and get one good lead out of the block or the market.",
+          "beats": [
+            "The fourth-floor corridor, a pale-blue envelope and the last bite of cold salmon. Unit 44-B 'Clatter' has already offered to deliver the reply.",
+            "Down at the market the Brine-Hooks want the same whole stamps as everybody else, and they think Berta has some under her counter.",
+            "The kettle in the wall keeps whistling, and the superintendent would rather nobody asked about the joist form."
+          ]
+        },
+        {
+          "title": "Favours",
+          "goal": "Learn where the complaint came from, and what each person who could help wants for it.",
+          "arrival": [
+            "Halfway across the moss-bridge, Mecha-Kris puts one foot on the next plate. His left knee locks. 'Dr. Kovacs,' he says, like he's ordering a part. Kip runs. Mecha-Kris balances on the rail. 'Kris built me. Never did get that knee right. I told him so.'",
+            "Dr. Kovacs comes out along the cables with a rolled leather tool kit under his arm. He leans his shoulder into the joint and it gives. 'Twelve chits. Thirteen if there are stairs.' He wipes the grease on his cuff. 'I'll be in the back booth at the Archive all afternoon.'"
+          ],
+          "beats": [
+            "Kip wants snacks, Dr. Kovacs wants the true weight, and Berta wants her counter back in one piece.",
+            "The Archive kept the carbon of the old complaint and a reel of her reading it: a floor that shook whenever a kettle boiled, forty years ago.",
+            "A sweeper is out on the Moss-Bridges hours early. Dr. Kovacs is at his back booth in the Archive and looks at the knee before he asks about the warrant."
+          ]
+        },
+        {
+          "title": "Six O'Clock",
+          "goal": "Get the file closed, buried or fooled before the clock over the Stampworks strikes six.",
+          "beats": [
+            "The queue at the Stampworks is long, and the clerks put down their stamps at six whoever is at the glass.",
+            "Marlowe keeps an eye on flat 4B from his noodle booth, and Kip has been to see his forger whether anybody asked him or not.",
+            "Ten to six: he stands in his doorway with the envelope, and the cats sit behind his legs."
+          ]
+        }
+      ]
+    },
+    "cast": {
+      "people": [
+        {
+          "name": "Tamsin Duarte",
+          "role": "superintendent of four blocks",
+          "secret": "She has written 'light domestic frame' on his joist form for years. If anybody weighs him, she loses all four blocks."
+        },
+        {
+          "name": "Gideon Marlowe",
+          "role": "licensed Ward-Broker",
+          "secret": "He was offered a copy of the old file this morning. He knows nobody ever answered it, and he likes people who ask about that before the price."
+        },
+        {
+          "name": "Mireille Dantès",
+          "role": "Senior Auditor-Factor",
+          "secret": "She signed because the file was next in the tray. She will close any file that is answered in full, and nobody has ever tried."
+        },
+        {
+          "name": "Auntie Berta Solis",
+          "role": "seafood stall-keeper",
+          "secret": "Three months ago she saw a clerk pick an old letter of complaint out of the paper-snow and take it back in as lost property."
+        },
+        {
+          "name": "Kip 'Sparks' Kowalski",
+          "role": "Solder-Jacks courier, seventeen",
+          "secret": "He knows a forger, and he owes that forger two favours already. He would rather you didn't find out why."
+        },
+        {
+          "name": "Dr. Oren Kovacs",
+          "role": "Bone-and-Solder surgeon",
+          "secret": "He can certify the chassis weight honestly. He has not signed a city form since he left the corporate wards."
+        }
+      ]
+    },
+    "places": {
+      "places": [
+        {
+          "worseExit": "The Fourth-Floor Landing",
+          "actions": [
+            "Watch who is buying the whole blue stamps, and what they pay for them",
+            "Race the nets across the tarps for a strip that still has its stamp",
+            "Pass yourself off as a permit buyer and ask what a clean stamp costs today",
+            "Trade part of your supplies for a sack nobody has sorted yet",
+            "Coax the jammed coin tray under Berta's fryer open"
+          ]
+        },
+        {
+          "actions": [
+            "Tell Tamsin plainly what is at stake, and ask what she writes on the joist form",
+            "Read the notice again, clause by clause, while the kettle in the wall whistles",
+            "Quieten the rattling pipe run so that the joist gauge reads true",
+            "Lean on Tamsin: six o'clock is on her stairs as well",
+            "Find the spot on the landing where you can see both stairwells"
+          ]
+        },
+        {
+          "actions": [
+            "Cross the slick cables with his weight on your shoulder",
+            "Work out from the moss which way the old rail used to run",
+            "Follow Kip under the toll wire to the hatch where his forger works",
+            "Strip a dead patrol drone for parts he can use",
+            "Pick a path over the bolts that are not groaning yet"
+          ]
+        },
+        {
+          "actions": [
+            "Haul the frozen drawer out of the bottom rack before the frost closes it",
+            "Put him on the freight scale, and have Dr. Kovacs read the true weight out",
+            "Knock a tin-fauna nest off the reader without breaking the reader",
+            "Run the reel of the old complaint, and listen for what shook the floor",
+            "Warm up with a flask of hot water in the back booth"
+          ]
+        },
+        {
+          "actions": [
+            "Ask Marlowe what he saw in the file, before you ask him what he charges",
+            "Climb the dead escalator with the clock already running",
+            "Go past the wardens in the middle of a crowd of commuters",
+            "Take Marlowe's offer, and bluff him down with another broker's price",
+            "Read the departure board for the last car to the Stampworks"
+          ]
+        },
+        {
+          "actions": [
+            "Fill in all three copies while the clerk is already reaching for the shutter",
+            "Tell Mireille Dantès to her face that nobody ever answered this file",
+            "Throw a stamp-block across the hall and jam the shutter open",
+            "Hold your place at the glass while the whole queue shoves",
+            "Sit down with your back to the warm pipes, and breathe"
+          ]
+        }
+      ]
+    },
+    "loot": {
+      "items": [
+        "Clerk's cracked eyeglass",
+        "Oilskin rain hood",
+        "Tin of Cable-Bloom tea",
+        "Tamsin's spare spanner",
+        "Pinch of dried Cable-Bloom",
+        "Solder-Jack bridge hook",
+        "Night-shift transit stamp",
+        "Roll of clinic tape",
+        "Berta's bag of fried squid",
+        "Warm Weather-Penny",
+        "Auditor's brass loupe",
+        "Stamp-block on a strap",
+        "Intact pale-blue stamp strip",
+        "Clinic-grade burn salve"
+      ]
+    },
+    "calamities": {
+      "cards": [
+        {
+          "title": "The Good Spanner Goes",
+          "mustDepict": "A seized valve takes the jaws off the best tool in your bag, with a noise the whole landing hears."
+        },
+        {
+          "title": "Left Knee, Halfway",
+          "mustDepict": "His left knee locks halfway through a step, and for a long minute it won't move at all. Then he levers it loose himself, with a pry-bar and a lot of swearing."
+        },
+        {
+          "title": "Your Name on a Form",
+          "mustDepict": "A clerk writes your name down as 'associate of the tenant', in triplicate, and keeps you there while an automaton stamps all three."
+        },
+        {
+          "title": "Turnstile Tax",
+          "mustDepict": "A turnstile reads out a charge against the last tenant at full volume, in your name, and it reads it twice."
+        },
+        {
+          "title": "Word Gets Round",
+          "mustDepict": "Somebody you asked for help has told somebody else what you asked, and now the corridor goes quiet when you walk in."
+        },
+        {
+          "title": "The Kettle Again",
+          "mustDepict": "The kettle in the wall has got into your head. You hear it wherever you go, and it is never quite boiling."
+        },
+        {
+          "title": "Something Ate the Snacks",
+          "mustDepict": "A tin-fauna nest has been in your bag. It has left the wrappers, folded."
+        },
+        {
+          "title": "Paper Under Your Boots",
+          "mustDepict": "Wet paper-snow on steel steps. You go down six of them sitting."
+        },
+        {
+          "title": "Low Pipe",
+          "mustDepict": "The lights drop on the service stair, and you meet a pipe that Tamsin has been meaning to move."
+        },
+        {
+          "title": "Exact Change Only",
+          "mustDepict": "The lift takes Weather-Pennies and nothing else, and it keeps the first one."
+        }
+      ]
+    },
+    "finale": {
+      "actions": [
+        "Stand in the doorway of 4B and keep standing there while the crew pushes",
+        "Find the one box on the form that makes all the others true, with the clock striking",
+        "Tell the crew foreman that this warrant names nobody, loudly enough for the whole stairwell",
+        "Read out the old complaint that is stapled to the warrant, and answer it line by line",
+        "Run the papers up four flights through a crew in helmets"
+      ]
+    },
+    "endings": {
+      "endings": [
+        {
+          "title": "Filed in Triplicate",
+          "epilogue": "Mireille Dantès reads the old complaint, takes his true weight and stamps the file closed. A closed file is never opened again, so Tamsin keeps her blocks and he keeps his flat.",
+          "onWin": true
+        },
+        {
+          "title": "A Favour Owed",
+          "epilogue": "Gideon Marlowe sends for the warrant at six, and in his noodle booth it goes into his coat pocket. The cats get their supper on time, and one day he will ask you for something.",
+          "onWin": true
+        },
+        {
+          "title": "It Holds for Now",
+          "epilogue": "Kip turns up at two minutes to six with a forged stamp strip, and it passes. It has cost you more than you meant to spend, and nobody is going to look at it in daylight.",
+          "onWin": true
+        },
+        {
+          "title": "Eleven Carriers",
+          "epilogue": "The door of 4B locks at six with nobody behind it. Tamsin and the landing have carried all eleven cats down, safe and warm. He walks out last on his own feet, to a couch on floor two."
+        }
+      ]
+    },
+    "facts": [
+      "This morning a notice came under the door of 4B: the floor-joist surcharge is tripled, and at six a warrant takes the flat and everything in it over the set weight, Mecha-Kris included.",
+      "The Brine-Hooks are buying every strip with a whole pale-blue stamp, so a forged permit costs twice what it did at breakfast.",
+      "Tamsin Duarte has written 'light domestic frame' on his joist form for years. She would lose her four blocks if anybody weighed him.",
+      "The crew's warrant doesn't name a tenant. It names flat 4B, and a file number from forty years ago.",
+      "The old complaint was about the floor, which shook whenever the kettle boiled. A rail ran under the block then. It was moved thirty-eight years ago.",
+      "The sweepers were sent out early on this morning's stamp, with the same file number as the warrant. Close the file and they go home too.",
+      "Gideon Marlowe was offered a copy of the old file this morning. He saw at once that nobody had ever answered it.",
+      "Mireille Dantès closes any file that is answered in full: three copies, the true weight, and proof that the cause is gone. A closed file is never opened again.",
+      "Three months ago Auntie Berta watched a clerk pick the old letter of complaint out of the paper-snow and carry it into the Stampworks as lost property."
+    ],
+    "ally": {
+      "name": "Unit 44-B 'Clatter'",
+      "about": "A dumped delivery robot, patched with tape and moss, that still thinks in parcels. It knows every blind camera and open hatch between here and the Stampworks."
+    },
+    "encounters": [
+      {
+        "title": "Collectors at the Counter",
+        "prompt": "Brine-Hook collectors turn over Berta's counter for the stamps they think are under it. The paper-snow is still coming down, and Clatter is standing in the way with a tray.",
+        "foes": [
+          "Brine-Hook Foreman",
+          "Brine-Hook Collector"
+        ]
+      },
+      {
+        "title": "The Crew on the Archive Stairs",
+        "prompt": "The repo crew comes down the Archive stairs with a stamped warrant and a trolley his size. They have the paper out already, and two of them are arguing about the address.",
+        "foes": [
+          "Crew Foreman",
+          "Repo Hand"
+        ]
+      },
+      {
+        "title": "Sweeper, Hours Early",
+        "prompt": "A sweeper rolls onto the Moss-Bridge with its hoses up, hours before Quiet-Hour. The bolts groan, and Mecha-Kris is not built for running.",
+        "foes": [
+          "Municipal Sweeper"
+        ]
+      }
+    ],
+    "puzzles": [
+      {
+        "pattern": "trade-chain",
+        "holder": "Tamsin Duarte",
+        "title": "What Tamsin Will Take",
+        "goal": "Get the true joist form out of Tamsin Duarte.",
+        "items": [
+          "Bag of bruised fish tails",
+          "Compressor valve"
+        ],
+        "objects": [
+          "Berta's swap crate"
+        ],
+        "reveals": [
+          "Under the counter there is a bag of bruised tails, tied up and marked for eleven mouths.",
+          "Berta's swap crate gives up a compressor valve, the exact size of the one that rattles on floor two.",
+          "Tamsin turns the valve over twice. Then she takes the true form out from behind the fuse box."
+        ],
+        "hints": [
+          [
+            "Berta puts something by for cat keepers.",
+            "Search the market, under the back corner of Berta's counter."
+          ],
+          [
+            "The swap crate takes food before it takes money.",
+            "Use the bag of fish tails on Berta's swap crate."
+          ],
+          [
+            "Something on floor two has been rattling all morning.",
+            "Give the compressor valve to Tamsin Duarte."
+          ]
+        ],
+        "skill": "talk Tamsin round without the valve",
+        "costly": "Pay for a new valve with your supplies",
+        "flag": "tamsin_duarte_trusts_you"
+      },
+      {
+        "pattern": "three-part-key",
+        "title": "The File Nobody Answered",
+        "goal": "Put the old file number back together and open its drawer.",
+        "items": [
+          "Torn rail map",
+          "Half a file card",
+          "Reel label",
+          "Matched file card",
+          "Complete file number"
+        ],
+        "objects": [
+          "Frosted file drawer"
+        ],
+        "reveals": [
+          "A torn rail map is caught in the moss. It shows a line under the block that isn't there now.",
+          "Half a file card and a loose reel label are frozen to the same shelf.",
+          "The map and the card share an edge. Together they give a street and a year.",
+          "With the reel label the number is complete, all nine digits of it.",
+          "The drawer opens. Inside is the carbon of one complaint, with a space for the answer and nothing in it."
+        ],
+        "hints": [
+          [
+            "The old rail left something behind on the bridges.",
+            "Search the Suspended Moss-Bridges for the torn rail map."
+          ],
+          [
+            "Look where the frost is thickest.",
+            "Search the Automated Media Archive for the card and the label."
+          ],
+          [
+            "Two of the pieces were torn from one sheet.",
+            "Join the torn rail map and the half file card."
+          ],
+          [
+            "The number is still short.",
+            "Join the matched file card and the reel label."
+          ],
+          [
+            "A full number opens a full drawer.",
+            "Use the complete file number on the frosted file drawer."
+          ]
+        ],
+        "skill": "work the drawer open without the number",
+        "costly": "Pay the night clerk with your supplies to open it"
+      }
+    ],
+    "extraCast": [
+      {
+        "id": "mecha-kris",
+        "name": "Mecha-Kris",
+        "role": "Your friend from flat 4B",
+        "location": "the-fourth-floor-landing",
+        "secret": "There are eleven cat carriers in his hall cupboard, already labelled. He expects to lose the flat, and he has told nobody.",
+        "starter": true,
+        "houseFace": "mecha-kris"
+      }
+    ],
+    "encounterLocalFoes": true,
+    "bestiary": [
+      {
+        "look": "A foreman with a wet coat and a fistful of spoiled stamps.",
+        "weak": [
+          "persuade"
+        ],
+        "resist": []
+      },
+      {
+        "look": "Collectors with empty stamp sacks and white paper stuck to their boots.",
+        "weak": [
+          "notice"
+        ],
+        "resist": []
+      },
+      {
+        "look": "The crew foreman keeps one hand on the stamped warrant.",
+        "weak": [
+          "persuade"
+        ],
+        "resist": [
+          "intimidate"
+        ]
+      },
+      {
+        "look": "The repo hands keep losing a trolley wheel in the Archive stair rail.",
+        "weak": [
+          "tinker"
+        ],
+        "resist": []
+      },
+      {
+        "look": "A municipal machine with two raised hoses and a damp route card.",
+        "weak": [
+          "survival"
+        ],
+        "resist": []
+      }
+    ]
+  }
+}

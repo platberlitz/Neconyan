@@ -546,7 +546,7 @@ test('scenario and draft routes answer with the right status and body', async t 
     const server = await startServer(t);
     const listed = await call(server.url, 'GET', '/scenarios');
     assert.equal(listed.status, 200);
-    assert.equal(listed.data.bundled.length, 12);
+    assert.equal(listed.data.bundled.length, 14);
     const copied = await call(server.url, 'POST', '/scenarios/crown-of-thistles/copy');
     assert.equal(copied.status, 201);
     const scenario = copied.data.scenario;

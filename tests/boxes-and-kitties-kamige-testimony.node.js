@@ -173,6 +173,32 @@ describe('Kamige testimony', () => {
         assert.equal(play.state.ending.id, 'lamp-out');
     });
 
+    it('keeps a prior answer after a lost final hearing in a story that asks for it', () => {
+        for (const answer of ['yes', 'no']) {
+            const play = hearingGame({
+                decisive: true,
+                edit: sealed => {
+                    sealed.kamige.lostHearing = 'answers';
+                    sealed.endings = [
+                        { id: 'lamp-lit', class: 'victory', priority: 9, title: 'The Lamp Lit', when: { all: [{ route: 'ada' }, { chose: 'light:yes' }] } },
+                        { id: 'lamp-out', class: 'defeat', priority: 1, title: 'The Lamp Out', when: { route: 'ada' } },
+                    ];
+                },
+            });
+            play.state.kamige.route = 'ada';
+            play.state.kamige.chose.light = answer;
+            const seen = () => publicCampaign({ id: play.game.campaignId, frozen: {} }, play.game.world, play.state).state.kamige.testimony;
+            const warning = 'This hearing is final. If your patience runs out it is over, and what you have already decided stands.';
+            assert.equal(seen().warning, warning);
+            open(play);
+            assert.equal(seen().warning, warning);
+            const results = Array.from({ length: 5 }, () => show(play, 's1', { item: 'spoon' }).result);
+            assert.deepEqual(results, ['no-match', 'no-match', 'no-match', 'no-match', 'failed']);
+            assert.equal(play.state.ending.id, answer === 'yes' ? 'lamp-lit' : 'lamp-out');
+            assert.ok(!play.log.some(entry => entry.type === 'roll.resolved'));
+        }
+    });
+
     it('refuses what is not there, in plain words and without a cost', () => {
         const play = hearingGame();
         const refused = (code, statement, evidence) => assert.throws(() => show(play, statement, evidence), error => error.code === code && /\. [A-Z]/.test(error.message));
@@ -310,7 +336,7 @@ describe('What the browser learns of a hearing', () => {
         let seen = view(play);
         assert.deepEqual(seen.kamige.testimony.statements.map(entry => entry.number), [1, 2, 3]);
         assert.deepEqual(seen.kamige.testimony.patience, { now: 5, max: 5 });
-        assert.match(seen.kamige.testimony.warning, /^This hearing is final/);
+        assert.equal(seen.kamige.testimony.warning, 'This hearing is final. If your patience runs out, the story ends here.');
         const hidden = ['The boat never left the quay.', 'Somebody did.', 'It left at nine.', 'She looks at the stair.', 'Mind the stair.', '"evidence"', '"contradictions"', '"breaks"', '"rewards"', '"sealed"'];
         for (const secret of hidden) assert.ok(!JSON.stringify(seen).includes(secret), `${secret} left the server`);
         show(play, 's2', { fact: 'lb-f1' });

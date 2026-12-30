@@ -11,10 +11,53 @@ import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './i
 
 export const ROOT = '#bk-root';
 export const SCREENS = process.env.NECONYAN_BK_SCREENS_DIR || '';
+export const STORY_SCREENSHOTS = process.env.NECONYAN_BK_STORY_SCREENSHOTS === '1';
 
 export async function screenshot(page, info, name) {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: SCREENS ? `${SCREENS}/${name}.png` : info.outputPath(`${name}.png`) });
+}
+
+export async function installStoryScreenshotArt(app, scenario, { workroom = false } = {}) {
+    if (!STORY_SCREENSHOTS) return;
+    const { downloadChapter } = await import('../src/boxes-and-kitties/art/packs.js');
+    const options = { dataRoot: app.dataRoot };
+    await downloadChapter(`story-${scenario}`, options);
+    if (workroom) await downloadChapter('people-workroom', options);
+}
+
+export async function storyScreenshot(page, info, scenario, phone, view, { moment } = {}) {
+    if (!STORY_SCREENSHOTS) return;
+    if (view === 'gallery') {
+        const card = page.locator(`${ROOT} .bk-scn-card[data-scenario-id="${scenario}"]`);
+        await card.scrollIntoViewIfNeeded();
+        const cover = card.locator('.bk-scn-art-img');
+        await expect(cover).toHaveAttribute('src', new RegExp(`/cover-${scenario}(?:[?]|$)`));
+        await expect.poll(() => cover.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+    }
+    if (view === 'opening') {
+        const stage = page.locator(`${ROOT} .bk-stage`);
+        if (moment) {
+            // A written moment fills the stage and hides the individual sprites.
+            const art = stage.locator('.bk-moment-art');
+            await expect(art).toHaveAttribute('src', new RegExp(`/${moment}(?:[?]|$)`));
+            await expect(art).toBeVisible();
+            await expect.poll(() => art.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+        } else {
+            const background = stage.locator('.bk-stage-bg:not(.bk-stage-bg-prev)');
+            await expect(background).toBeVisible();
+            await expect.poll(() => background.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+            const faces = stage.locator('.bk-stage-actors img:visible');
+            await expect.poll(() => faces.evaluateAll(images => images.some(img => img.naturalWidth > 0))).toBe(true);
+        }
+        await stage.scrollIntoViewIfNeeded();
+    }
+    if (view === 'choice') {
+        const choices = page.locator(`${ROOT} .bk-page--choices:not([inert])`);
+        await choices.locator('button:is(.bk-plaque, .bk-talk-chip, .bk-plaque-plain):visible:not([disabled])').first().scrollIntoViewIfNeeded();
+    }
+    await settle(page);
+    await screenshot(page, info, `bk-pr-${scenario}-${phone ? 'phone' : 'desktop'}-${view}`);
 }
 
 // Compare the same saved story with the frontend from before the phone stage changes.
@@ -50,6 +93,38 @@ export async function openAccount(app, { phone = false, activeConnection = false
     const page = await account.open({ workspace: false, timeout: 30000 });
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
     return { account, page };
+}
+
+/** An account with a pictured Persona and a mock storyteller, which answers with these two texts. The caller clears `mode.reply`. */
+export async function openStoryteller(app, { phone = false, avatar, name, description, picture, opening, next, ending = '{}' }) {
+    const prompts = [];
+    app.provider.mode.reply = body => {
+        const prompt = body.messages.map(message => String(message.content || '')).join('\n');
+        prompts.push(prompt);
+        const content = /Open the story\./.test(prompt) ? opening : /Narrate this turn:/.test(prompt) ? next : /Write the epilogue:/.test(prompt) ? ending : '{}';
+        return {
+            id: `bk-storyteller-${prompts.length}`, object: 'chat.completion', model: body.model,
+            choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }],
+        };
+    };
+    const avatarDir = path.join(app.dataRoot, 'default-user', 'User Avatars');
+    fs.mkdirSync(avatarDir, { recursive: true });
+    fs.copyFileSync(new URL(`../default/content/assistants/${picture}/portrait.png`, import.meta.url), path.join(avatarDir, avatar));
+    const opened = await openAccount(app, {
+        phone,
+        activeConnection: true,
+        configureSettings: saved => {
+            saved.power_user.personas = { ...saved.power_user.personas, [avatar]: name };
+            saved.power_user.persona_descriptions = {
+                ...saved.power_user.persona_descriptions,
+                [avatar]: { description, position: 0, appendices: [], activeAppendices: [] },
+            };
+            saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+            saved.oai_settings.openai_max_tokens = 300;
+            saved.oai_settings.openai_max_context = 256000;
+        },
+    });
+    return { ...opened, prompts };
 }
 
 // Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
