@@ -125,7 +125,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 135.25 KiB (138,380 B measured) so speech is split beside the waiting card on small phones.
         // Then to 135.5 KiB (138,674 B measured) to show the choice lock without resizing the card.
         // Then to 139.5 KiB (142,758 B measured) so large text on an NVL desktop keeps its notice in a row above the story while the default font keeps the notice outside the reading page.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.5 * KIB);
+        // Then to 139.75 KiB (143,085 B measured) so that notice also keeps the pager in the first screen on a tall desktop.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.75 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -155,7 +156,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 65.5 KiB (67,029 B measured) so that correction applies only to short, narrow desktops in pages flow, and the Folio notice rule reaches its column.
         // Then to 66.75 KiB (68,173 B measured) so a short desktop gives the NVL page and ruling their room and scrolls the secondary controls below.
         // Then to 70.125 KiB (71,573 B measured) so a tight sideways notice sits in its story column in pages flow, shares the shortest screens' control row, and keeps split ruling cards, dice and other parts compact there without changing refusal text size.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.125 * KIB);
+        // Then to 70.25 KiB (71,843 B measured) so a short desktop at large text keeps its small portrait beside the readable NVL story.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.25 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -436,7 +438,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1884.375 KiB (1,929,763 B measured) so a strip that wrapped gives its rows to the words while the card shows.
         // Then to 1884.75 KiB (1,929,910 B measured) so the strip gives way at large text too.
         // Then to 1885 KiB (1,930,223 B measured) so stage labels, notices and choices stay whole on small phones.
-        expect(total).toBeLessThanOrEqual(1885 * KIB);
+        // Then to 1885.875 KiB (1,931,039 B measured) so faces stay clear above an aside and Phantom labels keep their places.
+        expect(total).toBeLessThanOrEqual(1885.875 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {

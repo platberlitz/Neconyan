@@ -185,6 +185,22 @@ async function walk(page, view, faces, told) {
     const words = [];
     let place;
     let last;
+    const choiceRead = [...CHOICES, FIGHT.text].map(() => '');
+    let choiceLast = -1;
+    // Choice fragments may continue across pages, but never skip, repeat or come back to an earlier card.
+    const advanceChoices = (read, progress, previous) => {
+        const dealt = [...CHOICES, FIGHT.text].map(plain);
+        const parts = (read.choiceParts ?? []).map(plain).filter(Boolean);
+        const next = [...progress];
+        let lastIndex = previous;
+        for (const part of parts) {
+            const at = dealt.findIndex((text, i) => i >= lastIndex && next[i] !== text && text.startsWith(next[i] + part));
+            if (at < 0) return null;
+            next[at] += part;
+            lastIndex = at;
+        }
+        return { next, lastIndex, parts };
+    };
     for (let turned = 0; turned < 200; turned++) {
         await settle(page);
         let read;
@@ -194,21 +210,21 @@ async function walk(page, view, faces, told) {
             // A re-fit can keep the same page total and move a boundary, or change the total and place the continuation on an earlier page.
             // Either way the landing page must continue the story, or, once every story word has been read, hold a dealt choice or the waiting card.
             const readSoFar = plain(words.join(' '));
-            const dealtTexts = [...CHOICES, FIGHT.text].map(plain);
-            const refitted = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0;
+            const choice = advanceChoices(read, choiceRead, choiceLast);
+            const refitted = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0 && read.words.length > 0;
             const ahead = last && (read.index > last.index || refitted)
                 && !(read.words === last.words && read.choices === last.choices);
-            const parts = (read.choiceParts ?? []).map(plain).filter(Boolean);
-            const knownChoice = parts.length > 0
-                && parts.every(part => dealtTexts.some(text => text.includes(part) || part.includes(text)));
             const goesOn = ahead && (read.words
                 ? told.startsWith(plain([...words, read.words].join(' ')))
                 : readSoFar === told && (read.kind === 'working'
-                    || (read.kind === 'choices' && knownChoice)));
-            const follows = read.index === (last ? last.index + 1 : 0) || Boolean(goesOn);
+                    || (read.kind === 'choices' && choice?.parts.length > 0)));
+            const follows = (read.index === (last ? last.index + 1 : 0) || Boolean(goesOn)) && Boolean(choice);
             return follows && read.problems.length === 0 ? 'ok'
-                : JSON.stringify({ follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), parts, all: readSoFar === told, ahead, lastIndex: last?.index, lastKind: last?.kind, lastWords: last?.words.slice(0, 80), lastCounter: last?.counter } });
+                : JSON.stringify({ follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), parts: read.choiceParts, choice: choice?.lastIndex, all: readSoFar === told, ahead, lastIndex: last?.index, lastKind: last?.kind, lastWords: last?.words.slice(0, 80), lastCounter: last?.counter } });
         }, { message: `${view}, page ${turned + 1}` }).toBe('ok');
+        const advanced = advanceChoices(read, choiceRead, choiceLast);
+        choiceRead.splice(0, choiceRead.length, ...advanced.next);
+        choiceLast = advanced.lastIndex;
         const [before, after] = [last, read].map(one => one?.counter.split('/')[1].trim());
         if (last && before !== after) console.log(`page count changed: ${view}, from ${last.counter} to ${read.counter}`);
         last = read;
@@ -285,14 +301,15 @@ async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop
         if (turn) {
             const speaker = kind === 'kamige' ? 'kit-arkwright' : 'vicar-ambrose';
             if (kind !== 'kamige') (json.state.npcs ??= []).push({ id: speaker, name: 'Ambrose Bellamy', role: 'Vicar of Fenwick' });
+            const original = turn.lines ?? [];
             turn.lines = [
                 { tag: 'narrate', text: TOLD },
                 { tag: 'say', speaker, expression: 'wince', text: said },
                 { tag: 'say', speaker, text: ASKED },
             ];
             if (variant) {
-                const say = turn.lines.find(line => line.tag === 'say') || {};
-                const aside = turn.lines.find(line => line.tag === 'aside') || {};
+                const say = original.find(line => line.tag === 'say') || {};
+                const aside = original.find(line => line.tag === 'aside') || {};
                 const sayLine = { tag: 'say', speaker: say.speaker, speakerName: say.speakerName, expression: 'flustered', text: 'I saw it.' };
                 const asideLine = { tag: 'aside', speaker: aside.speaker ?? null, speakerName: aside.speakerName ?? null, role: aside.role ?? null, expression: 'flustered', text: 'Fine.' };
                 turn.lines = variant === 'asideOnly' ? [asideLine] : variant === 'sayOnly' ? [sayLine] : [sayLine, asideLine];
@@ -1282,20 +1299,24 @@ test('a context bubble and an aside keep both faces whole on a standing stage ph
             && a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
         const faces = [...root.querySelectorAll('.bk-stage-actors .bk-actor-slot')].filter(slot => ['gm', 'player'].includes(slot.dataset.bkRole)
             && slot.getClientRects().length && getComputedStyle(slot).visibility !== 'hidden'
-            && Number(getComputedStyle(slot).opacity) > 0.9 && slot.querySelector('img')?.naturalWidth && !slot.dataset.bkInitials).map(slot => {
+            && Number(getComputedStyle(slot).opacity) > 0.2 && slot.querySelector('img')?.naturalWidth && !slot.dataset.bkInitials).map(slot => {
             const image = slot.querySelector('img');
             const img = rect(image);
             const slotBox = slot.getBoundingClientRect();
             const px = name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0;
             const x = px('--bk-head-x'), y = px('--bk-head-y'), size = px('--bk-head-s');
+            const guessed = !String(image.getAttribute('src') || '').includes('/img/boxes-and-kitties/core/');
+            const wide = guessed ? 0.375 : 0.3;
+            const tall = guessed ? 1.25 : 0.85;
             const face = {
-                left: slotBox.left + x - size * 0.4,
-                right: slotBox.left + x + size * 0.4,
+                left: slotBox.left + x - size * wide,
+                right: slotBox.left + x + size * wide,
                 top: slotBox.top + y,
-                bottom: slotBox.top + y + size * 1.25,
+                bottom: slotBox.top + y + size * tall,
             };
             return {
                 role: slot.dataset.bkRole,
+                dimmed: slot.dataset.bkDimmed === 'true',
                 face,
                 insideArt: face.left >= img.left - 1 && face.right <= img.right + 1
                     && face.top >= img.top - 1 && face.bottom <= img.bottom + 1,
@@ -1313,6 +1334,7 @@ test('a context bubble and an aside keep both faces whole on a standing stage ph
         expect(report.aside, `${label}: the aside is drawn`).not.toBeNull();
         expect(report.context, `${label}: the context bubble is drawn`).not.toBeNull();
         expect(report.faces.map(face => face.role).sort(), `${label}: both the Game Master and the Persona stand on the stage`).toEqual(['gm', 'player']);
+        expect(report.faces.find(face => face.role === 'player').dimmed, `${label}: the listening Persona is dimmed, not hidden`).toBe(true);
         for (const { role, face, insideArt, inStage, asideOverlap, contextOverlap } of report.faces) {
             expect(insideArt, `${label}, ${role}: the face box lies on the rendered sprite`).toBe(true);
             expect(inStage, `${label}, ${role}: the face box lies inside the stage`).toBe(true);

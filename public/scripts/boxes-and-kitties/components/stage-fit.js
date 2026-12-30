@@ -402,11 +402,8 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
             jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
         }
-        const stageTop = stage.getBoundingClientRect().top;
-        const aside = phone && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages'
-            ? table?.querySelector('.bk-page[data-bk-active="true"] .bk-aside-box')
-            : null;
-        const asideTop = aside && shown(aside) ? aside.getBoundingClientRect().top - stageTop : null;
+        const aside = phone && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages' ? table?.querySelector('.bk-page[data-bk-active="true"] .bk-aside-box') : null;
+        const asideTop = shown(aside) ? aside.getBoundingClientRect().top - stage.getBoundingClientRect().top : null;
         fitPair(jobs).forEach((fit, i) => {
             if (!fit) return;
             const { slot, url, speaker, index, stageW, stageH, head, plate } = jobs[i];
@@ -414,9 +411,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             let top = fit.top;
             if (asideTop !== null && fit.cutout && head) {
                 const tall = Math.max(head.guess ? 1.25 : 0.85, head.chin ?? 0);
-                const faceBottom = top + head.top * fit.height + head.h * fit.height * tall;
-                const clearTop = asideTop - 8;
-                if (faceBottom > clearTop) top = Math.max(0, top - (faceBottom - clearTop));
+                top = Math.max(0, Math.min(top, asideTop - 8 - head.top * fit.height - fit.head * tall));
             }
             // The pair's shared head size changes only when a partner comes, goes or differs.
             const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), asideTop === null ? '' : Math.round(asideTop), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
