@@ -259,6 +259,7 @@
 - After **Quick Image Gen** draws a picture in **Roleplay**, the next reply no longer stops with **Reply interrupted** and **This saved tool history needs a bound tool-capable connection.** Existing chats keep their picture and tool history and work again.
 - The **Chat images** window now uses Neconyan's own cards, switches and accent-aware buttons, clearly shows which section you are viewing, and fills the screen on phones.
 - Invited characters stay with me from **Setup** into **Play** in **Boxes & Kitties** and **Kamige Maker**, my Persona stays visible on the phone stage, and I can read long dialogue without scrolling inside the text box or losing my page. Narration no longer carries the Game Master's name and portrait, so the story gets the whole box.
+- The French interface has been read through and corrected: it says "vous" instead of "tu", a character card is always a **fiche**, a greeting a **message d'accueil**, and help texts name buttons as they appear on screen. **Meownuscript** is not included yet.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -554,6 +555,7 @@
 - PR #1418 (2026-12-30) `fix(i18n): correct small text faults in every language`
 - PR #1419 (2026-12-30) `fix(roleplay): continue replies after image tool turns`
 - PR #1420 (2026-12-30) `feat(settings): give Chat images a native Neconyan window`
+- PR #1421 (2026-12-30) `fix(i18n): correct the French interface wording`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
