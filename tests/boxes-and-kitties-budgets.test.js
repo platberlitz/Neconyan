@@ -131,7 +131,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 139.625 KiB (142,863 B measured) with both together.
         // Then to 139.75 KiB (143,085 B measured) so that notice also keeps the pager in the first screen on a tall desktop.
         // Raised to 139.875 KiB (143,190 B measured) with the phone walking and stage fixes together.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.875 * KIB);
+        // Then to 139.875 KiB (143,148 B measured) so an odds continuation stays whole metadata instead of reading as choice text.
+        // Raised to 140 KiB (143,253 B measured) with both together.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(140 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -468,7 +470,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1884.75 KiB (1,929,910 B measured) so the strip gives way at large text too.
         // Then to 1885 KiB (1,930,223 B measured) so stage labels, notices and choices stay whole on small phones.
         // Then to 1885.875 KiB (1,931,039 B measured) so faces stay clear above an aside and Phantom labels keep their places.
-        // Raised to 1898 KiB (1,943,497 B measured after trimming two comment lines) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
+        // Then to 1886.375 KiB (1,931,421 B measured) so Phantom Stage names clear the initials badge at large text.
+        // Raised to 1898 KiB (1,943,500 B measured after trimming comments) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
         // Raised to 1902.625 KiB (1,948,269 B measured) with the written cast, Workroom stories, choices-page faces and Character size.
         // Raised to 1904.625 KiB (1,950,271 B measured) with both together.
         // Raised to 1904.875 KiB (1,950,492 B measured) with the notice on a cramped open page.
@@ -479,6 +482,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1932.125 KiB (1,978,457 B measured) with both together.
         // Stayed within 1904.875 KiB (1,950,199 B measured after trimming comments and one duplicate observer) with the aside, label and story fixes together.
         // Raised to 1931.875 KiB (1,978,136 B measured) with the phone walking and stage fixes together.
+        // Stayed within 1904.875 KiB (1,950,241 B measured after trimming comments, one duplicate observer and the steady label fixes) with the aside, label and story fixes together.
+        // Stayed within 1931.875 KiB (1,978,178 B measured) with the steady labels, pager controls and progress together.
         expect(total).toBeLessThanOrEqual(1931.875 * KIB);
     });
 
