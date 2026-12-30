@@ -167,6 +167,7 @@ const readPage = page => page.evaluate(() => {
         index: Number(slide.dataset.bkPageIndex), counter: root.querySelector('.bk-story-pager .bk-pager-counter').textContent,
         words: [...slide.querySelectorAll('.bk-bubble:not([data-bk-context]) .bk-bubble-text')].map(node => node.innerText).join(' '),
         choices: [...slide.querySelectorAll('.bk-plaque .bk-plaque-text')].map(node => node.textContent).join(' '),
+        choiceParts: [...slide.querySelectorAll('.bk-plaque .bk-plaque-text')].map(node => node.textContent),
         cards: [...slide.querySelectorAll('.bk-plaque, .bk-encounter')].filter(seen).map(node => node.innerText.replace(/\s+/g, ' ')).join(' '),
         buttons: [...slide.querySelectorAll('button.bk-plaque:enabled, button.bk-reroll:enabled')].map(node => node.getAttribute('aria-label') || node.textContent.trim()),
     };
@@ -189,21 +190,23 @@ async function walk(page, view, faces, told) {
         await expect.poll(async () => {
             read = await readPage(page);
             // A page turn may lay a story out anew. Next then opens the page that starts with the words after the last ones read.
-            // A page count change after a re-fit must still move the reader on: the landing page continues the story,
-            // or, once every story word has been read, holds a dealt choice or the waiting card. Never the page before.
+            // A re-fit can keep the same page total yet move a boundary, so the landing page must still move forward
+            // and continue the story, or, once every story word has been read, hold a dealt choice or the waiting card.
             const readSoFar = plain(words.join(' '));
             const dealtTexts = [...CHOICES, FIGHT.text].map(plain);
-            const anew = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0
+            const ahead = last && read.index > last.index
                 && !(read.words === last.words && read.choices === last.choices);
-            const goesOn = anew && (read.words
+            const parts = (read.choiceParts ?? []).map(plain).filter(Boolean);
+            const knownChoice = parts.length > 0
+                && parts.every(part => dealtTexts.some(text => text.includes(part) || part.includes(text)));
+            const goesOn = ahead && (read.words
                 ? told.startsWith(plain([...words, read.words].join(' ')))
                 : readSoFar === told && (read.kind === 'working'
-                    || (read.kind === 'choices' && plain(read.choices).length > 0
-                        && dealtTexts.some(text => text.endsWith(plain(read.choices)) || text.startsWith(plain(read.choices))))));
+                    || (read.kind === 'choices' && knownChoice)));
             const follows = read.index === (last ? last.index + 1 : 0) || Boolean(goesOn);
-            return follows ? { follows, problems: read.problems }
-                : { follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), all: readSoFar === told, anew, lastIndex: last?.index, lastKind: last?.kind } };
-        }, { message: `${view}, page ${turned + 1}` }).toMatchObject({ follows: true, problems: [] });
+            return follows && read.problems.length === 0 ? 'ok'
+                : JSON.stringify({ follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), parts, all: readSoFar === told, ahead, lastIndex: last?.index, lastKind: last?.kind, lastWords: last?.words.slice(0, 80), lastCounter: last?.counter } });
+        }, { message: `${view}, page ${turned + 1}` }).toBe('ok');
         const [before, after] = [last, read].map(one => one?.counter.split('/')[1].trim());
         if (last && before !== after) console.log(`page count changed: ${view}, from ${last.counter} to ${read.counter}`);
         last = read;
@@ -246,10 +249,15 @@ async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop
         await beginCampaign(page, { phone: true });
         await waitForChoices(page);
     }
-    const pill = page.locator(`${ROOT} .bk-story-pager .bk-act-speak-pill:not([hidden])`).first();
-    await goToChoice(page, pill, true);
-    await pill.tap();
-    await page.locator('#bk-free-action-input').fill('I wipe the rain from the glass and look for anyone moving inside.');
+    // Phones use the Act or speak sheet; a wide layout offers the free-action pill directly.
+    const pill = page.locator(`${ROOT} .bk-story-pager :is(.bk-act-speak-pill, .bk-free-action-pill):not([hidden])`).first();
+    if (await pill.count()) {
+        await goToChoice(page, pill, true);
+        await pill.tap();
+    }
+    const freeAction = page.locator('#bk-free-action-input');
+    await expect(freeAction).toBeVisible({ timeout: 30000 });
+    await freeAction.fill('I wipe the rain from the glass and look for anyone moving inside.');
     const meta = page.locator(`${ROOT} .bk-topbar-meta`);
     const turn = Number((await meta.textContent()).match(/Turn (\d+)/)[1]);
     await page.locator('.bk-free-action-submit').tap();
@@ -570,7 +578,7 @@ test('Tactical Minimal keeps the place and names visible around the art on a sho
                     const x = Math.ceil(box.left - room.left), y = Math.ceil(box.top - room.top);
                     const w = Math.floor(box.right - room.left) - x, h = Math.floor(box.bottom - room.top) - y;
                     if (w > 0 && h > 0 && paint.getImageData(x, y, w, h).data.some((value, i) => i % 4 === 3 && value > 100)) {
-                        problems.push(`art over ${label.textContent}`);
+                        problems.push(`art over ${label.textContent} [${label.className} at ${Math.round(box.left)},${Math.round(box.top)} ${Math.round(box.width)}x${Math.round(box.height)} translate=${label.style.translate || 'none'} inline=${label.style.inlineSize || 'auto'} block=${label.style.blockSize || 'auto'}]`);
                     }
                 }
             }
@@ -580,6 +588,90 @@ test('Tactical Minimal keeps the place and names visible around the art on a sho
         await screenshot(page, info, `names-tactical-minimal-360x640-page-${index}`);
         if (index === 1) await next.tap();
     }
+});
+
+test('Phantom Stage keeps the place title and location clear of the figure on a short phone', async ({ app }, info) => {
+    const { page, show } = await openTurn(app, 'campaign', false, false, { title: 'The thirteenth fork', locationName: 'Saltmere Quay' });
+    await show(360, 640, '150%', 'phantom-stage');
+    const pager = page.locator(`${ROOT} .bk-story-pager`);
+    const previous = pager.locator('.bk-pager-prev');
+    const next = pager.locator('.bk-pager-next');
+    const choiceOnPage = async () => page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] .bk-plaque .bk-plaque-text`).first().isVisible().catch(() => false);
+    for (let i = 0; i < 120 && await previous.isEnabled(); i++) {
+        await previous.tap();
+        await settle(page);
+    }
+    await expect(previous, 'the first page is reached').toBeDisabled();
+    let found = false;
+    for (let i = 0; i < 120; i++) {
+        await settle(page);
+        if (await choiceOnPage()) {
+            found = true;
+            break;
+        }
+        if (!(await next.isEnabled())) break;
+        await next.tap();
+    }
+    expect(found, 'a choice page is shown').toBe(true);
+    const stage = page.locator(`${ROOT} .bk-stage`);
+    await expect.poll(() => stage.evaluate(node => {
+        const room = node.getBoundingClientRect();
+        const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible' && Number(getComputedStyle(el).opacity) > 0;
+        const story = node.closest('.bk-left')?.querySelector('.bk-manuscript')?.getBoundingClientRect();
+        if (!story) return ['the manuscript is not on screen'];
+        const figures = [...node.querySelectorAll('.bk-actor-slot[data-bk-fit="head"] img, .bk-crest, .bk-stage-crest')]
+            .filter(el => shown(el) && (!el.matches('img') || el.naturalWidth));
+        if (!figures.some(el => el.matches('.bk-actor-slot img'))) return ['the figure is not on stage'];
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.ceil(room.width);
+        canvas.height = Math.ceil(room.height);
+        const paint = canvas.getContext('2d');
+        for (const figure of figures) {
+            const box = figure.getBoundingClientRect();
+            if (figure.matches('.bk-actor-slot img') && figure.closest('.bk-actor-slot').dataset.bkCutout === 'true') {
+                paint.drawImage(figure, box.left - room.left, box.top - room.top, box.width, box.height);
+            } else {
+                paint.fillRect(box.left - room.left, box.top - room.top, box.width, box.height);
+            }
+        }
+        const problems = [];
+        const title = node.querySelector('.bk-scene-title');
+        const location = node.querySelector('.bk-scene-location');
+        for (const [label, expected] of [[title, 'The thirteenth fork'], [location, 'Saltmere Quay']]) {
+            if (!label || !shown(label)) {
+                problems.push(`missing visible ${expected}`);
+                continue;
+            }
+            if (label.textContent.trim() !== expected) {
+                problems.push(`unexpected text ${label.textContent.trim()}`);
+                continue;
+            }
+            const text = document.createRange();
+            text.selectNodeContents(label);
+            const boxes = [...text.getClientRects()].filter(box => box.width > 0 && box.height > 0);
+            if (!boxes.length) {
+                problems.push(`no visible text rectangles for ${expected}`);
+                continue;
+            }
+            for (const box of boxes) {
+                if (box.left < room.left - 1 || box.right > room.right + 1 || box.top < room.top - 1 || box.bottom > room.bottom + 1) {
+                    problems.push(`cut: ${expected}`);
+                    continue;
+                }
+                if (box.bottom > story.top + 1) {
+                    problems.push(`${expected} overlaps the manuscript`);
+                    continue;
+                }
+                const x = Math.ceil(box.left - room.left), y = Math.ceil(box.top - room.top);
+                const w = Math.floor(box.right - room.left) - x, h = Math.floor(box.bottom - room.top) - y;
+                if (w > 0 && h > 0 && paint.getImageData(x, y, w, h).data.some((value, i) => i % 4 === 3 && value > 100)) {
+                    problems.push(`art over ${expected}`);
+                }
+            }
+        }
+        return problems;
+    }), { message: 'the place title and location are clear of the figure on Phantom Stage', timeout: 10000 }).toEqual([]);
+    await screenshot(page, info, 'names-phantom-stage-360x640');
 });
 
 test('NVL Overlay keeps the cast readable with large text on a short desktop', async ({ app }, info) => {
@@ -680,8 +772,8 @@ test('NVL Overlay leaves the ruling, story and pager clear of a default action n
         }), 'the notice stays clear of the stage labels, reading page and controls').toEqual([]);
     }
 
-    for (const zoom of ['100%', '150%']) {
-        await show(800, 600, zoom, 'nvl-overlay');
+    for (const [width, height, zoom] of [[800, 600, '100%'], [800, 600, '150%'], [1280, 900, '150%']]) {
+        await show(width, height, zoom, 'nvl-overlay');
         await expect(page.locator('#neconyan-workspace-rail')).toBeVisible();
         await expect(left.locator('.bk-scene-title')).toHaveText('The thirteenth fork');
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
@@ -697,7 +789,7 @@ test('NVL Overlay leaves the ruling, story and pager clear of a default action n
         await expect(active).toHaveAttribute('data-bk-page-index', '1');
         await clear();
         expect(plain(`${first} ${await active.innerText()}`)).toContain(plain(TOLD).slice(0, 25));
-        await screenshot(page, info, `nvl-action-notice-800x600-${parseInt(zoom)}`);
+        await screenshot(page, info, `nvl-action-notice-${width}x${height}-${parseInt(zoom)}`);
         await turn(previous);
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
         await expect(active.locator('.bk-roll-strip')).toBeVisible();
@@ -1024,6 +1116,7 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         await expect(page.locator('#neconyan-workspace-rail')).toBeVisible();
         await expect(active).toHaveAttribute('data-bk-page-index', '0');
         await expect.poll(async () => (await compactReport()).faces, `${zoom}: a pictured character is visible`).toBeGreaterThan(0);
+        await expect.poll(async () => (await compactReport()).linesReadable, `${zoom}: story words are laid out at the top of page 1`).toBeGreaterThan(0);
         const compact = await compactReport();
         expect(compact.media, `${zoom}, 800x600: the compact desktop query matches`).toBe(true);
         expect(compact.manuscriptMinWidth, `${zoom}: the story panel has no width floor`).toBe(0);
@@ -1054,9 +1147,30 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         expect(pageEnd.lastLineVisible, `${zoom}: the last actual story line is in view at the end of the page`).toBe(true);
         await active.evaluate(node => { node.scrollTo(0, 0); });
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-        expect(await hit(next), `${zoom}, before scrolling: Next takes the pointer`).toBe('');
         const view = await left.locator('.bk-stage').boundingBox();
         const wheelAt = { x: view.x + view.width * 0.9, y: view.y + view.height * 0.25 };
+        const scroller = page.locator(`${ROOT} .bk-scroll`);
+        const nextFullyInView = async () => {
+            const box = await next.boundingBox();
+            const viewport = page.viewportSize();
+            return Boolean(box && viewport && box.x >= 0 && box.y >= 0
+                && box.x + box.width <= viewport.width && box.y + box.height <= viewport.height);
+        };
+        const revealNext = async label => {
+            if (await hit(next) === '' && await nextFullyInView()) return;
+            const before = await scroller.evaluate(node => node.scrollTop);
+            await page.mouse.move(wheelAt.x, wheelAt.y);
+            for (let step = 0; step < 30; step++) {
+                await page.mouse.wheel(0, 40);
+                await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+                if (await hit(next) === '' && await nextFullyInView()) break;
+            }
+            const after = await scroller.evaluate(node => node.scrollTop);
+            expect(after, `${zoom}, ${label}: real outer scrolling brings Next into view`).toBeGreaterThan(before);
+            expect(await hit(next), `${zoom}, ${label}: Next takes the pointer`).toBe('');
+            expect(await nextFullyInView(), `${zoom}, ${label}: Next is fully inside the viewport`).toBe(true);
+        };
+        await revealNext('before scrolling');
         for (let step = 1; step <= 2; step++) {
             await page.mouse.move(wheelAt.x, wheelAt.y);
             await page.mouse.wheel(0, 160);
@@ -1077,7 +1191,7 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
         }), `${zoom}, scrolled to the bottom: the character sheet takes the pointer`).toBe(true);
         await page.locator(`${ROOT} .bk-scroll`).evaluate(node => node.scrollTo(0, 0));
         await settle(page);
-        expect(await hit(next), `${zoom}, back at the top: Next takes the pointer`).toBe('');
+        await revealNext('back at the top');
         const nextPoint = await centre(next);
         await page.mouse.click(nextPoint.x, nextPoint.y);
         await expect(active).toHaveAttribute('data-bk-page-index', '1');

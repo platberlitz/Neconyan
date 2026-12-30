@@ -124,8 +124,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 134.75 KiB (137,953 B measured) for long choices that keep their words whole.
         // Raised to 135.25 KiB (138,380 B measured) so speech is split beside the waiting card on small phones.
         // Then to 135.5 KiB (138,674 B measured) to show the choice lock without resizing the card.
-        // Then to 137.625 KiB (140,883 B measured) to keep the default NVL notice outside the reading page.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(137.625 * KIB);
+        // Then to 139.5 KiB (142,758 B measured) so large text on an NVL desktop keeps its notice in a row above the story while the default font keeps the notice outside the reading page.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.5 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -154,8 +154,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 65.25 KiB (66,579 B measured) so a short desktop keeps the NVL story, its ruling and its pager inside the first screen.
         // Then to 65.5 KiB (67,029 B measured) so that correction applies only to short, narrow desktops in pages flow, and the Folio notice rule reaches its column.
         // Then to 66.75 KiB (68,173 B measured) so a short desktop gives the NVL page and ruling their room and scrolls the secondary controls below.
-        // Then to 69.75 KiB (71,229 B measured) so a tight sideways notice sits in its story column in pages flow, shares the shortest screens' control row, and keeps split ruling parts compact there without changing refusal text size.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(69.75 * KIB);
+        // Then to 70.125 KiB (71,573 B measured) so a tight sideways notice sits in its story column in pages flow, shares the shortest screens' control row, and keeps split ruling cards, dice and other parts compact there without changing refusal text size.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.125 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -435,7 +435,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1882.5 KiB (1,927,540 B measured) to wrap blocked Tactical titles without moving the art.
         // Then to 1884.375 KiB (1,929,763 B measured) so a strip that wrapped gives its rows to the words while the card shows.
         // Then to 1884.75 KiB (1,929,910 B measured) so the strip gives way at large text too.
-        // Raised to 1898 KiB (1,943,374 B measured) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
+        // Then to 1885 KiB (1,930,223 B measured) so stage labels, notices and choices stay whole on small phones.
+        // Raised to 1898 KiB (1,943,497 B measured after trimming two comment lines) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
         expect(total).toBeLessThanOrEqual(1898 * KIB);
     });
 
@@ -816,17 +817,22 @@ describe('Boxes & Kitties budgets', () => {
                 ruling.push({ media, selectors, declarations: (rule.declarations ?? []).filter(declaration => declaration.type === 'declaration') });
             }
         });
-        expect(flowRules).toHaveLength(7);
+        expect(flowRules).toHaveLength(9);
         expect(layoutsStylesheet).not.toMatch(/ \[data-bk-flow='pages'\]/);
         expect(refusal).toHaveLength(1);
         expect((refusal[0].declarations ?? []).filter(declaration => declaration.type === 'declaration').map(declaration => [declaration.property, declaration.value]))
             .toEqual([['padding', '.25rem .5rem']]);
-        expect(ruling).toHaveLength(2);
+        expect(ruling).toHaveLength(4);
         for (const entry of ruling) {
             expect(entry.media).toBe('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
             expect(entry.selectors).toHaveLength(1);
-            expect(entry.declarations.map(declaration => declaration.property)).toHaveLength(1);
         }
+        expect(ruling.map(({ declarations }) => declarations.map(({ property, value }) => [property, value]))).toEqual([
+            [['padding-bottom', '0']],
+            [['padding-top', '0']],
+            [['padding', '.125rem .375rem'], ['gap', '.25rem .5rem']],
+            [['--bk-dt-size', '1.75rem']],
+        ]);
         expect(layoutsStylesheet.match(/\.bk-press-refused \{ padding: \.25rem \.5rem; font-size: \.8125rem; line-height: 1\.25; \}/g)).toHaveLength(1);
     });
 });
