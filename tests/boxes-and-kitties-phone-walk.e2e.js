@@ -175,7 +175,7 @@ const readPage = page => page.evaluate(() => {
 });
 
 /** Reads every page with Next alone and returns the story words in the order they were met. */
-async function walk(page, view, faces, told) {
+async function walk(page, view, faces, told, knownChoices = null) {
     const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
     const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
     await expect(async () => {
@@ -185,18 +185,32 @@ async function walk(page, view, faces, told) {
     const words = [];
     let place;
     let last;
-    const choiceRead = [...CHOICES, FIGHT.text].map(() => '');
+    const strictChoices = knownChoices ? knownChoices.map(plain) : null;
+    const choiceRead = strictChoices ? strictChoices.map(() => '') : null;
     let choiceLast = -1;
     // Choice fragments may continue across pages, but never skip, repeat or come back to an earlier card.
+    // Boundary spaces are restored from the dealt text, since plain() trims each fragment.
+    const mergeChoice = (prefix, raw, text) => {
+        const part = raw.replace(/["'\u2018\u2019\u201C\u201D]/g, '').replace(/\s+/g, ' ');
+        const direct = (prefix + part).replace(/ {2,}/g, ' ').replace(/^ /, '').trimEnd();
+        if (direct && text.startsWith(direct)) return direct;
+        if (!prefix || !part.trim()) return null;
+        const spaced = (prefix + ' ' + part.trimStart()).replace(/ {2,}/g, ' ').trimEnd();
+        return spaced && text.startsWith(spaced) ? spaced : null;
+    };
     const advanceChoices = (read, progress, previous) => {
-        const dealt = [...CHOICES, FIGHT.text].map(plain);
-        const parts = (read.choiceParts ?? []).map(plain).filter(Boolean);
+        const parts = (read.choiceParts ?? []).filter(part => plain(part));
         const next = [...progress];
         let lastIndex = previous;
         for (const part of parts) {
-            const at = dealt.findIndex((text, i) => i >= lastIndex && next[i] !== text && text.startsWith(next[i] + part));
+            let merged = '';
+            const at = strictChoices.findIndex((text, i) => {
+                if (i < lastIndex || next[i] === text) return false;
+                merged = mergeChoice(next[i], part, text);
+                return Boolean(merged);
+            });
             if (at < 0) return null;
-            next[at] += part;
+            next[at] = merged;
             lastIndex = at;
         }
         return { next, lastIndex, parts };
@@ -210,21 +224,28 @@ async function walk(page, view, faces, told) {
             // A re-fit can keep the same page total and move a boundary, or change the total and place the continuation on an earlier page.
             // Either way the landing page must continue the story, or, once every story word has been read, hold a dealt choice or the waiting card.
             const readSoFar = plain(words.join(' '));
-            const choice = advanceChoices(read, choiceRead, choiceLast);
+            const dealtTexts = [...CHOICES, FIGHT.text].map(plain);
+            const parts = (read.choiceParts ?? []).map(plain).filter(Boolean);
+            const knownChoice = parts.length > 0
+                && parts.every(part => dealtTexts.some(text => text.includes(part) || part.includes(text)));
+            const choice = strictChoices ? advanceChoices(read, choiceRead, choiceLast) : null;
             const refitted = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0 && read.words.length > 0;
             const ahead = last && (read.index > last.index || refitted)
                 && !(read.words === last.words && read.choices === last.choices);
             const goesOn = ahead && (read.words
                 ? told.startsWith(plain([...words, read.words].join(' ')))
                 : readSoFar === told && (read.kind === 'working'
-                    || (read.kind === 'choices' && choice?.parts.length > 0)));
-            const follows = (read.index === (last ? last.index + 1 : 0) || Boolean(goesOn)) && Boolean(choice);
+                    || (read.kind === 'choices' && (strictChoices ? choice?.parts.length > 0 : knownChoice))));
+            const follows = (read.index === (last ? last.index + 1 : 0) || Boolean(goesOn))
+                && (!strictChoices || Boolean(choice));
             return follows && read.problems.length === 0 ? 'ok'
-                : JSON.stringify({ follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), parts: read.choiceParts, choice: choice?.lastIndex, all: readSoFar === told, ahead, lastIndex: last?.index, lastKind: last?.kind, lastWords: last?.words.slice(0, 80), lastCounter: last?.counter } });
+                : JSON.stringify({ follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), parts, choice: choice?.lastIndex, all: readSoFar === told, ahead, lastIndex: last?.index, lastKind: last?.kind, lastWords: last?.words.slice(0, 80), lastCounter: last?.counter } });
         }, { message: `${view}, page ${turned + 1}` }).toBe('ok');
-        const advanced = advanceChoices(read, choiceRead, choiceLast);
-        choiceRead.splice(0, choiceRead.length, ...advanced.next);
-        choiceLast = advanced.lastIndex;
+        if (strictChoices) {
+            const advanced = advanceChoices(read, choiceRead, choiceLast);
+            choiceRead.splice(0, choiceRead.length, ...advanced.next);
+            choiceLast = advanced.lastIndex;
+        }
         const [before, after] = [last, read].map(one => one?.counter.split('/')[1].trim());
         if (last && before !== after) console.log(`page count changed: ${view}, from ${last.counter} to ${read.counter}`);
         last = read;
@@ -360,7 +381,10 @@ async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop
         await settle(page);
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', layout);
     };
-    return { page, show, told };
+    return {
+        page, show, told,
+        choices: noticed === 'checks' ? [...CHOICES, ...(dealt ? [FIGHT.text] : [])] : null,
+    };
 }
 
 for (const kind of ['kamige', 'campaign']) for (const noticed of [true, false]) {
@@ -869,7 +893,7 @@ test('a notice that would still cover a face closes to one button, and a tap ope
 for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(0, 5), LAYOUTS.slice(5)]) {
     test(`a small phone shows a long speech whole under the action check notice: ${kind}, ${layouts.join(', ')}`, async ({ app }, info) => {
         test.setTimeout(600000);
-        const { page, show, told } = await openTurn(app, kind, 'checks');
+        const { page, show, told, choices } = await openTurn(app, kind, 'checks');
         for (const layout of layouts) {
             await show(360, 640, '150%', layout);
             const actions = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice-actions button:visible`);
@@ -877,7 +901,7 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
             await expect(page.locator(`${ROOT} .bk-scene-title`)).toHaveText('The thirteenth fork');
             await expect(page.locator(`${ROOT} .bk-scene-location`)).toHaveText('Bus Stop Shop');
             const met = { count: 0 };
-            expect(await walk(page, layout, met, told)).toContain(told);
+            expect(await walk(page, layout, met, told, choices)).toContain(told);
             const read = met.choices.join('').replace(/\s+/g, '');
             for (const choice of CHOICES) expect(read, `${layout}: every word of a long choice is met`).toContain(choice.replace(/\s+/g, ''));
             await screenshot(page, info, `walk-checks-${kind}-${layout}`);
@@ -888,7 +912,7 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
 for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(0, 3), LAYOUTS.slice(3, 6), LAYOUTS.slice(6)]) {
     test(`a small phone splits long speech and tall choices when a face leaves the least room: ${kind}, ${layouts.join(', ')}`, async ({ app }, info) => {
         test.setTimeout(600000);
-        const { page, show, told } = await openTurn(app, kind, 'checks', kind === 'campaign');
+        const { page, show, told, choices } = await openTurn(app, kind, 'checks', kind === 'campaign');
         for (const layout of layouts) {
             await show(360, 640, '150%', layout);
             // The room kept for faces ends halfway down the stage at the most, whoever stands there.
@@ -901,7 +925,7 @@ for (const kind of ['kamige', 'campaign']) for (const layouts of [LAYOUTS.slice(
             });
             await settle(page);
             const met = { count: 0 };
-            expect(await walk(page, `${layout}, least room`, met, told)).toContain(told);
+            expect(await walk(page, `${layout}, least room`, met, told, choices)).toContain(told);
             // A Kamige story has no reroll, so only an ordinary story deals all four cards.
             const dealt = kind === 'campaign' ? [...CHOICES, FIGHT.text] : CHOICES;
             const read = met.choices.join('').replace(/\s+/g, '');

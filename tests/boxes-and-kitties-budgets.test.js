@@ -157,7 +157,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 66.75 KiB (68,173 B measured) so a short desktop gives the NVL page and ruling their room and scrolls the secondary controls below.
         // Then to 70.125 KiB (71,573 B measured) so a tight sideways notice sits in its story column in pages flow, shares the shortest screens' control row, and keeps split ruling cards, dice and other parts compact there without changing refusal text size.
         // Then to 70.25 KiB (71,843 B measured) so a short desktop at large text keeps its small portrait beside the readable NVL story.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.25 * KIB);
+        // Then to 70.375 KiB (71,969 B measured) so a short desktop at large text keeps its small portrait beside the readable NVL story and still guards battle and scrolling.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.375 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);

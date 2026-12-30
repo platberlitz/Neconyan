@@ -155,8 +155,8 @@
  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-pager-bar button { padding-inline: .25rem; }
  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-roll-sum { flex-wrap: wrap; white-space: normal; }
  @container bk-reading (width < calc(999rem - 15984px)) {
-  #bk-root[data-bk-layout='nvl-overlay'] .bk-bubble { grid-template-columns: 2.5rem minmax(0, 1fr); gap: .375rem; }
-  #bk-root[data-bk-layout='nvl-overlay'] .bk-bubble-media { width: 2.5rem; height: 2.5rem; }
+  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-page .bk-bubble { grid-template-columns: 2.5rem minmax(0, 1fr); gap: .375rem; }
+  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-page .bk-bubble-media { width: 2.5rem; height: 2.5rem; }
  }
 }
 @media not all and (max-width: 768px) {
