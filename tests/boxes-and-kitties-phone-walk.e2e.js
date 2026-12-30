@@ -1,5 +1,6 @@
 /* global document, getComputedStyle, innerHeight, innerWidth, matchMedia, NodeFilter, requestAnimationFrame, window */
 import fs from 'node:fs';
+import { PNG } from 'pngjs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
@@ -190,11 +191,12 @@ async function walk(page, view, faces, told) {
         await expect.poll(async () => {
             read = await readPage(page);
             // A page turn may lay a story out anew. Next then opens the page that starts with the words after the last ones read.
-            // A re-fit can keep the same page total yet move a boundary, so the landing page must still move forward
-            // and continue the story, or, once every story word has been read, hold a dealt choice or the waiting card.
+            // A re-fit can keep the same page total and move a boundary, or change the total and place the continuation on an earlier page.
+            // Either way the landing page must continue the story, or, once every story word has been read, hold a dealt choice or the waiting card.
             const readSoFar = plain(words.join(' '));
             const dealtTexts = [...CHOICES, FIGHT.text].map(plain);
-            const ahead = last && read.index > last.index
+            const refitted = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0;
+            const ahead = last && (read.index > last.index || refitted)
                 && !(read.words === last.words && read.choices === last.choices);
             const parts = (read.choiceParts ?? []).map(plain).filter(Boolean);
             const knownChoice = parts.length > 0
@@ -228,7 +230,7 @@ async function walk(page, view, faces, told) {
 }
 
 /** Opens a story with one finished turn, told by somebody with an expression, directly on the smallest screen. `dealt` adds a fight and an unspent reroll. */
-async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop = false) {
+async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop = false, variant = null) {
     const said = noticed === 'checks' ? `${SAID} ${MORE}` : SAID;
     const told = plain([TOLD, said, ASKED].join(' '));
     const { page } = await openAccount(app, desktop ? { contextOptions: { hasTouch: true } } : { phone: true });
@@ -288,6 +290,13 @@ async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop
                 { tag: 'say', speaker, expression: 'wince', text: said },
                 { tag: 'say', speaker, text: ASKED },
             ];
+            if (variant) {
+                const say = turn.lines.find(line => line.tag === 'say') || {};
+                const aside = turn.lines.find(line => line.tag === 'aside') || {};
+                const sayLine = { tag: 'say', speaker: say.speaker, speakerName: say.speakerName, expression: 'flustered', text: 'I saw it.' };
+                const asideLine = { tag: 'aside', speaker: aside.speaker ?? null, speakerName: aside.speakerName ?? null, role: aside.role ?? null, expression: 'flustered', text: 'Fine.' };
+                turn.lines = variant === 'asideOnly' ? [asideLine] : variant === 'sayOnly' ? [sayLine] : [sayLine, asideLine];
+            }
         }
         if (!noticed && json.storyteller) json.storyteller.notice = null;
         if (turn && scene) Object.assign(json.state.scene, scene);
@@ -1233,4 +1242,126 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
             expect(other.pagerDisplay, '1280x900: the normal desktop pager keeps its grid').toBe('grid');
         }
     }
+});
+
+test('a context bubble and an aside keep both faces whole on a standing stage phone', async ({ app }, info) => {
+    test.setTimeout(300000);
+    const { page, show } = await openTurn(app, 'kamige', false, false, null, false, 'both');
+    await show(393, 852, '150%', 'standing-stage');
+    const active = page.locator(`${ROOT} .bk-page[data-bk-active="true"]`);
+    const next = page.locator(`${ROOT} .bk-left .bk-pager-next`);
+    const previous = page.locator(`${ROOT} .bk-left .bk-pager-prev`);
+    const aside = active.locator('.bk-aside-box');
+    const context = active.locator('.bk-bubble--context');
+
+    let found = false;
+    for (let turned = 0; turned < 80 && !found; turned++) {
+        await settle(page);
+        found = await active.evaluate(node => Boolean(node.querySelector('.bk-aside-box') && node.querySelector('.bk-bubble--context')));
+        if (found || !await next.isEnabled()) break;
+        await next.tap();
+    }
+    expect(found, 'a page shows the context bubble and the aside together').toBe(true);
+    await expect(aside).toBeVisible();
+    await expect(context).toBeVisible();
+
+    const faceReport = () => page.evaluate(() => {
+        const root = document.querySelector('#bk-root');
+        const active = root.querySelector('.bk-page[data-bk-active="true"]');
+        const aside = active?.querySelector('.bk-aside-box');
+        const context = active?.querySelector('.bk-bubble--context');
+        const stage = root.querySelector('.bk-stage');
+        const rect = node => {
+            const box = node.getBoundingClientRect();
+            return { left: box.left, top: box.top, right: box.right, bottom: box.bottom, width: box.width, height: box.height };
+        };
+        const stageBox = rect(stage);
+        const asideBox = aside ? rect(aside) : null;
+        const contextBox = context ? rect(context) : null;
+        const overlaps = (a, b) => Boolean(a && b)
+            && a.left < b.right - 1 && a.right > b.left + 1 && a.top < b.bottom - 1 && a.bottom > b.top + 1;
+        const faces = [...root.querySelectorAll('.bk-stage-actors .bk-actor-slot')].filter(slot => ['gm', 'player'].includes(slot.dataset.bkRole)
+            && slot.getClientRects().length && getComputedStyle(slot).visibility !== 'hidden'
+            && Number(getComputedStyle(slot).opacity) > 0.9 && slot.querySelector('img')?.naturalWidth && !slot.dataset.bkInitials).map(slot => {
+            const image = slot.querySelector('img');
+            const img = rect(image);
+            const slotBox = slot.getBoundingClientRect();
+            const px = name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0;
+            const x = px('--bk-head-x'), y = px('--bk-head-y'), size = px('--bk-head-s');
+            const face = {
+                left: slotBox.left + x - size * 0.4,
+                right: slotBox.left + x + size * 0.4,
+                top: slotBox.top + y,
+                bottom: slotBox.top + y + size * 1.25,
+            };
+            return {
+                role: slot.dataset.bkRole,
+                face,
+                insideArt: face.left >= img.left - 1 && face.right <= img.right + 1
+                    && face.top >= img.top - 1 && face.bottom <= img.bottom + 1,
+                inStage: face.left >= stageBox.left - 1 && face.right <= stageBox.right + 1
+                    && face.top >= stageBox.top - 1 && face.bottom <= stageBox.bottom + 1,
+                asideOverlap: overlaps(face, asideBox),
+                contextOverlap: overlaps(face, contextBox),
+            };
+        });
+        return { aside: asideBox, context: contextBox, faces };
+    });
+
+    const checkFaces = async label => {
+        const report = await faceReport();
+        expect(report.aside, `${label}: the aside is drawn`).not.toBeNull();
+        expect(report.context, `${label}: the context bubble is drawn`).not.toBeNull();
+        expect(report.faces.map(face => face.role).sort(), `${label}: both the Game Master and the Persona stand on the stage`).toEqual(['gm', 'player']);
+        for (const { role, face, insideArt, inStage, asideOverlap, contextOverlap } of report.faces) {
+            expect(insideArt, `${label}, ${role}: the face box lies on the rendered sprite`).toBe(true);
+            expect(inStage, `${label}, ${role}: the face box lies inside the stage`).toBe(true);
+            expect(asideOverlap, `${label}, ${role}: the aside hides no part of the face`).toBe(false);
+            expect(contextOverlap, `${label}, ${role}: the context bubble hides no part of the face`).toBe(false);
+            expect(face.bottom, `${label}, ${role}: the whole face stands above the aside`).toBeLessThanOrEqual(report.aside.top - 2);
+        }
+        return report;
+    };
+
+    const report = await checkFaces('first page');
+    const paintedShare = async ({ role, face }) => {
+        const image = page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot[data-bk-role="${role}"] img`);
+        const viewport = page.viewportSize();
+        const x = Math.max(0, Math.floor(face.left));
+        const y = Math.max(0, Math.floor(face.top));
+        const right = Math.min(viewport.width, Math.ceil(face.right));
+        const bottom = Math.min(viewport.height, Math.ceil(face.bottom));
+        const clip = { x, y, width: Math.max(1, right - x), height: Math.max(1, bottom - y) };
+        const shot = async () => PNG.sync.read(await page.screenshot({ clip, scale: 'css', animations: 'disabled' })).data;
+        const shown = await shot();
+        await image.evaluate(node => { node.style.visibility = 'hidden'; });
+        let gone;
+        try {
+            gone = await shot();
+        } finally {
+            await image.evaluate(node => { node.style.visibility = ''; });
+        }
+        let changed = 0;
+        for (let i = 0; i < shown.length; i += 4) {
+            if (Math.abs(shown[i] - gone[i]) + Math.abs(shown[i + 1] - gone[i + 1]) + Math.abs(shown[i + 2] - gone[i + 2]) > 24) changed++;
+        }
+        return changed / (shown.length / 4);
+    };
+    for (const face of report.faces) {
+        expect(await paintedShare(face), `${face.role}: the face is painted where the test measures it`).toBeGreaterThan(0.08);
+    }
+    await screenshot(page, info, 'faces-clear-context-aside-standing-stage-150');
+
+    // Turn away and back: the same faces stay clear after the page is built again.
+    const index = await active.getAttribute('data-bk-page-index');
+    await expect(previous).toBeEnabled();
+    await previous.tap();
+    await expect(active).not.toHaveAttribute('data-bk-page-index', index);
+    await settle(page);
+    await next.tap();
+    await expect(active).toHaveAttribute('data-bk-page-index', index);
+    await settle(page);
+    await expect(aside).toBeVisible();
+    await expect(context).toBeVisible();
+    await checkFaces('after turning back');
 });

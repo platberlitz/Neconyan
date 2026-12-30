@@ -402,18 +402,30 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
             jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
         }
+        const stageTop = stage.getBoundingClientRect().top;
+        const aside = phone && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages'
+            ? table?.querySelector('.bk-page[data-bk-active="true"] .bk-aside-box')
+            : null;
+        const asideTop = aside && shown(aside) ? aside.getBoundingClientRect().top - stageTop : null;
         fitPair(jobs).forEach((fit, i) => {
             if (!fit) return;
             const { slot, url, speaker, index, stageW, stageH, head, plate } = jobs[i];
             const d = slot.dataset;
+            let top = fit.top;
+            if (asideTop !== null && fit.cutout && head) {
+                const tall = Math.max(head.guess ? 1.25 : 0.85, head.chin ?? 0);
+                const faceBottom = top + head.top * fit.height + head.h * fit.height * tall;
+                const clearTop = asideTop - 8;
+                if (faceBottom > clearTop) top = Math.max(0, top - (faceBottom - clearTop));
+            }
             // The pair's shared head size changes only when a partner comes, goes or differs.
-            const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
+            const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), asideTop === null ? '' : Math.round(asideTop), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
             if (d.bkFitSig === sig && d.bkFit === 'head') return;
             if (d.bkFit === 'head' && d.bkFitSig?.endsWith(`|${speaker}`)) d.bkFitGlide = '';
             else delete d.bkFitGlide;
-            [fit.left, fit.top, fit.width, fit.height].forEach((v, n) => slot.style.setProperty(VARS[n], `${v}px`));
+            [fit.left, top, fit.width, fit.height].forEach((v, n) => slot.style.setProperty(VARS[n], `${v}px`));
             // Where the head sits, so mood marks land beside it.
-            const at = fit.cutout && head ? [fit.left + head.cx * fit.width, fit.top + head.top * fit.height, head.h * fit.height] : [fit.left + fit.width / 2, fit.top + fit.height * 0.08, fit.width * 0.4];
+            const at = fit.cutout && head ? [fit.left + head.cx * fit.width, top + head.top * fit.height, head.h * fit.height] : [fit.left + fit.width / 2, top + fit.height * 0.08, fit.width * 0.4];
             at.forEach((v, n) => slot.style.setProperty(HEAD_VARS[n], `${Math.round(v)}px`));
             d.bkCutout = String(fit.cutout);
             d.bkFitSig = sig;
@@ -424,7 +436,10 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const writing = narrowPortrait && kamige && table?.dataset.bkPhase === 'narrating';
         const phantomWriting = writing && layout === 'phantom-stage';
         const phantomPhone = phone && layout === 'phantom-stage' && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
-        if ((!shortTactical && !phantomWriting && !phantomPhone) || !clearPaintedLabels(phantomWriting, phantomPhone)) clearNames(jobs, writing);
+        if (phantomPhone) {
+            clearNames(jobs, writing);
+            clearPaintedLabels(phantomWriting, true);
+        } else if ((!shortTactical && !phantomWriting) || !clearPaintedLabels(phantomWriting, false)) clearNames(jobs, writing);
         const moveTiles = narrowPortrait && layout === 'casebook-column';
         clearPartyFaces(moveTiles ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [], moveTiles);
         markFaces(jobs, phone, layout);
@@ -434,10 +449,10 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     };
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
     observer?.observe(stage);
-    for (const part of [plateEl, namesEl, partyPips, stage.querySelector('.bk-crest')]) if (part) observer?.observe(part);
+    for (const part of [plateEl, namesEl, partyPips, stage.querySelector('.bk-crest'), stage.parentElement?.querySelector('.bk-manuscript')]) if (part) observer?.observe(part);
     const looks = root && typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     looks?.observe(root, { attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-sprite-bias', 'style'] });
-    if (table) looks?.observe(table, { attributes: true, attributeFilter: ['data-bk-phase'] });
+    if (table) looks?.observe(table, { attributes: true, subtree: true, attributeFilter: ['data-bk-phase', 'data-bk-active'] });
     const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     for (const slot of slots) swaps?.observe(slot, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'data-bk-speaker', 'data-bk-solo'] });
     const finishFit = event => {

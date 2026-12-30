@@ -154,6 +154,10 @@
  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-pager-bar { flex-wrap: wrap; padding-block: 0; gap: .125rem; }
  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-pager-bar button { padding-inline: .25rem; }
  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-roll-sum { flex-wrap: wrap; white-space: normal; }
+ @container bk-reading (width < calc(999rem - 15984px)) {
+  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-page .bk-bubble { grid-template-columns: minmax(0, 1fr); }
+  #bk-root[data-bk-layout='nvl-overlay']:not([data-bk-mode='battle'], [data-bk-flow='scroll']) .bk-table-view .bk-left .bk-story-pager .bk-page .bk-bubble-media { display: none; }
+ }
 }
 @media not all and (max-width: 768px) {
  #bk-root:is([data-bk-layout$='-stage'],[data-bk-layout='pantheon-plaque'],[data-bk-layout='classic-adv'],[data-bk-layout='nvl-overlay']) .bk-left { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-self: stretch; min-height: min(76vh, 700px); contain: size; padding: 0; overflow: clip; border-radius: var(--bk-radius-page); }
