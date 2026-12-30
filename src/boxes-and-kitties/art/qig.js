@@ -3,7 +3,7 @@ import '../../fetch-patch.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { speakerDisplayName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
+import { canonicalNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 import { loadCampaign, readCampaignAsset, readPersona, readWorld } from '../store/campaign-store.js';
 import { BK_AUTO_ART_MAX, normaliseAutoArtSettings } from '../store/art-settings.js';
@@ -983,7 +983,7 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             const worldNpc = (world?.sealed?.cast ?? []).find(entry => entry.id === id || entry.id === member?.castId || entry.id === castCard?.id) || null;
             const regPerson = resolveRegisterPerson(state, id, member?.name || castCard?.name || '');
             resolvedFromServer = Boolean(member || castCard || worldNpc || regPerson);
-            actorName = cleanSnippet(member?.name || castCard?.name || worldNpc?.name || regPerson?.name || actorName, 80) || id;
+            actorName = cleanSnippet(canonicalNpcName(member?.name, castCard?.name, worldNpc?.name, regPerson?.name, id), 80) || id;
             actorRole = cleanSnippet(member?.role || worldNpc?.role || regPerson?.role || actorRole, 60) || 'party companion';
             if (!actorTraits) {
                 actorTraitsMeta = {};
@@ -1007,7 +1007,7 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             const castCard = resolveCampaignCastCard(castData, { castId: stateNpc?.castId, id, avatar: stateNpc?.avatar });
             const regPerson = resolveRegisterPerson(state, id, worldNpc?.name || stateNpc?.name || castCard?.name || '');
             resolvedFromServer = Boolean(worldNpc || stateNpc || castCard || regPerson);
-            actorName = cleanSnippet(worldNpc?.name || stateNpc?.name || castCard?.name || regPerson?.name || actorName, 80) || id;
+            actorName = cleanSnippet(canonicalNpcName(worldNpc?.name, stateNpc?.name, castCard?.name, regPerson?.name, actorName, id), 80) || id;
             actorRole = cleanSnippet(worldNpc?.role || stateNpc?.role || regPerson?.role || actorRole, 60) || 'story character';
             if (!actorTraits) {
                 actorTraitsMeta = {};
