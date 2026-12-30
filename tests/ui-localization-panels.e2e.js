@@ -6,7 +6,7 @@ import { closeAgentLibrary, openAgentLibrary } from './in-chat-agents-e2e-helper
 test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
 test.setTimeout(120000);
 
-const readLocale = async path => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
+const readJson = async path => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 
 for (const [layout, viewport, hasTouch] of [
     ['desktop', { width: 1280, height: 900 }, false],
@@ -17,7 +17,7 @@ for (const [layout, viewport, hasTouch] of [
     test.describe(layout, () => {
         test.use({ viewport, hasTouch });
         test('panel headers, folder counts and included tools are shown in German', async ({ page }) => {
-            const german = { ...await readLocale('../public/locales/de-de.json'), ...await readLocale('../public/locales/neconyan/de-de.json') };
+            const german = { ...await readJson('../public/locales/de-de.json'), ...await readJson('../public/locales/neconyan/de-de.json') };
             await page.addInitScript(() => localStorage.setItem('language', 'de-de'));
             await page.goto('/', { waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready'));
@@ -99,7 +99,9 @@ for (const [layout, viewport, hasTouch] of [
             await expect(puraTrackersName).toHaveText(german['Pura\'s Trackers Only']);
             expect(await puraTrackersName.getAttribute('data-i18n-ignore')).toBeNull();
             const puraTrackersPill = puraTrackersKit.locator('.ica--group-card-header .ica--card-pill');
-            await expect(puraTrackersPill).toHaveText(german[kitManyKey].replace('${0}', '16'));
+            const kits = await readJson('../public/scripts/extensions/in-chat-agents/templates/groups.json');
+            const trackerCount = kits.find(kit => kit.id === 'grp-pura-trackers').agentTemplateIds.length;
+            await expect(puraTrackersPill).toHaveText(german[kitManyKey].replace('${0}', String(trackerCount)));
             await expect(puraTrackersPill).toHaveAttribute('data-i18n-ignore', '');
             const puraTrackersDesc = puraTrackersKit.locator('.ica--group-card-desc');
             await expect(puraTrackersDesc).toHaveText(german['All tracker agents including interactive menus and profile sheets']);
