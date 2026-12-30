@@ -1520,14 +1520,11 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
         }));
     }
 
-    async function saveUseArtPacks(next, mine) {
+    async function saveUseArtPacks(next) {
         const enabled = Boolean(next);
-        const own = mine && campaignId && api.putTable;
         try {
-            await (own ? putCampaignTable : putGlobalSetting)({ useArtPacks: enabled });
-            say(own
-                ? (enabled ? 'Downloaded art packs enabled for this story.' : 'Downloaded art packs disabled for this story.')
-                : (enabled ? 'Downloaded art will match new campaigns automatically.' : 'Downloaded art turned off for new campaigns.'));
+            await putGlobalSetting({ useArtPacks: enabled });
+            say(enabled ? 'Downloaded art is used in every story.' : 'Downloaded art is turned off for every story.');
         } catch (error) {
             if (error?.name === 'AbortError') return;
             say(error?.message || 'That setting could not be saved.');
@@ -1536,34 +1533,26 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
     }
 
     function mountArtPacks(savedSettings) {
-        const { isCampaign, isSealed } = scope();
-        let current = isCampaign
-            ? (activeCampaign.state?.table?.useArtPacks !== false)
-            : ((savedSettings?.values?.useArtPacks ?? look.get().values?.useArtPacks) !== false);
+        let current = (savedSettings?.values?.useArtPacks ?? look.get().values?.useArtPacks) !== false;
         const toggle = h('input', {
             type: 'checkbox',
             id: 'bk-studio-use-art-packs',
             class: 'bk-accept-box',
             checked: current,
-            disabled: isSealed,
             onchange: async event => {
                 const next = Boolean(event.target.checked);
                 toggle.disabled = true;
                 try {
-                    await saveUseArtPacks(next, isCampaign);
+                    await saveUseArtPacks(next);
                     current = next;
                 } catch {
                     toggle.checked = current;
                 } finally {
-                    toggle.disabled = isSealed;
+                    toggle.disabled = false;
                 }
             },
         });
-        const noteText = isSealed
-            ? 'This campaign is sealed in the archive. Downloaded art can no longer be changed.'
-            : (isCampaign
-                ? 'Applies to this campaign. While automatic drawing is off, the story model chooses scenes and characters from your installed art packs; explicit Asset Studio choices stay intact.'
-                : 'Default for new campaigns (on by default). While automatic drawing is off, the story model chooses scenes and characters from your installed art packs.');
+        const noteText = 'Applies to every story, including new campaigns. While automatic drawing is off, the story model chooses scenes and characters from your installed art packs; explicit Asset Studio choices stay intact.';
         artPacksHost.replaceChildren(
             h('div', { class: 'bk-studio-field bk-studio-art-packs' }, [
                 h('label', { class: 'bk-accept', for: 'bk-studio-use-art-packs' }, [

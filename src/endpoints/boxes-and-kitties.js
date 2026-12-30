@@ -228,6 +228,8 @@ const settingsPatch = closed({
     tropeGuard: { check: (value, key) => { tropeGuardShape(value, key); return true; }, code: 'bad_trope_guard' },
     useArtPacks: { check: value => typeof value === 'boolean', code: 'bad_use_art_packs' },
     matchGmOutfitToGenre: { check: value => typeof value === 'boolean', code: 'bad_match_gm_outfit' },
+    openingArt: { check: value => typeof value === 'boolean', code: 'bad_opening_art' },
+    autoArt: { check: value => isPlainObject(value) && (value.backgrounds === undefined || typeof value.backgrounds === 'boolean') && (value.sprites === undefined || typeof value.sprites === 'boolean') && (value.limit === undefined || (Number.isInteger(value.limit) && value.limit >= 1 && value.limit <= 4)), code: 'bad_auto_art' },
     streamStory: { check: value => typeof value === 'boolean', code: 'bad_stream_story' },
     storyCalls: { check: value => STORY_CALL_MODES.includes(value), code: 'bad_story_calls' },
     audio: { check: value => isAudioSettingsPatch(value), code: 'bad_audio_settings' },

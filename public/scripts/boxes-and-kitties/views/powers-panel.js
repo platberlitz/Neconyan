@@ -162,6 +162,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         if (!card) return '';
         // A surprise and a played build bring their own setup.
         if (card.draftId) return card.draftId;
+        if (card.source === 'build' || card.source === 'surprise') return '';
         const known = drafts.get(card.id);
         if (known) return known;
         const made = await api.createDraft({ scenarioId: card.id });

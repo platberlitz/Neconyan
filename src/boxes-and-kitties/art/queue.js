@@ -6,6 +6,7 @@ import { ownLook } from '../genres.js';
 import { isHouseGmIdentity } from '../content/gm-wardrobe.js';
 import { resolvePartyCastLink } from '../party-cast-link.js';
 import { normaliseExpression } from '../prompts/narration-format.js';
+import { canonicalNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 import {
     BK_AUTO_ART_MAX,
     commitCampaignQigAsset,
@@ -254,13 +255,25 @@ function buildActorDescriptor({ root, loaded, world, persona, cast, speaker, dir
     }
 
     const worldNpc = (world?.sealed?.cast ?? []).find(entry => entry.id === bareId);
+    const registerPerson = state?.register?.people?.[bareId];
     if (worldNpc?.houseFace) return null;
     if (worldNpc) {
         return {
             base: `cast:${worldNpc.id}`,
             altBase: null,
-            actorName: worldNpc.name || worldNpc.id,
-            actorRole: worldNpc.role || 'story character',
+            actorName: canonicalNpcName(registerPerson?.name, worldNpc.name, worldNpc.id),
+            actorRole: registerPerson?.role || worldNpc.role || 'story character',
+            portraitRef: null,
+            library: null,
+            isPersona: false,
+        };
+    }
+    if (registerPerson) {
+        return {
+            base: `cast:${registerPerson.id || bareId}`,
+            altBase: null,
+            actorName: canonicalNpcName(registerPerson.name, bareId),
+            actorRole: registerPerson.role || 'story character',
             portraitRef: null,
             library: null,
             isPersona: false,
@@ -429,15 +442,18 @@ export function findMissingSpriteTarget(root, campaignId, world, state, campaign
         const slot = `cast:${npcId}`;
         if (slots[slot]?.assetId) continue;
         const npc = cast.find(entry => entry.id === npcId);
-        if (!npc) continue;
-        if (hasRealActorArt(npc)) continue;
+        const person = state?.register?.people?.[npcId];
+        if (!npc && !person) continue;
+        if (npc?.houseFace) continue;
+        if (hasRealActorArt(npc) || hasRealActorArt(person)) continue;
         if (actorSprites[npcId] || actorSprites[slot]) continue;
+        const name = canonicalNpcName(person?.name, npc?.name, npcId);
         return {
             kind: 'sprite',
             slot,
-            label: npc.name || npcId,
-            actorName: npc.name || npcId,
-            actorRole: npc.role || 'story character',
+            label: name,
+            actorName: name,
+            actorRole: person?.role || npc?.role || 'story character',
         };
     }
 

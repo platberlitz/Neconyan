@@ -4662,11 +4662,12 @@ function tableCommand(state, game, body, loaded = null, root = null) {
     if (body.tropeGuard !== undefined) {
         table.tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, table.tropeGuard);
     }
-    if (body.useArtPacks !== undefined) {
-        table.useArtPacks = Boolean(body.useArtPacks);
+    if (typeof body.useArtPacks === 'boolean') {
+        table.useArtPacks = body.useArtPacks;
+        table.artOverrides = { ...(table.artOverrides ?? {}), useArtPacks: true };
     }
-    if (body.matchGmOutfitToGenre !== undefined) {
-        table.matchGmOutfitToGenre = Boolean(body.matchGmOutfitToGenre);
+    if (typeof body.matchGmOutfitToGenre === 'boolean') {
+        table.matchGmOutfitToGenre = body.matchGmOutfitToGenre;
     }
     if (body.ownLook !== undefined) {
         table.ownLook = Boolean(body.ownLook);
@@ -4675,8 +4676,9 @@ function tableCommand(state, game, body, loaded = null, root = null) {
     if (body.gmOutfitChoice !== undefined) {
         table.gmOutfitChoice = normaliseGmOutfitChoice(body.gmOutfitChoice, loaded);
     }
-    if (body.autoArt !== undefined) {
+    if (body.autoArt && typeof body.autoArt === 'object' && !Array.isArray(body.autoArt)) {
         table.autoArt = normaliseAutoArtSettings(body.autoArt, table.autoArt);
+        table.artOverrides = { ...(table.artOverrides ?? {}), autoArt: true };
     }
     if (body.moments !== undefined) {
         table.moments = body.moments === true;
@@ -5497,13 +5499,17 @@ function campaignTerms(root, body, entry, inputs) {
         : { ...STORY_DEFAULTS, toneInstructions: savedToneDefaults };
     const story = normaliseStorySettings(body.story, storyBase);
     const tropeGuard = normaliseTropeGuardSettings(body.tropeGuard, accountSettingsValues.tropeGuard);
-    const useArtPacks = body.useArtPacks !== undefined
-        ? Boolean(body.useArtPacks)
-        : (accountSettingsValues.useArtPacks !== false);
-    const matchGmOutfitToGenre = body.matchGmOutfitToGenre !== undefined
-        ? Boolean(body.matchGmOutfitToGenre)
-        : (accountSettingsValues.matchGmOutfitToGenre !== false);
-    const autoArt = normaliseAutoArtSettings(body.autoArt);
+    const useArtPacksExplicit = typeof body.useArtPacks === 'boolean';
+    const autoArtExplicit = Boolean(body.autoArt && typeof body.autoArt === 'object' && !Array.isArray(body.autoArt));
+    const useArtPacks = useArtPacksExplicit
+        ? body.useArtPacks
+        : accountSettingsValues.useArtPacks !== false;
+    const matchGmOutfitToGenre = typeof body.matchGmOutfitToGenre === 'boolean'
+        ? body.matchGmOutfitToGenre
+        : accountSettingsValues.matchGmOutfitToGenre !== false;
+    const autoArt = autoArtExplicit
+        ? normaliseAutoArtSettings(body.autoArt)
+        : normaliseAutoArtSettings(accountSettingsValues.autoArt);
     // A world of the player's own uses the open table rules, no style pack, and the classic Game Master look.
     const custom = entry.scenario.genre === OPEN_TABLE_ID;
     const wardrobeGenre = custom ? null : resolveWardrobeGenre({
@@ -5575,6 +5581,12 @@ function campaignTerms(root, body, entry, inputs) {
         matchGmOutfitToGenre,
         autoArt,
     });
+    if (useArtPacksExplicit || autoArtExplicit) {
+        initialState.table.artOverrides = {
+            ...(useArtPacksExplicit ? { useArtPacks: true } : {}),
+            ...(autoArtExplicit ? { autoArt: true } : {}),
+        };
+    }
     if (custom) {
         initialState.register = emptyCampaignRegister();
         for (const member of frozenCast.manifest?.members ?? []) {
@@ -5666,7 +5678,17 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
             else ensureOpeningJob(root, created.id);
             // The player is told why their kept opening was not used.
             if (kept?.missing) sideNotices.set(streamKey(root, created.id), { step: 'opening', reason: 'opening_unkept', detail: kept.missing });
-            scheduleOpeningArt(root, created.id, body.openingArt, autoArt);
+            const savedOpening = settingsView(readSettings(root), root).values.openingArt === true;
+            const askedOpening = body.openingArt && typeof body.openingArt === 'object'
+                ? body.openingArt
+                : (savedOpening ? { background: true, gm: true } : null);
+            const openingArt = askedOpening
+                ? {
+                    background: askedOpening.background === true,
+                    gm: askedOpening.gm === true && !isBundledGm(created.campaign?.frozen?.gm),
+                }
+                : undefined;
+            scheduleOpeningArt(root, created.id, openingArt, autoArt);
             const view = viewOf(root, created.id, { ...loaded, state }, world);
             return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
         });
@@ -7038,6 +7060,8 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     tropeGuard: TROPE_GUARD_DEFAULTS,
     useArtPacks: true,
     matchGmOutfitToGenre: true,
+    openingArt: false,
+    autoArt: Object.freeze({ backgrounds: false, sprites: false, limit: 4 }),
     streamStory: true,
     storyCalls: DEFAULT_STORY_CALLS,
     audio: AUDIO_SETTINGS_DEFAULTS,
@@ -7086,6 +7110,8 @@ function settingsView(settings, root = null) {
             tropeGuard: normaliseTropeGuardSettings(values.tropeGuard),
             useArtPacks: values.useArtPacks !== false,
             matchGmOutfitToGenre: values.matchGmOutfitToGenre !== false,
+            openingArt: values.openingArt === true,
+            autoArt: normaliseAutoArtSettings(values.autoArt),
             streamStory: values.streamStory !== false,
             storyCalls: STORY_CALL_MODES.includes(values.storyCalls) ? values.storyCalls : DEFAULT_STORY_CALLS,
             audio: normaliseAudioSettings(values.audio),
@@ -7262,11 +7288,23 @@ export async function putSettings(accountRoot, body) {
         patch.personaMode = personaModeOf(patch.personaMode !== undefined ? patch : { writeForPlayer: patch.writeForPlayer });
         patch.writeForPlayer = patch.personaMode !== 'off';
     }
-    if (patch.useArtPacks !== undefined) {
-        patch.useArtPacks = Boolean(patch.useArtPacks);
+    if (patch.useArtPacks !== undefined && typeof patch.useArtPacks !== 'boolean') {
+        throw new StoreError(400, 'bad_use_art_packs', 'That downloaded art setting is not valid.');
     }
-    if (patch.matchGmOutfitToGenre !== undefined) {
-        patch.matchGmOutfitToGenre = Boolean(patch.matchGmOutfitToGenre);
+    if (patch.matchGmOutfitToGenre !== undefined && typeof patch.matchGmOutfitToGenre !== 'boolean') {
+        throw new StoreError(400, 'bad_match_gm_outfit', 'That Game Master outfit setting is not valid.');
+    }
+    if (patch.openingArt !== undefined && typeof patch.openingArt !== 'boolean') {
+        throw new StoreError(400, 'bad_opening_art', 'That opening art setting is not valid.');
+    }
+    if (patch.autoArt !== undefined) {
+        const raw = patch.autoArt;
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)
+            || (raw.backgrounds !== undefined && typeof raw.backgrounds !== 'boolean')
+            || (raw.sprites !== undefined && typeof raw.sprites !== 'boolean')
+            || (raw.limit !== undefined && !(Number.isInteger(raw.limit) && raw.limit >= 1 && raw.limit <= 4))) {
+            throw new StoreError(400, 'bad_auto_art', 'That automatic art setting is not valid.');
+        }
     }
     if (patch.streamStory !== undefined) {
         patch.streamStory = Boolean(patch.streamStory);
@@ -7357,6 +7395,20 @@ export async function putSettings(accountRoot, body) {
         const nextChatroomStyle = typeof nextValues.chatroomStyle === 'string' && nextValues.chatroomStyle.trim()
             ? nextValues.chatroomStyle.trim()
             : DEFAULT_ROOM_STYLE;
+        nextValues.openingArt = nextValues.openingArt === true;
+        nextValues.useArtPacks = nextValues.useArtPacks !== false;
+        nextValues.autoArt = patch.autoArt !== undefined
+            ? normaliseAutoArtSettings({ ...normaliseAutoArtSettings(settings.values?.autoArt), ...patch.autoArt })
+            : normaliseAutoArtSettings(settings.values?.autoArt);
+        const prevUseArtPacks = prevValues.useArtPacks !== false;
+        const nextUseArtPacks = nextValues.useArtPacks !== false;
+        const prevAutoArt = normaliseAutoArtSettings(prevValues.autoArt);
+        const nextAutoArt = nextValues.autoArt;
+        const autoChanged = prevAutoArt.backgrounds !== nextAutoArt.backgrounds
+            || prevAutoArt.sprites !== nextAutoArt.sprites
+            || prevAutoArt.limit !== nextAutoArt.limit;
+        const useArtPacksChanged = prevUseArtPacks !== nextUseArtPacks;
+        const openingArtChanged = (prevValues.openingArt === true) !== nextValues.openingArt;
         broadcast = {
             root,
             webSearchChanged: prevWebSearch !== nextWebSearch,
@@ -7364,6 +7416,11 @@ export async function putSettings(accountRoot, body) {
             enabled: nextChatroomEnabled,
             style: nextChatroomStyle,
             turnedOff: prevChatroomEnabled && !nextChatroomEnabled,
+            artChanged: autoChanged || useArtPacksChanged || openingArtChanged,
+            autoChanged,
+            useArtPacksChanged,
+            autoOn: nextAutoArt.backgrounds || nextAutoArt.sprites,
+            useArtPacks: nextUseArtPacks,
         };
         return {
             ...settings,
@@ -7376,6 +7433,17 @@ export async function putSettings(accountRoot, body) {
             style: broadcast.style,
             turnedOff: broadcast.turnedOff,
         });
+    }
+    if (broadcast?.artChanged) {
+        if (broadcast.autoChanged || broadcast.useArtPacksChanged) {
+            for (const id of activeCampaignIds(broadcast.root)) {
+                artQueue.cancelCoveredAutoJobs(broadcast.root, id, {
+                    dataRoot: resolveArtDataRoot(broadcast.root),
+                    stopTurnedOff: broadcast.autoChanged,
+                });
+            }
+            broadcastActiveViews(broadcast.root);
+        }
     }
     if (broadcast?.webSearchChanged) {
         broadcastActiveViews(broadcast.root);
@@ -8362,16 +8430,14 @@ export async function selectCampaignVisuals(accountRoot, id, {
         }
     }
     for (const npc of view.state?.npcs ?? []) {
-        if (npc.sprite) {
-            spriteCandidates.push({
-                id: `cast:${npc.id}`,
-                actorId: npc.id,
-                slot: `cast:${npc.id}`,
-                label: npc.name,
-                expression: npc.expression || 'neutral',
-                summary: npc.role || npc.name,
-            });
-        }
+        spriteCandidates.push({
+            id: `cast:${npc.id}`,
+            actorId: npc.id,
+            slot: `cast:${npc.id}`,
+            label: npc.name,
+            expression: npc.expression || 'neutral',
+            summary: npc.role || npc.name,
+        });
     }
 
     const bgCandidates = [];

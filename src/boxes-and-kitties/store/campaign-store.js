@@ -13,6 +13,7 @@ import { readRegister, registerRowFor, updateRow, writeRegister, emptyRegister }
 import { CAMPAIGN_SCHEMA, CAST_SCHEMA, PERSONA_SCHEMA, POWERS_SCHEMA, WORLD_SCHEMA } from './schemas.js';
 import { campaignSeed, createSecret } from './secret.js';
 import { eventsPath, loadState, writeState } from './state.js';
+import { normaliseAutoArtSettings, readAccountArtSettings } from './art-settings.js';
 
 export const CREATING_PREFIX = '.creating-';
 
@@ -235,7 +236,18 @@ export function loadCampaign(root, id, { repair = true } = {}) {
     if (begun && begun.data?.frozenHash && begun.data.frozenHash !== frozenHash(campaign.frozen)) {
         throw new StoreError(500, 'frozen_altered', 'The campaign terms on disk do not match the log.');
     }
-    return { dir, campaign, ...loaded };
+    const art = readAccountArtSettings(root);
+    const table = loaded.state?.table ?? {};
+    const overrides = table.artOverrides && typeof table.artOverrides === 'object' ? table.artOverrides : {};
+    const state = {
+        ...loaded.state,
+        table: {
+            ...table,
+            useArtPacks: overrides.useArtPacks ? table.useArtPacks !== false : art.useArtPacks,
+            autoArt: overrides.autoArt ? normaliseAutoArtSettings(table.autoArt) : art.autoArt,
+        },
+    };
+    return { dir, campaign, ...loaded, state };
 }
 
 /**

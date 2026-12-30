@@ -33,7 +33,7 @@ async function waitAndBegin(state, start, body, onProgress) {
     return state.api.beginDraft(id, { revision: view.draft.revision, ...body });
 }
 
-// Busy guard, dialog, then either open the resulting campaign or explain what went wrong.
+// Busy guard, then dialog, campaign or the reason it failed.
 async function runDialog(ctx, state, { id, label, withOverview = true, extra = null, open, next = null }) {
     if (state.busy || !id) return { error: null };
     ctx.setBusy(state, true);
@@ -64,14 +64,14 @@ async function runDialog(ctx, state, { id, label, withOverview = true, extra = n
     }
 }
 
-const openKamigeSaves = options => import('./views/kamige-saves.js').then(module => module.openSaves(options));
+const openKamigeSaves = (ctx, opts) => Promise.all([ctx.ensureLazyStyles('kamige'), import('./views/kamige-saves.js')]).then(([, m]) => m.openSaves(opts));
 
 export function runSaveCampaignAction(ctx, state, view, trigger) {
     return runDialog(ctx, state, {
         id: view?.id,
         label: 'save',
         withOverview: false,
-        open: (dialog, { api }) => state.root.dataset.bkKind ? openKamigeSaves({ api, view, trigger }) : dialog.confirmSaveOnce({
+        open: (dialog, { api }) => state.root.dataset.bkKind ? openKamigeSaves(ctx, { api, view, trigger }) : dialog.confirmSaveOnce({
             api,
             campaignId: view.id,
             seq: view.state?.seq ?? 0,
@@ -88,7 +88,7 @@ export function runLoadSaveAction(ctx, state, info, trigger) {
         id: info?.id,
         label: 'load save',
         extra: () => state.api.campaignSave(info.id),
-        open: (dialog, common, save) => state.root.dataset.bkKind ? openKamigeSaves({ ...common, id: info.id, trigger }) : dialog.confirmLoadSave({
+        open: (dialog, common, save) => state.root.dataset.bkKind ? openKamigeSaves(ctx, { ...common, id: info.id, trigger }) : dialog.confirmLoadSave({
             ...common,
             campaignId: info.id,
             title: info.title || 'Untitled',
