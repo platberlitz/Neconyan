@@ -124,8 +124,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 134.75 KiB (137,953 B measured) for long choices that keep their words whole.
         // Raised to 135.25 KiB (138,380 B measured) so speech is split beside the waiting card on small phones.
         // Then to 135.5 KiB (138,674 B measured) to show the choice lock without resizing the card.
-        // Then to 137.625 KiB (140,856 B measured) to keep the default NVL notice outside the reading page.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(137.625 * KIB);
+        // Then to 139.5 KiB (142,758 B measured) so large text on an NVL desktop keeps its notice in a row above the story while the default font keeps the notice outside the reading page.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.5 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
