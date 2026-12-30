@@ -14085,16 +14085,17 @@ export async function saveReply({ type, getMessage, fromStreaming = false, title
         type = 'normal';
     }
     // Neconyan: asynchronous attachment/token work must retain its message, not the new chat tail.
-    const replyIndex = ['swipe', 'append', 'continue', 'appendFinal'].includes(type) ? chat.length - 1 : chat.length;
+    const updatesExistingReply = ['swipe', 'append', 'continue', 'appendFinal'].includes(type);
+    const replyIndex = updatesExistingReply ? chat.length - 1 : chat.length;
     let replyMessage = lastMessage;
     const isReplyCurrent = () => isCurrent() && chat[replyIndex] === replyMessage;
 
-    if (chat.length && (!lastMessage.extra || typeof lastMessage.extra !== 'object')) {
+    if (updatesExistingReply && chat.length && (!lastMessage.extra || typeof lastMessage.extra !== 'object')) {
         lastMessage.extra = {};
     }
 
-    // Coerce null/undefined to empty string
-    if (chat.length && !lastMessage.extra.reasoning) {
+    // Coerce null/undefined to empty string on the reply this call updates, not the message before a new reply.
+    if (updatesExistingReply && chat.length && !lastMessage.extra.reasoning) {
         lastMessage.extra.reasoning = '';
     }
 

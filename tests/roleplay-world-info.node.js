@@ -1129,6 +1129,57 @@ test('completed saved tool calls preserve their calls and results in bound Custo
     assert.equal(readRoleplayChat(f.scope, f.locator).records.at(-1).mes, 'New reply');
 });
 
+test('saved browser image tool history with an empty reasoning marker keeps its picture and calls', async t => {
+    const f = fixture(t);
+    f.records[1].extra = {};
+    f.records.splice(2, 0,
+        { name: 'Nova', is_user: false, is_system: false, send_date: '2026-01-01T00:00:00.000Z', mes: 'Generated image',
+            extra: { media: [{ url: '/user/images/Nova/one.png', type: 'image', title: 'Harbour sketch', source: 'generated' }],
+                media_display: 'gallery', media_index: 0, inline_image: true } },
+        { name: 'System', is_system: true, is_user: false, mes: 'Tool calls',
+            extra: { isSmallSys: true, api: 'custom', model: 'tool-model', reasoning: '', tool_invocations: [
+                { id: 'call-picture', name: 'generate_image', parameters: '{"prompt":"harbour"}',
+                    result: 'The picture is now shown in the chat with this reply.' },
+            ] } });
+    fs.writeFileSync(f.filename, f.records.map(record => JSON.stringify(record)).join('\n'));
+    f.scope.directories.userImages = path.join(f.scope.directories.root, 'user', 'images');
+    const imagePath = path.join(f.scope.directories.userImages, 'Nova', 'one.png');
+    fs.mkdirSync(path.dirname(imagePath), { recursive: true });
+    fs.writeFileSync(imagePath, png);
+    const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
+    const source = captureRoleplaySource(f.scope, { locator: f.locator });
+    const worldInfo = captureRoleplayWorldInfo(f.scope, account, source, { avatar: 'Nova.png', maxContext: 400 });
+    const historyOptions = { images: worldInfo.images, toolHistory: true, toolSource: 'custom', toolModel: 'tool-model' };
+    const history = buildRoleplaySavedHistory(f.records, historyOptions);
+    assert.equal(history[0].content, 'Original');
+    assert.equal(history[1].content[0].text, 'Generated image');
+    assert.equal(history[1].content[1].image_url.url, `data:image/png;base64,${png.toString('base64')}`);
+    assert.equal(history[2].tool_calls[0].function.name, 'generate_image');
+    assert.equal(history[3].tool_call_id, 'call-picture');
+    assert.equal(history[4].content, 'Answer');
+    const { jobId } = admitRoleplayJob(f.scope, account, { operationKey: 'saved-image-tool-history', effect: 'append', source,
+        request: { binding: { profileId: 'saved', fingerprint: 'bound' }, serverPrompt: true, messages: [],
+            maxTokens: 20, characterName: 'Nova', worldInfo } });
+    releaseJob(f.scope.directories, jobId);
+    const material = { backend: 'chat', source: 'custom', profile: { model: 'tool-model' },
+        active: { ...blankChatControls, function_calling: true, media_inlining: true } };
+    const context = { job: getJob(f.scope.directories, jobId), directories: f.scope.directories,
+        owner: f.scope.owner, signal: new AbortController().signal };
+    await assert.rejects(runRoleplayReplyJob(context, { promptBackend: () => ({ ...material,
+        active: { ...material.active, function_calling: false } }), generate: () => { throw Error('Provider called'); } }),
+    { code: 'ROLEPLAY_INVALID' });
+    await runRoleplayReplyJob(context, { promptBackend: () => material, generate: async ({ messages, beforeDispatch }) => {
+        beforeDispatch();
+        assert.deepEqual(messages.map(message => message.role), ['user', 'assistant', 'assistant', 'tool', 'assistant']);
+        assert.equal(messages[0].content, 'Original');
+        assert.equal(messages[1].content[1].type, 'image_url');
+        assert.equal(messages[2].tool_calls[0].function.name, 'generate_image');
+        assert.equal(messages[3].content, 'The picture is now shown in the chat with this reply.');
+        return { text: 'New reply' };
+    } });
+    assert.equal(readRoleplayChat(f.scope, f.locator).records.at(-1).mes, 'New reply');
+});
+
 test('saved tool history refuses malformed or unsigned calls before provider work', t => {
     const f = fixture(t);
     f.records[1].extra = {};
@@ -1144,6 +1195,14 @@ test('saved tool history refuses malformed or unsigned calls before provider wor
     assert.deepEqual(buildRoleplaySavedHistory(f.records, { toolHistory: true, toolSource: 'custom', toolModel: 'tool-model' })[2].tool_call_id,
         '__proto__');
     tool.extra.tool_invocations.push({ ...tool.extra.tool_invocations[0] });
+    assert.throws(() => buildRoleplaySavedHistory(f.records, { toolHistory: true, toolSource: 'custom', toolModel: 'tool-model' }),
+        { code: 'ROLEPLAY_INVALID' });
+    tool.extra.tool_invocations.pop();
+    tool.extra.reasoning = { hidden: true };
+    assert.throws(() => buildRoleplaySavedHistory(f.records, { toolHistory: true, toolSource: 'custom', toolModel: 'tool-model' }),
+        { code: 'ROLEPLAY_INVALID' });
+    tool.extra.reasoning = '';
+    tool.extra.extra_field = true;
     assert.throws(() => buildRoleplaySavedHistory(f.records, { toolHistory: true, toolSource: 'custom', toolModel: 'tool-model' }),
         { code: 'ROLEPLAY_INVALID' });
 });
