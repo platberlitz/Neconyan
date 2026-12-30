@@ -257,6 +257,7 @@
 - After a failed **Prompting Lab** import, the next file you choose is now the one imported, and failed imports no longer use up the room Labs needs for other work.
 - Small text faults are gone in every language: the **Chat Lorebook** window names its chat again, **/help slash** shows "(optional)" in your language, and several error messages say what really happened.
 - After **Quick Image Gen** draws a picture in **Roleplay**, the next reply no longer stops with **Reply interrupted** and **This saved tool history needs a bound tool-capable connection.** Existing chats keep their picture and tool history and work again.
+- The **Chat images** window now uses Neconyan's own cards, switches and accent-aware buttons, clearly shows which section you are viewing, and fills the screen on phones.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -550,6 +551,7 @@
 - PR #1417 (2026-12-30) `fix(labs): import the newly chosen suite after a failed one`
 - PR #1418 (2026-12-30) `fix(i18n): correct small text faults in every language`
 - PR #1419 (2026-12-30) `fix(roleplay): continue replies after image tool turns`
+- PR #1420 (2026-12-30) `feat(settings): give Chat images a native Neconyan window`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
