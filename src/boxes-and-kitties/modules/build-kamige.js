@@ -14,7 +14,7 @@ import { withFactIds } from '../builder/kamige-draft.js';
 import { factsOf, sceneKnowledge } from '../builder/kamige-facts.js';
 import { skeletonOf } from '../builder/kamige-frame.js';
 import { namesOf } from '../builder/kamige-names.js';
-import { kamigeSettings } from '../builder/kamige-parts.js';
+import { BOND_ROUTE_TYPE_MAX, kamigeSettings } from '../builder/kamige-parts.js';
 import { emptyPartValue, isEmptyPartValue, sanitisePartValue } from '../builder/model.js';
 import { dependenciesOf } from '../builder/plan.js';
 import { PART_SPECS, partErrors, partStep, partTask } from './build-part.js';
@@ -312,7 +312,7 @@ const WORDS = {
                 const who = story.nameOf(id);
                 blanks.ask(sheet, 'pronouns', `${id}.pronouns`, `the pronouns of ${who}, such as she/her`, 40);
                 blanks.ask(sheet, 'hook', `${id}.hook`, `why somebody would want to know ${who} better`, 160);
-                blanks.ask(sheet, 'routeType', `${id}.route-type`, 'the kind of bond in a few words, such as Slow Burn or Found Family', 40);
+                blanks.ask(sheet, 'routeType', `${id}.route-type`, `the kind of bond the player could develop with ${who}, in a complete phrase or one short sentence`, BOND_ROUTE_TYPE_MAX);
                 blanks.pick(`${id}.likes`, `what ${who} warms to`, KAMIGE_TABLES.tags, [3, 4], picked => { sheet.likes = picked; }, sheet.likes);
                 blanks.pick(`${id}.dislikes`, `what ${who} cannot stand; nothing that is among the likes`, KAMIGE_TABLES.tags, [3, 4], picked => { sheet.dislikes = picked; }, sheet.dislikes);
                 for (const [word, about] of Object.entries(PERSON_WORDS)) blanks.ask(sheet.words, word, `${id}.${word}`, about, 160);

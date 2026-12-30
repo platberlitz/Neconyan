@@ -448,6 +448,16 @@ describe('Boxes & Kitties CSS contract bk-css/1', () => {
         expect(stylesheet).toMatch(/:root\[data-sb-theme='windows-98'\] #bk-root \{[^}]*--bk-ink-quiet:/);
     });
 
+    test('keeps what every table needs in the sheets that load without opening the studio or a fight', () => {
+        const entry = fs.readFileSync(path.join(modeRoot, 'index.js'), 'utf8');
+        const parts = [...entry.match(/BASE_STYLESHEETS = [\s\S]*?\]\);/)[0].matchAll(/sheetUrl\('([^']*)'\)/g)].map(match => match[1]);
+        const base = parts.map(part => fs.readFileSync(path.join(repoRoot, 'public', 'css', `neconyan-boxes-and-kitties${part}.css`), 'utf8')).join('\n');
+        expect(base).toMatch(/\[data-bk-tight\] \.bk-working-face[^}]*display: none/);
+        expect(base).toMatch(/\[data-bk-tight\] \.bk-working-cue[^}]*\{ position: absolute/);
+        expect(base).toMatch(/\[data-bk-tight='row'\] \.bk-working-actions > button \{[^}]*min-width: 44px/);
+        expect(base).toMatch(/\.bk-topbar-titles \{ grid-template-columns: minmax\(0, 1fr\)/);
+    });
+
     test('draws the stable class hooks', () => {
         const tableSource = fs.readFileSync(path.join(modeRoot, 'views', 'table.js'), 'utf8');
         for (const hook of STABLE_HOOKS) {

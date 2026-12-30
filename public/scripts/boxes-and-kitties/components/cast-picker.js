@@ -124,6 +124,9 @@ export function createCastPicker({
         className: 'bk-cast-picker-feedback',
         attrs: { role: 'status', 'aria-live': 'polite', hidden: 'hidden' },
     });
+    const retrySave = el('button', {
+        className: 'bk-cast-picker-tool', text: 'Retry', attrs: { type: 'button', hidden: 'hidden' },
+    });
     const list = el('div', { className: 'bk-cast-picker-list' });
     const moreWrap = el('div', { className: 'bk-cast-picker-more-wrap', attrs: { hidden: 'hidden' } });
     const moreBtn = el('button', {
@@ -133,7 +136,7 @@ export function createCastPicker({
     });
     moreWrap.append(moreBtn);
 
-    root.append(backingSelect, header, searchRow, tagRail, roleHint, largeWarn, feedback, list, moreWrap);
+    root.append(backingSelect, header, searchRow, tagRail, roleHint, largeWarn, feedback, retrySave, list, moreWrap);
 
     let selectionId = null;
     let selectionRevision = 0;
@@ -167,7 +170,9 @@ export function createCastPicker({
         return count;
     }
 
+    let failedSave;
     function setFeedback(text = '') {
+        text = failedSave?.error.message || text;
         feedback.textContent = text;
         feedback.hidden = !text;
     }
@@ -227,6 +232,8 @@ export function createCastPicker({
         selectedOnlyBtn.setAttribute('aria-pressed', selectedOnly ? 'true' : 'false');
         undoBtn.hidden = !canUndo;
         undoBtn.disabled = busy || !canUndo;
+        retrySave.hidden = !failedSave;
+        retrySave.disabled = busy;
 
         if (total > 0) {
             matchCount.textContent = selectedOnly
@@ -301,7 +308,7 @@ export function createCastPicker({
         clear(backingSelect);
         for (const item of rows) {
             const opt = el('option', {
-                text: `${item.name} (${item.avatar})`,
+                text: item.name,
                 attrs: { value: item.key },
             });
             opt.selected = selectedMap.has(item.key);
@@ -380,7 +387,7 @@ export function createCastPicker({
             const copy = el('span', { className: 'bk-cast-picker-copy' });
             copy.append(el('span', {
                 className: 'bk-cast-picker-name',
-                text: `${item.name} (${item.avatar})`,
+                text: item.name,
                 attrs: { 'data-i18n-ignore': 'true' },
             }));
             const rowTags = normaliseTagList(item.tags);
@@ -433,14 +440,20 @@ export function createCastPicker({
         pendingMutations += 1;
         busy = true;
         setFeedback('');
+        list.querySelectorAll('input, button').forEach(control => { control.disabled = true; });
         renderHeader();
         const run = async () => {
             try {
+                if (failedSave && failedSave.body !== body) return;
                 const id = await ensureSelection();
                 const updated = await api.updateCastSelection(id, body);
+                failedSave = null;
+                setFeedback('');
                 applyServerSelection(updated);
             } catch (error) {
-                setFeedback(error?.message || 'Could not update your character selection.');
+                if (error?.code === 'unknown_cast_selection') selectionId = null;
+                failedSave = { body, error: new Error(error?.message || 'Could not update your character selection.') };
+                setFeedback();
             } finally {
                 pendingMutations = Math.max(0, pendingMutations - 1);
                 busy = pendingMutations > 0;
@@ -451,6 +464,7 @@ export function createCastPicker({
         mutationTail = mutationTail.then(run, run);
         return mutationTail;
     }
+    retrySave.addEventListener('click', () => { if (failedSave) void mutate(failedSave.body); });
 
     const newRole = () => written() ? 'starter' : 'guest';
 
@@ -561,6 +575,13 @@ export function createCastPicker({
         /** The account may have put a name or role right while saving: the list shows it as it is now. */
         follow(ref) {
             if (ref?.id === selectionId && ref.revision > selectionRevision) load(ref.id).catch(() => {});
+        },
+        async saved() {
+            await mutationTail;
+            if (failedSave) {
+                root.closest('details')?.setAttribute('open', '');
+                throw failedSave.error;
+            }
         },
         getSelection() {
             if (!selectionId || selectedMap.size === 0) return null;

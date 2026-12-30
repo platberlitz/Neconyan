@@ -10,10 +10,11 @@ let page;
 let createTable;
 jest.unstable_mockModule(`${mode}session.js`, () => ({ followCampaign: () => ({ close() {}, poke() {} }), isWaiting: () => false }));
 jest.unstable_mockModule(`${mode}views/story-pages.js`, () => ({
+    shortLandscapeMedia: () => ({ matches: false }),
     createStoryPages: ({ choicesBox }) => {
         const element = document.createElement('div');
         element.append(choicesBox);
-        return { element, render() {}, setLayout() {}, destroy() {}, next() {}, prev() {}, isOnChoicesPage: () => true };
+        return { element, render() {}, restoreChoices() {}, setLayout() {}, destroy() {}, next() {}, prev() {}, isOnChoicesPage: () => true };
     },
     latestTurn: () => null,
 }));

@@ -31,6 +31,7 @@ const ALLOWED = {
     focus: 1,
     script: 1,
     fights: 1,
+    chapterOpening: 1,
     scene: { title: 1, kind: 1, place: 1, present: 1 },
     decision: { prompt: 1 },
     testimony: {
@@ -329,6 +330,7 @@ describe('Kamige browser view', () => {
         const look = () => {
             const view = viewOf(play);
             allow(view.state.kamige, ALLOWED);
+            assert.equal(typeof view.state.kamige.chapterOpening, 'boolean');
             const sent = JSON.stringify({ ...view, state: JSON.parse(apartFromChanges(view.state)) });
             const told = JSON.stringify(view.state.kamige.changes ?? {});
             for (const secret of secrets(play).filter(entry => !entry.includes('"amount"'))) assert.equal(told.includes(secret), false, `${secret} is told among the changes`);

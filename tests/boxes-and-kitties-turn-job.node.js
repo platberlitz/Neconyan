@@ -444,6 +444,55 @@ function wiringModel({ broken = [] } = {}) {
     return { calls, binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' }, generate };
 }
 
+function deferred() {
+    let resolve;
+    const promise = new Promise(done => { resolve = done; });
+    return { promise, resolve };
+}
+
+function watchSteps() {
+    const steps = [];
+    const waiting = [];
+    const onStep = step => {
+        steps.push(step);
+        for (let i = waiting.length - 1; i >= 0; i -= 1) {
+            if (!waiting[i].predicate(step, steps)) continue;
+            const [entry] = waiting.splice(i, 1);
+            entry.resolve(step);
+        }
+    };
+    const untilStep = (predicate, message) => {
+        if (predicate(steps.at(-1), steps)) return Promise.resolve(steps.at(-1));
+        return new Promise((resolve, reject) => {
+            const entry = {
+                predicate,
+                resolve: step => {
+                    clearTimeout(entry.timer);
+                    resolve(step);
+                },
+            };
+            entry.timer = setTimeout(() => {
+                const at = waiting.indexOf(entry);
+                if (at >= 0) waiting.splice(at, 1);
+                reject(new Error(message));
+            }, 5000);
+            waiting.push(entry);
+        });
+    };
+    return { steps, onStep, untilStep };
+}
+
+function swiftCodeMove(loaded, template) {
+    return {
+        loaded,
+        events: [
+            template[0],
+            { type: 'scene.updated', turn: template[1].turn, data: { scene: { location: 'tide-caves', title: 'The Tide Caves', npcsPresent: [], stage: 1, act: 1, artCue: null } } },
+            template[1],
+        ],
+    };
+}
+
 function withoutProse(data) {
     const rest = { ...data };
     for (const key of ['narration', 'lines', 'source', 'verify', 'journal']) delete rest[key];
@@ -473,6 +522,153 @@ test('Swift: narration, then the scene report and the model-written cards, seale
     assert.deepEqual(after.sheet, loaded.state.sheet);
     assert.deepEqual(after.clocks, loaded.state.clocks);
     assert.deepEqual(after.flags, loaded.state.flags);
+});
+
+test('parallel Swift progress keeps the scene notes until they finish, then shows the slower choices', async () => {
+    const { game, template, loaded } = pendingTurn('progress-parallel-swift');
+    const { events } = swiftCodeMove(loaded, template);
+    const extractStarted = deferred();
+    const choicesStarted = deferred();
+    const extractRelease = deferred();
+    const choicesRelease = deferred();
+    const watch = watchSteps();
+    const artifacts = [];
+    const model = wiringModel();
+    const generate = async request => {
+        const step = stepOf(request);
+        if (step === 'scene-extract') {
+            extractStarted.resolve();
+            await extractRelease.promise;
+            return { text: SCENE_LINES, model: 'mock' };
+        }
+        if (step === 'choices') {
+            choicesStarted.resolve();
+            await choicesRelease.promise;
+            return { text: CHOICE_LINES, model: 'mock' };
+        }
+        return model.generate(request);
+    };
+    const jobContext = createStepContext({
+        concurrency: 'parallel',
+        onStep: watch.onStep,
+        onArtifact: key => artifacts.push(key),
+    });
+    const pending = narrateJobEvents({ loaded, events, binding: model.binding, generate, game, at: game.at, jobContext });
+    await Promise.all([extractStarted.promise, choicesStarted.promise]);
+    assert.equal(watch.steps.at(-1)?.step, 'scene-extract');
+    assert.equal(watch.steps.at(-1)?.phase, 'calling');
+    assert.ok(watch.steps.map(step => step.step).lastIndexOf('scene-extract') > watch.steps.map(step => step.step).lastIndexOf('choices'), 'the competing automatic choices label waits');
+    extractRelease.resolve();
+    await watch.untilStep(step => step?.step === 'choices' && step?.phase === 'calling', 'slower choices progress appears after the notes finish');
+    choicesRelease.resolve();
+    const out = await pending;
+    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
+    assert.equal(out.events[2].data.source, 'model');
+    assert.ok(artifacts.some(key => key.includes(':scene-extract')));
+    assert.ok(artifacts.some(key => key.includes(':choices')));
+    assert.equal(watch.steps.some(step => step.phase === 'retrying'), false);
+});
+
+test('parallel choices retry progress shows at once and stays while a slower notes call finishes', async () => {
+    const { game, template, loaded } = pendingTurn('progress-parallel-retry');
+    const { events } = swiftCodeMove(loaded, template);
+    const extractStarted = deferred();
+    const extractSaved = deferred();
+    const extractRelease = deferred();
+    const repairStarted = deferred();
+    const repairRelease = deferred();
+    const watch = watchSteps();
+    const model = wiringModel();
+    const generate = async request => {
+        const step = stepOf(request);
+        if (step === 'scene-extract') {
+            extractStarted.resolve();
+            await extractRelease.promise;
+            return { text: SCENE_LINES, model: 'mock' };
+        }
+        if (step === 'choices') {
+            if (request.stepNamespace.endsWith(':repair')) {
+                repairStarted.resolve();
+                await repairRelease.promise;
+                return { text: CHOICE_LINES, model: 'mock' };
+            }
+            return { text: '{}', model: 'mock' };
+        }
+        return model.generate(request);
+    };
+    const jobContext = createStepContext({
+        concurrency: 'parallel',
+        onStep: watch.onStep,
+        onArtifact: key => {
+            if (key.includes(':scene-extract')) extractSaved.resolve();
+        },
+    });
+    const pending = narrateJobEvents({ loaded, events, binding: model.binding, generate, game, at: game.at, jobContext });
+    await Promise.all([extractStarted.promise, repairStarted.promise]);
+    assert.equal(watch.steps.at(-1)?.step, 'choices');
+    assert.equal(watch.steps.at(-1)?.phase, 'retrying');
+    assert.equal(watch.steps.at(-1).attempt, 1);
+    extractRelease.resolve();
+    await extractSaved.promise;
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(watch.steps.at(-1).phase, 'retrying', 'finishing the notes call does not hide the choices retry');
+    repairRelease.resolve();
+    const out = await pending;
+    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
+    assert.match(out.events[2].data.choices[0].text, /Slip along the rafters above the harbour office/);
+});
+
+test('parallel Careful narration keeps its label until it finishes, then shows the slower choices', async () => {
+    const { game, template, loaded } = pendingTurn('progress-parallel-careful');
+    const narrationStarted = deferred();
+    const choicesStarted = deferred();
+    const narrationRelease = deferred();
+    const choicesRelease = deferred();
+    const watch = watchSteps();
+    const model = wiringModel();
+    const generate = async request => {
+        const step = stepOf(request);
+        if (step === 'narration') {
+            narrationStarted.resolve();
+            await narrationRelease.promise;
+            return { text: ' The quay creaks under your boots as the plan unfolds exactly as the table decided, and the gulls watch you go.', model: 'mock' };
+        }
+        if (step === 'choices') {
+            choicesStarted.resolve();
+            await choicesRelease.promise;
+            return { text: CHOICE_LINES, model: 'mock' };
+        }
+        return model.generate(request);
+    };
+    const jobContext = createStepContext({ concurrency: 'parallel', onStep: watch.onStep });
+    const pending = narrateJobEvents({ loaded, events: template, binding: model.binding, generate, orchestration: 'careful', game, at: game.at, jobContext });
+    await Promise.all([narrationStarted.promise, choicesStarted.promise]);
+    assert.equal(watch.steps.at(-1)?.step, 'narration');
+    assert.equal(watch.steps.at(-1)?.phase, 'calling');
+    assert.ok(watch.steps.map(step => step.step).lastIndexOf('narration') > watch.steps.map(step => step.step).lastIndexOf('choices'));
+    narrationRelease.resolve();
+    await watch.untilStep(step => step?.step === 'choices' && step?.phase === 'calling', 'slower choices progress appears after narration finishes');
+    choicesRelease.resolve();
+    const out = await pending;
+    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
+    assert.equal(out.events[1].data.source, 'model');
+    assert.equal(out.events[2].data.source, 'model');
+});
+
+test('serial single-slot turns still report the choices label and call progress', async () => {
+    const { game, template, loaded } = pendingTurn('progress-serial');
+    const model = wiringModel();
+    const watch = watchSteps();
+    const jobContext = createStepContext({ concurrency: 'single-slot', onStep: watch.onStep });
+    const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, orchestration: 'careful', game, at: game.at, jobContext });
+    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
+    assert.equal(out.events[1].data.source, 'model');
+    assert.equal(out.events[2].data.source, 'model');
+    const choiceSteps = watch.steps.filter(step => step.step === 'choices');
+    assert.equal(choiceSteps[0].phase, 'choices');
+    assert.equal(choiceSteps[0].label, 'Weighing your next moves');
+    assert.equal(choiceSteps[1].phase, 'calling');
+    assert.ok(choiceSteps.length >= 2);
 });
 
 test('a second pass after a mid-narration event re-seals its cards', async () => {
@@ -653,8 +849,12 @@ test('exploration reroll job invokes the choices model with rejected options, se
         return { text: freshLines, model: 'mock' };
     };
     const binding = { kind: 'profile', profileId: 'mock', fingerprint: 'f' };
-    const out = await narrateJobEvents({ loaded, events: templateWithExtras, binding, generate, game, at: game.at });
+    const steps = [];
+    const jobContext = createStepContext({ onStep: step => steps.push(step) });
+    const out = await narrateJobEvents({ loaded, events: templateWithExtras, binding, generate, game, at: game.at, jobContext });
     assert.deepEqual(calls.map(call => call.stepNamespace), [`bk:${game.campaignId}:offer-${rerolling.turn}-1:choices`]);
+    assert.deepEqual(steps.map(step => `${step.step}:${step.phase}`), ['choices:choices', 'choices:calling']);
+    assert.equal(steps[0].label, 'Weighing your next moves');
     const promptText = calls[0].messages.map(m => m.content).join('\n');
     assert.match(promptText, /already turned these down this turn/i);
     assert.match(promptText, /just rerolled past these options on this turn/i);

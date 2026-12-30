@@ -1,4 +1,8 @@
 /* global document, getComputedStyle, innerWidth, matchMedia, window */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, webkit } from '@playwright/test';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 
@@ -11,6 +15,26 @@ export const SCREENS = process.env.NECONYAN_BK_SCREENS_DIR || '';
 export async function screenshot(page, info, name) {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: SCREENS ? `${SCREENS}/${name}.png` : info.outputPath(`${name}.png`) });
+}
+
+// Compare the same saved story with the frontend from before the phone stage changes.
+export const STAGE_BASELINE = '8a21613a8c3cfbd3d7fb355aeb1058f6c05d9718';
+const stageAsset = /^\/(?:scripts\/boxes-and-kitties\/[^/].*\.js|css\/neconyan-boxes-and-kitties[^/]*\.css)$/;
+
+export async function useOriginalStage(page, info) {
+    const archive = fileURLToPath(new URL('./fixtures/bk-stage/before-8a21613a8.tar.gz', import.meta.url));
+    const directory = info.outputPath('original-stage');
+    fs.mkdirSync(directory, { recursive: true });
+    execFileSync('tar', ['-xf', archive, '-C', directory]);
+    const match = url => stageAsset.test(url.pathname);
+    const serve = route => {
+        const pathname = new URL(route.request().url()).pathname;
+        const file = path.join(directory, 'public', pathname);
+        if (!fs.existsSync(file)) return route.abort();
+        return route.fulfill({ path: file });
+    };
+    await page.route(match, serve);
+    return () => page.unroute(match, serve);
 }
 
 export async function openAccount(app, { phone = false, activeConnection = false, configureSettings, contextOptions } = {}) {
@@ -71,9 +95,10 @@ export async function openWebKitAccount(app, { phone = false, activeConnection =
     return { browser, context, page };
 }
 
-export async function openMode(page) {
+export async function openMode(page, view = 'hall') {
     await page.evaluate(() => window.NeconyanShell.activateMode('boxes-and-kitties'));
-    await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 30000 });
+    await expect(page.locator(`${ROOT} .bk-${view}`)).toBeVisible({ timeout: 30000 });
+    if (view === 'setup') await expect(page.locator(`${ROOT} .bk-hall`)).toBeHidden();
     await page.waitForFunction(() => Boolean(document.querySelector('#bk-stylesheet')?.sheet && document.querySelector('#bk-layouts-stylesheet')?.sheet));
 }
 
@@ -138,12 +163,17 @@ export async function showStudioPreview(page, phone) {
     await expect(page.locator(`${ROOT} .bk-studio-preview`)).toBeVisible();
 }
 
+const PAGED = `${ROOT}[data-bk-flow="pages"], ${ROOT} [data-bk-paged-talk="true"]`;
+
 export async function goToChoicesPage(page, phone) {
-    const isPages = await page.evaluate(() => document.querySelector('#bk-root')?.dataset.bkFlow === 'pages');
+    const isPages = await page.locator(PAGED).count();
     if (!isPages) return;
+    // A table just opened shows its choices for a moment before it lays out its pages.
+    await expect(page.locator(`${ROOT} .bk-story-pager .bk-page`).first()).toBeAttached({ timeout: 10000 });
     const hasChoicesPage = await page.locator(`${ROOT} .bk-page--choices`).count();
     if (!hasChoicesPage) return;
-    const onChoices = await page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count();
+    const active = `${ROOT} .bk-page--choices[data-bk-active='true']`;
+    const onChoices = await page.locator(active).count();
     if (!onChoices) {
         const jump = page.locator(`${ROOT} .bk-to-choices-btn`);
         if (await jump.isVisible().catch(() => false)) {
@@ -151,20 +181,41 @@ export async function goToChoicesPage(page, phone) {
         } else {
             // Fall back to stepping forward with Next until the Choices page is active.
             for (let i = 0; i < 16; i += 1) {
-                if (await page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count()) break;
+                if (await page.locator(active).count()) break;
                 const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
                 if (await next.isDisabled()) break;
                 await press(page, next, phone);
             }
         }
     }
-    await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveAttribute('data-bk-active', 'true', { timeout: 10000 });
-    await expect.poll(() => page.evaluate(() => {
+    await expect(page.locator(active)).toBeVisible({ timeout: 10000 });
+    await expect.poll(() => page.evaluate(selector => {
         const track = document.querySelector('#bk-root .bk-story-pager .bk-pages');
-        const target = document.querySelector('#bk-root .bk-page--choices');
-        if (!track || !target) return true;
-        return Math.abs(target.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4;
-    }), { timeout: 10000 }).toBe(true);
+        const target = document.querySelector(selector);
+        return Boolean(track && target && Math.abs(target.getBoundingClientRect().left - track.getBoundingClientRect().left) <= 4);
+    }, active), { timeout: 10000 }).toBe(true);
+}
+
+/** Turns to a particular choice before trying to tap it, even when more than one page offers choices. */
+export async function goToChoice(page, choice, phone) {
+    // A resumed talk adds its pages after the story's, so count them once the choice is there.
+    await expect(choice).toBeAttached({ timeout: 30000 });
+    if (await page.locator(PAGED).count()) await expect.poll(() => choice.evaluate(button => Boolean(button.closest('.bk-page'))), { timeout: 10000 }).toBe(true);
+    const pages = page.locator(`${ROOT} .bk-story-pager .bk-page`);
+    const limit = await pages.count();
+    for (let i = 0; i < limit; i++) {
+        const offset = await choice.evaluate(button => {
+            const slide = button.closest('.bk-page');
+            if (!slide) return 0;
+            const siblings = [...slide.parentElement.children];
+            return siblings.indexOf(slide) - siblings.findIndex(node => node.dataset.bkActive === 'true');
+        });
+        if (!offset) break;
+        const direction = offset > 0 ? 'next' : 'prev';
+        await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-${direction}`), phone);
+    }
+    await expect(choice).toBeVisible();
+    await expect.poll(() => choice.evaluate(button => !button.closest('[inert]'))).toBe(true);
 }
 
 export function currentTurnNumber(page) {
@@ -265,6 +316,7 @@ export async function chooseBest(page, phone) {
     const plaques = page.locator(`${ROOT} .bk-plaques .bk-plaque:not(.bk-offer)`);
     const confirmMove = page.locator(`${ROOT} [data-bk-confirm-move='true']`);
     if (index >= 0) {
+        await goToChoice(page, plaques.nth(index), phone);
         await press(page, plaques.nth(index), phone);
         if (await confirmMove.isVisible().catch(() => false)) {
             await press(page, confirmMove, phone);
@@ -272,6 +324,7 @@ export async function chooseBest(page, phone) {
         return;
     }
     // Every choice is Deadly: preview confirm in battle, or second press in exploration.
+    await goToChoice(page, plaques.first(), phone);
     await press(page, plaques.first(), phone);
     if (await confirmMove.isVisible().catch(() => false)) {
         await press(page, confirmMove, phone);
@@ -283,19 +336,25 @@ export async function chooseBest(page, phone) {
 
 export async function takeAdvance(page, phone) {
     await goToChoicesPage(page, phone);
-    await press(page, page.locator(`${ROOT} .bk-offer`).first(), phone);
-    await press(page, page.locator(`${ROOT} .bk-advance-go`), phone);
+    const offer = page.locator(`${ROOT} .bk-offer`).first();
+    const advance = page.locator(`${ROOT} .bk-advance-go`);
+    await goToChoice(page, offer, phone);
+    await press(page, offer, phone);
+    await goToChoice(page, advance, phone);
+    await press(page, advance, phone);
     await expect(page.locator(`${ROOT} .bk-act-break`)).toHaveCount(0, { timeout: 30000 });
 }
 
 // Plays ordinary turns until the table offers a fight.
 export async function findEncounter(page, phone) {
-    const encounter = page.locator(`${ROOT} .bk-encounter .bk-plaque`);
+    const encounter = page.locator(`${ROOT} .bk-encounter button.bk-plaque`);
     for (let step = 0; step < 40; step++) {
         const state = await waitForChoices(page);
         if (state.view !== 'table') break;
         if (await encounter.count()) {
             await goToChoicesPage(page, phone);
+            // The fight can stand on a later page of choices.
+            await goToChoice(page, encounter.first(), phone);
             return true;
         }
         if (state.offers) {

@@ -58,7 +58,7 @@ function cases() {
 }
 
 // Lists every broken guard so one unconditional expect covers cards, crops and cutouts.
-function guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop }) {
+function guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop, apart, beside }) {
     const failures = [];
     const check = (ok, label) => { if (!ok) failures.push(label); };
     if (!fit.cutout) {
@@ -90,7 +90,13 @@ function guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW,
     check(headTop + headPx * s <= dock - 12 + 0.5, 'G4 head above dock');
     check(headTop >= anchorTop - 0.5, 'G4 head at or below its spot');
     // G7: the opaque figure stays inside 2% to 98% of the stage (its own side for a duo).
-    if (span * s <= (hi - lo) * stageW) {
+    // Two people kept apart in a layout with one spot may lose an arm at the edge, never the face.
+    if (apart) {
+        const headX = fit.left + head.cx * art.nw * s;
+        check(headX - 0.4 * headPx * s >= 0 && headX + 0.4 * headPx * s <= stageW, 'G7 face on stage');
+        // The page of NVL Overlay starts 1.25rem in and is min(40rem, 62%) wide.
+        if (beside) check(headX - 0.4 * headPx * s > 20 + Math.min(640, 0.62 * stageW), 'G7 face beside the page');
+    } else if (span * s <= (hi - lo) * stageW) {
         check(fit.left + from * s >= lo * stageW - 0.5, 'G7 left');
         check(fit.left + (from + span) * s <= hi * stageW + 0.5, 'G7 right');
     }
@@ -110,6 +116,8 @@ describe('Boxes & Kitties guarded stage fit', () => {
         const anchorTop = spot.ay * stageH;
         const room = dock - anchorTop;
         const maxW = (own ? (two ? 0.52 : 0.96) : phone ? (two ? 0.52 : 0.86) : (two ? 0.4 : 0.5)) * stageW;
+        const beside = !phone && layout === 'nvl-overlay';
+        const apart = beside || (duo && !two && layout !== 'nvl-overlay');
         const [lo, hi] = two ? (spot.ax > 0.5 ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
 
         // G6: finite, positive numbers.
@@ -118,7 +126,7 @@ describe('Boxes & Kitties guarded stage fit', () => {
         expect(fit.width).toBeGreaterThan(0);
         expect(fit.height).toBeGreaterThan(0);
 
-        expect(guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop })).toEqual([]);
+        expect(guardFailures({ fit, art, head, phone, crop, own, stageW, stageH, maxW, lo, hi, room, dock, anchorTop, apart, beside })).toEqual([]);
     });
 
     test('a bust with no neck gets a head of 30% to 70% of the figure, never a giant forehead', () => {
@@ -220,6 +228,20 @@ describe('Boxes & Kitties guarded stage fit', () => {
         expect(estimateHeadBox([null, null])).toBeNull();
     });
 
+    test('finds the chin above the shoulders, so a notice may touch it without hiding the mouth', () => {
+        // The outline of the Viktor fixture: 768 x 1024, with a chin at 18.5% of the height.
+        const { rows, nw, nh } = outline(768, 1024, y => {
+            if (y < 0.042) return null;
+            const half = (y < 0.07 ? 0.1 : y < 0.12 ? 0.1667 : Math.min(0.6, 0.1667 + (y - 0.12) * 3)) / 2;
+            return [0.5 - half, 0.5 + half];
+        });
+        const head = estimateHeadBox(rows, nw, nh);
+        const chin = head.top + head.h * head.chin;
+        expect(chin).toBeGreaterThan(0.17);
+        expect(chin).toBeLessThan(0.2);
+        expect(headOf(OUTLINES['half-body 512x768']).chin).toBeUndefined();
+    });
+
     test('a framed face from the art editor wins over guesses', () => {
         expect(manualHeadBox({ headTop: 10, headH: 20, x: 40 })).toEqual({ top: 0.1, h: 0.2, cx: 0.4 });
         expect(manualHeadBox({ headTop: 10 })).toBeNull();
@@ -292,6 +314,30 @@ describe('Boxes & Kitties guarded stage fit', () => {
         expect(fitPair(phantom)).toEqual(phantom.map(figure => fitFigure(figure)));
     });
 
+    test('two people in a layout with one spot stand apart at the size each has alone', () => {
+        const beau = CORE_HEADS.beau;
+        const art = OUTLINES['full-body 512x768'];
+        const stages = [
+            ...[[393, 714, 'phantom-stage'], [393, 714, 'pantheon-plaque'], [393, 255, 'casebook-column'], [393, 273, 'tactical-minimal']].map(at => [true, ...at]),
+            ...[[648, 742, 'phantom-stage'], [648, 742, 'pantheon-plaque'], [285, 742, 'casebook-column'], [648, 414, 'tactical-minimal']].map(at => [false, ...at]),
+        ];
+        for (const [phone, stageW, stageH, layout] of stages) {
+            const figures = [
+                { layout, phone, stageW, stageH, duo: true, index: 0, nw: 803, nh: 1205, head: beau, bounds: beau.bounds },
+                { layout, phone, stageW, stageH, duo: true, index: 1, nw: art.nw, nh: art.nh, head: headOf(art), bounds: art.bounds },
+            ];
+            for (const bias of ['left', 'right']) {
+                const sides = figures.map(figure => ({ ...figure, bias }));
+                const fits = fitPair(sides);
+                const alone = sides.map(figure => fitFigure({ ...figure, duo: false }));
+                expect(fits.map(fit => [fit.width, fit.height, fit.head])).toEqual(alone.map(fit => [fit.width, fit.height, fit.head]));
+                const centres = fits.map((fit, i) => fit.left + figures[i].head.cx * fit.width);
+                expect(Math.sign(centres[1] - centres[0])).toBe(bias === 'left' ? 1 : -1);
+                expect(Math.abs(centres[1] - centres[0])).toBeGreaterThanOrEqual(0.8 * Math.max(...fits.map(fit => fit.head)));
+            }
+        }
+    });
+
     // Pack and Workshop figures carry a framed head box, as the Hill Troll does.
     const STOCKY_HEAD = manualHeadBox({ headTop: 4, headH: 16, x: 51 });
 
@@ -350,7 +396,10 @@ describe('Boxes & Kitties guarded stage fit', () => {
         const right = stageSpot('storybook-folio', false, true, 1);
         expect(left.ax).toBeLessThan(right.ax);
         expect(stageSpot('phantom-stage', false, false, 0, 'right').ax).toBeCloseTo(0.8, 5);
-        expect(stageSpot('classic-adv', true, true, 1).ax).toBe(0.5);
+        expect(stageSpot('classic-adv', true, false).ax).toBe(0.5);
+        expect(stageSpot('classic-adv', true, true, 0).ax).toBe(0.3);
+        expect(stageSpot('classic-adv', true, true, 1).ax).toBe(0.72);
+        expect(stageSpot('classic-adv', true, true, 1, 'right').ax).toBeCloseTo(0.28, 5);
     });
 
     test('phone head shares are lowered so full-body art reads at bust scale', () => {

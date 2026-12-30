@@ -24030,9 +24030,10 @@ export async function consumeNeconyanRoute() {
     } else if (view === 'settings') {
         openShell('right', 'settings');
     } else if (view === 'boxes-and-kitties' || view === 'kamige-maker') {
-        const target = { campaign: params.get('campaign') || '', chronicle: params.get('chronicle') || '' };
+        const target = { campaign: params.get('campaign') || '', chronicle: params.get('chronicle') || '', setup: params.get('bkSetup') || '' };
         params.delete('campaign');
         params.delete('chronicle');
+        params.delete('bkSetup');
         // Opening waits for the shell to finish starting; the import never delays startup.
         window.addEventListener('neconyan:ready', () => {
             void activateNeconyanMode(view, { route: target });

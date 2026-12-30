@@ -185,6 +185,7 @@ export function publicKamige(state, world, { exact = false, tierId = null } = {}
         focus: kamige.focus,
         script: kamige.script,
         fights: kamige.systems?.fights === true,
+        chapterOpening: state.act > 1 && state.phase === 'awaiting-choice' && state.clocks?.extra?.actTurns === 0,
         scene: scene ? {
             title: scene.title,
             kind: scene.kind,

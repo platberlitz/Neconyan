@@ -54,6 +54,9 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
                     const chosen = other === card;
                     other.setAttribute('aria-checked', String(chosen));
                     other.dataset.bkState = chosen ? 'chosen' : 'rest';
+                    const seal = other.querySelector('.bk-seal i');
+                    seal.classList.toggle('fa-check', chosen);
+                    seal.classList.toggle('fa-star', !chosen);
                 }
                 refresh();
             },
@@ -79,7 +82,7 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
     const title = state.kamige ? `End of Chapter ${act}` : `End of Act ${act}`;
     // A level gained at this act end heads the screen (plan 9.6): one screen, not two.
     const level = advance.level;
-    const picker = typeof onParty === 'function' && typeof partyPicker === 'function'
+    const picker = state.kamige?.fights !== false && typeof onParty === 'function' && typeof partyPicker === 'function'
         ? partyPicker(state.party, { onParty })
         : null;
     return h('section', { class: 'bk-folio bk-act-break', 'aria-label': title }, [
@@ -98,6 +101,7 @@ export function renderActBreak(view, { onAdvance, onParty, partyPicker }) {
         sectionTitle('Advance'),
         h('div', { class: 'bk-plaques bk-offers', role: 'radiogroup', 'aria-label': 'Advance' }, offers),
         sectionTitle('Rest'),
+        advance.chapterRecovery ? h('p', { class: 'bk-quiet', text: `You recover up to ${advance.chapterRecovery} Health when you begin the next chapter, without spending Supplies.` }) : null,
         restLimit
             ? h('div', { class: 'bk-rest' }, [
                 h('p', { class: 'bk-quiet', text: extra > 0

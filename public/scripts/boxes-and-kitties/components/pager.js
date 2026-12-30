@@ -104,6 +104,8 @@ export function createPager({
         hydrateWindow(active);
 
         counter.textContent = total ? `${active + 1} / ${total}` : '0 / 0';
+        // A page number with more digits takes no more room, so the buttons beside it stay where they are.
+        counter.style.marginInline = active > 8 ? `${(1 - String(active + 1).length) / 2}ch` : '';
         const activeEl = typeof document !== 'undefined' ? document.activeElement : null;
         prevBtn.disabled = active <= 0;
         nextBtn.disabled = total <= 1 || active >= total - 1;
@@ -130,24 +132,63 @@ export function createPager({
         active = clamped;
         syncUi(changed);
 
-        const width = track.clientWidth;
+        scrollToPage(clamped, instant);
+        if (changed && !silent) onChange?.(active, entries[active] ?? null);
+        return active;
+    }
+
+    const pageWidth = () => track.getBoundingClientRect?.().width ?? track.clientWidth;
+
+    function scrollToPage(index, instant) {
+        const width = pageWidth();
         const behavior = instant || isReducedMotion() ? 'auto' : 'smooth';
         if (width > 0) {
+            // A late snap from the previous layout must not reuse an earlier swipe.
+            touched = -1e9;
             programmatic = true;
             if (settleTimer) clearTimeout(settleTimer);
             if (typeof track.scrollTo === 'function') {
-                track.scrollTo({ left: clamped * width, behavior });
+                track.scrollTo({ left: index * width, behavior });
             } else {
-                track.scrollLeft = clamped * width;
+                track.scrollLeft = index * width;
             }
             settleTimer = setTimeout(() => {
                 programmatic = false;
                 settleTimer = null;
             }, behavior === 'smooth' ? 420 : 60);
         }
-        if (changed && !silent) onChange?.(active, entries[active] ?? null);
-        return active;
     }
+
+    /** A column that changes width leaves the track between two pages: line the open one up again, once no swipe is under way. */
+    let laidWidth = 0;
+    let finger = false;
+    let restTimer = 0;
+    function realign(checkPosition = false) {
+        if (finger || restTimer) return;
+        const width = pageWidth();
+        if (!width || (!checkPosition && width === laidWidth)) return;
+        laidWidth = width;
+        if (Math.abs(track.scrollLeft - active * width) > 1) scrollToPage(active, true);
+    }
+    /** The page a swipe opens may narrow the column. The track keeps its width until the swipe rests, or the browser stops at another page. */
+    function rest() {
+        clearTimeout(restTimer);
+        restTimer = 0;
+        if (finger) return;
+        track.style.width = '';
+        const swiped = Date.now() - touched <= 1500;
+        realign(swiped);
+        if (swiped) touched = -1e9;
+    }
+    // Safari before 26.2 sends no scrollend.
+    const awaitRest = () => { clearTimeout(restTimer); restTimer = setTimeout(rest, 160); };
+    const hold = event => {
+        finger = event.type === 'touchstart';
+        if (!finger) awaitRest();
+    };
+    const holds = ['touchstart', 'touchend', 'touchcancel'];
+    const widths = typeof ResizeObserver === 'function' ? new ResizeObserver(() => realign()) : null;
+    widths?.observe(track);
 
     function next() {
         return go(active + 1);
@@ -159,18 +200,21 @@ export function createPager({
 
     function readScrollIndex() {
         if (programmatic || !slides.length) return;
-        const width = track.clientWidth;
+        const width = pageWidth();
         if (!width) return;
         const nextIndex = Math.max(0, Math.min(slides.length - 1, Math.round(track.scrollLeft / width)));
         if (nextIndex === active) return;
         // Only a swipe turns the page: WebKit re-snaps after layout changes.
         if (Date.now() - touched > 1500) return void go(active, { instant: true, silent: true });
         active = nextIndex;
+        track.style.width = `${width}px`;
+        awaitRest();
         syncUi(true);
         onChange?.(active, entries[active] ?? null);
     }
 
     function onScroll() {
+        if (restTimer) awaitRest();
         if (rafId) return;
         const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : cb => setTimeout(cb, 16);
         rafId = schedule(() => {
@@ -186,6 +230,7 @@ export function createPager({
             settleTimer = null;
         }
         readScrollIndex();
+        rest();
     }
 
     function onKeyDown(event) {
@@ -226,8 +271,10 @@ export function createPager({
                     bkHydrated: 'false',
                 },
             });
-            if (keep[i]) slide.dataset.bkPageIndex = String(i);
-            else if (!lazy) {
+            if (keep[i]) {
+                slide.dataset.bkPageIndex = String(i);
+                slide.className = ['bk-page', entry.className].filter(Boolean).join(' ');
+            } else if (!lazy) {
                 const node = typeof entry?.render === 'function' ? entry.render() : entry?.node;
                 if (node) slide.append(node);
                 slide.dataset.bkHydrated = 'true';
@@ -253,29 +300,26 @@ export function createPager({
         active = clamped;
         syncUi(false);
 
-        const width = track.clientWidth;
-        if (width > 0) {
-            if (typeof track.scrollTo === 'function') {
-                track.scrollTo({ left: clamped * width, behavior: instant ? 'auto' : 'smooth' });
-            } else {
-                track.scrollLeft = clamped * width;
-            }
-        }
+        scrollToPage(clamped, instant);
         if (!silent) onChange?.(active, entries[active] ?? null);
     }
 
     track.addEventListener('scroll', onScroll, { passive: true });
     track.addEventListener('scrollend', onScrollEnd, { passive: true });
     for (const type of inputs) track.addEventListener(type, touch, { passive: true });
+    for (const type of holds) track.addEventListener(type, hold, { passive: true });
     if (bindKeys) track.addEventListener('keydown', onKeyDown);
 
     setPages(entries, { jumpTo: startIndex, instant: true, silent: true });
 
     function destroy() {
+        widths?.disconnect();
         track.removeEventListener('scroll', onScroll);
         track.removeEventListener('scrollend', onScrollEnd);
         for (const type of inputs) track.removeEventListener(type, touch);
+        for (const type of holds) track.removeEventListener(type, hold);
         if (bindKeys) track.removeEventListener('keydown', onKeyDown);
+        clearTimeout(restTimer);
         if (settleTimer) clearTimeout(settleTimer);
         if (rafId && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rafId);
     }

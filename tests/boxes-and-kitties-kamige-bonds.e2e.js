@@ -1,7 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, contrastProblems, layoutProblems, openAccount, press, screenshot, settle, useStyle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, contrastProblems, goToChoice, layoutProblems, openAccount, press, screenshot, settle, useStyle } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, faceAndWords, follow, openKamige, phase, playOne, scrollsOn } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // The Bonds page (milestone V5): a bond moves in the story, says why, and the page keeps it.
@@ -76,11 +76,14 @@ for (const phone of [true, false]) {
         }
         await expect(card).toContainText('Stranger, now Noticed');
         await screenshot(page, info, `bonds-stage-card-${size}`);
+        const activePage = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
         if (phone) {
-            const [sheet, words] = await Promise.all([card.boundingBox(), page.locator('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]').boundingBox()]);
+            const [sheet, words] = await Promise.all([card.boundingBox(), activePage.boundingBox()]);
             expect(sheet.y + sheet.height, 'the card leaves the words readable').toBeLessThanOrEqual(words.y);
         }
-        const [low, tag] = await Promise.all([card.boundingBox(), page.locator('#bk-root .bk-story-pager .bk-page[data-bk-active="true"] .bk-bubble-head').first().boundingBox()]);
+        await goToChoice(page, page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-page-index] .bk-bubble-head`).first(), phone);
+        await expect(card).toBeVisible();
+        const [low, tag] = await Promise.all([card.boundingBox(), activePage.locator('.bk-bubble-head').first().boundingBox()]);
         expect(low.y + low.height, 'the card leaves the speaker\'s name whole').toBeLessThanOrEqual(tag.y);
         if (!phone) {
             const { face, over } = await faceAndWords(page);

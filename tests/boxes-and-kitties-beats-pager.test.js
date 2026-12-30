@@ -70,6 +70,7 @@ class FakeText extends FakeNode {
 class FakeElement extends FakeNode {
     constructor(tagName) {
         super();
+        this.style = {};
         this.tagName = tagName.toUpperCase();
         this.localName = tagName.toLowerCase();
         this.attributes = new Map();
@@ -302,6 +303,73 @@ describe('components/pager', () => {
         expect(pager.index()).toBe(4);
         expect(rendered).toEqual([0, 1, 2, 3, 4]);
         expect(changed.map(c => c[0])).toEqual([1, 4]);
+        pager.destroy();
+    });
+
+    it('lines the open page up again when its column changes width, without turning a page', () => {
+        const original = globalThis.ResizeObserver;
+        let resized;
+        globalThis.ResizeObserver = class {
+            constructor(callback) { resized = callback; }
+            observe() {}
+            disconnect() { resized = null; }
+        };
+        try {
+            const changed = [];
+            const pager = createPager({ label: 'Casebook', items: [0, 1, 2].map(i => ({ key: `p-${i}`, node: new FakeElement('p') })), onChange: idx => changed.push(idx) });
+            let width = 572;
+            Object.defineProperty(pager.track, 'clientWidth', { get: () => width });
+            pager.track.scrollTo = ({ left }) => { pager.track.scrollLeft = left; };
+            pager.next();
+            expect(pager.track.scrollLeft).toBe(572);
+            width = 518;
+            resized();
+            expect(pager.track.scrollLeft).toBe(518);
+            expect(pager.index()).toBe(1);
+            expect(changed).toEqual([1]);
+            pager.destroy();
+            expect(resized).toBeNull();
+        } finally {
+            if (original) globalThis.ResizeObserver = original;
+            else delete globalThis.ResizeObserver;
+        }
+    });
+
+    it('holds the width of the pages while a swipe turns them, and lines up the open page once it rests', () => {
+        const changed = [];
+        let width = 572;
+        const pager = createPager({
+            label: 'Casebook',
+            items: [0, 1, 2, 3].map(i => ({ key: `p-${i}`, node: new FakeElement('p') })),
+            onChange: index => {
+                changed.push([index, pager.track.style.width]);
+                // The first page of choices narrows the column.
+                width = 518.5;
+            },
+        });
+        const { track } = pager;
+        track.getBoundingClientRect = () => ({ width: parseFloat(track.style.width) || width });
+        Object.defineProperty(track, 'clientWidth', { get: () => Math.round(track.getBoundingClientRect().width) });
+        track.scrollTo = ({ left }) => { track.scrollLeft = left; };
+        const fire = type => track.listeners.get(type)?.forEach(listener => listener({ type, target: track }));
+        const swipeTo = left => {
+            fire('touchstart');
+            fire('touchmove');
+            track.scrollLeft = left;
+            fire('touchend');
+            fire('scrollend');
+        };
+        swipeTo(572);
+        expect(changed).toEqual([[1, '572px']]);
+        expect(track.style.width).toBe('');
+        expect(track.scrollLeft).toBe(518.5);
+        expect(pager.index()).toBe(1);
+
+        // The second swipe can stop between pages even though the column kept its width.
+        swipeTo(1045);
+        expect(changed).toEqual([[1, '572px'], [2, '518.5px']]);
+        expect(track.scrollLeft).toBe(1037);
+        expect(pager.index()).toBe(2);
         pager.destroy();
     });
 

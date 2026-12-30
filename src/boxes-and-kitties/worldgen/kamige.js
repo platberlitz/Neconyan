@@ -6,6 +6,7 @@
 // conditions and meter effects, telling by telling, and paths that can no
 // longer differ are merged, so the search stays small at every length.
 
+import { BOND_ROUTE_TYPE_MAX } from '../builder/kamige-parts.js';
 import { approachEffects, stageStep } from '../rules/bonds.js';
 import { deepFreeze } from '../rules/canonical.js';
 import { chartEnding, endingRoute, evaluateCondition } from '../rules/endings.js';
@@ -35,7 +36,6 @@ const GIST_MAX = 300;
 const TEXT_MAX = 200;
 const REVEAL_MAX = 280;
 const PERSON_TEXT_MAX = 160;
-const ROUTE_TYPE_MAX = 40;
 const APPROACHES_MAX = 2;
 const PERSON_WORDS = ['want', 'guard', 'tell', 'unsaid'];
 // More paths than this at once cannot be proven in good time, so the chart is refused rather than waved through.
@@ -451,7 +451,7 @@ function peopleProblems(kamige, known) {
             if (!PERSON_WORDS.includes(word) || !isText(text, PERSON_TEXT_MAX)) errors.push(`people.${npc}:words:${word}`);
         }
         errors.push(...heartProblems(kamige, npc, known));
-        if (person?.routeType !== undefined && !isText(person.routeType, ROUTE_TYPE_MAX)) errors.push(`people.${npc}:route-type`);
+        if (person?.routeType !== undefined && !isText(person.routeType, BOND_ROUTE_TYPE_MAX)) errors.push(`people.${npc}:route-type`);
     }
     return errors;
 }

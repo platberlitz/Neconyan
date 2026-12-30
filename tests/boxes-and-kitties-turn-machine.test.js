@@ -182,6 +182,13 @@ describe('act boundaries and advances', () => {
         expect(advanced.sheet.statuses.map(status => status.id)).not.toContain('marked');
     });
 
+    it('hides the Health advance even at an existing fight-free chapter break', () => {
+        const { game, state } = newGame();
+        const waiting = { ...completeAct(state, game), kamige: { systems: { fights: false } } };
+        expect(waiting.advance.offers.some(offer => offer.id === 'hardy')).toBe(true);
+        expectPlayError(() => tm.advance(waiting, game, { seq: waiting.seq, advanceId: 'hardy' }), 400, 'unknown_offer');
+    });
+
     it('ends in defeat when the boundary penalty fills the doom clock', () => {
         const { game, state } = newGame();
         const waiting = clone(completeAct(state, game));

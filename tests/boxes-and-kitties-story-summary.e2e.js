@@ -6,7 +6,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, chooseBest, currentTurnNumber, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, chooseBest, currentTurnNumber, goToChoice, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
@@ -97,6 +97,11 @@ for (const device of ['phone', 'desktop']) {
             await press(page, relogButton, phone);
             const dialog = page.locator(`${ROOT} dialog.popup.bk-relog`);
             await expect(dialog).toBeVisible();
+            const history = dialog.locator('.bk-relog-body');
+            const latest = history.locator('.bk-entry').last();
+            await expect(latest).toHaveAttribute('data-turn', String(await currentTurnNumber(page)));
+            await expect(latest.locator('.bk-bubble').last()).toBeInViewport();
+            expect(await history.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)).toBeLessThanOrEqual(1);
             const summarySection = dialog.locator('.bk-relog-summary');
             await expect(summarySection).toBeVisible();
             await expect(summarySection).toContainText('Automatic summary is on. No extra model calls are made unless you ask.');
@@ -310,8 +315,10 @@ for (const device of ['phone', 'desktop']) {
             const talkChip = page.locator(`${ROOT} .bk-talk-chip`).first();
             await expect(talkChip).toBeVisible({ timeout: 15000 });
             await press(page, talkChip, phone);
-            const firstLine = page.locator(`${ROOT} .bk-talk-line`).first();
+            const firstLine = page.locator(`${ROOT} .bk-talk-line`, { hasText: 'what is going on here' });
             await expect(firstLine).toBeVisible({ timeout: 15000 });
+            const action = await firstLine.locator('.bk-plaque-text').textContent();
+            await goToChoice(page, firstLine, phone);
             await press(page, firstLine, phone);
 
             // Wait for the server's non-blocking context_too_small notice to land over SSE.
@@ -324,8 +331,10 @@ for (const device of ['phone', 'desktop']) {
             await expect(notice.locator('.bk-storyteller-connect')).toBeVisible();
             // The prepared fallback reply lands cleanly (no stuck Thinking state) and Talk stays playable.
             await expect(page.locator(`${ROOT} .bk-talk-wait`)).toBeHidden({ timeout: 15000 });
-            await expect(page.locator(`${ROOT} .bk-talk-log`)).toBeVisible();
-            await expect(page.locator(`${ROOT} .bk-talk-log .bk-bubble`)).toHaveCount(2);
+            // On a phone each part of the conversation has a page of its own.
+            await expect(page.locator(`${ROOT} .bk-talk-log`).first()).toBeVisible();
+            await expect(page.locator(`${ROOT} .bk-talk-log .bk-talk-act`)).toHaveText(action);
+            await expect(page.locator(`${ROOT} .bk-talk-log .bk-bubble .bk-say`).first()).not.toBeEmpty();
             await expect(page.locator(`${ROOT} .bk-talk-leave`)).toBeEnabled();
             expect(seenTalkRequests).toHaveLength(0);
             expect(await layoutProblems(page)).toEqual([]);
@@ -335,7 +344,9 @@ for (const device of ['phone', 'desktop']) {
             await fs.mkdir(path.resolve('..', 'screenshots', 'batch3', 'after'), { recursive: true });
             await page.screenshot({ path: path.resolve('..', 'screenshots', 'batch3', 'after', `talk-context-notice-${device}.png`) });
 
-            await press(page, page.locator(`${ROOT} .bk-talk-leave`), phone);
+            const leave = page.locator(`${ROOT} .bk-talk-leave`);
+            await goToChoice(page, leave, phone);
+            await press(page, leave, phone);
             await waitForChoices(page);
         } finally {
             app.provider.mode.reply = null;

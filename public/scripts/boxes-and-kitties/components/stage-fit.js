@@ -1,14 +1,9 @@
-import { CORE_HEADS, coreHeadFor, estimateHeadBox, fitPair, manualHeadBox, outfitKey } from '../shared/stage-fit.js';
+import { CORE_HEADS, coreHeadFor, estimateHeadBox, faceSpot, fitPair, manualHeadBox, outfitKey } from '../shared/stage-fit.js';
 import { readImageBounds } from './bust-fit.js';
 
 const VARS = ['--bk-x', '--bk-y', '--bk-w', '--bk-h'];
 const HEAD_VARS = ['--bk-head-x', '--bk-head-y', '--bk-head-s'];
 const HEADS = new Map();
-
-function clearFit(slot) {
-    for (const name of [...VARS, ...HEAD_VARS]) slot.style.removeProperty(name);
-    for (const key of ['bkFit', 'bkCutout', 'bkFitSig', 'bkFitGlide']) delete slot.dataset[key];
-}
 
 const shown = el => Boolean(el && !el.hidden && el.getClientRects().length);
 const ready = img => Boolean(img.complete && img.naturalWidth);
@@ -41,26 +36,354 @@ function figureOf(slot, img, url, art) {
 }
 
 /** New art stays hidden until its fit is written. */
-export function createStageFit({ stage, slots = [], getArt = () => null }) {
+export function createStageFit({ stage, slots = [], getArt = () => null, onFaces = null }) {
     if (!stage) return Object.freeze({ refit() {}, destroy() {} });
     let frame = 0;
     const root = stage.closest('#bk-root');
+    const table = stage.closest('.bk-table-view');
     const phoneQuery = globalThis.matchMedia?.('(max-width: 768px)');
+    const sidewaysQuery = globalThis.matchMedia?.('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
+    const shortPortrait = globalThis.matchMedia?.('(max-width: 768px) and (max-height: 700px) and (orientation: portrait)');
     const imgs = slots.map(slot => slot.querySelector('img')).filter(Boolean);
     const plateEl = stage.querySelector('.bk-stage-plate');
+    const namesEl = stage.querySelector('.bk-stage-cast');
+    const namesHome = namesEl?.parentElement;
+    const partyPips = stage.querySelector('.bk-party-pips');
+    const meet = (one, other) => one.left < other.right && one.right > other.left && one.top < other.bottom && one.bottom > other.top;
+    let namesFor = '';
+    let facesFor = '';
+    let faceEnd = 0;
+
+    /** Where the title and the names end, for the layout that puts the portrait and the story below them. */
+    const markPlate = active => {
+        const style = stage.parentElement?.style;
+        if (!style || !plateEl) return;
+        const set = (name, value) => {
+            if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
+        };
+        // The room for the names stays while somebody speaks, so nothing moves from page to page.
+        const key = active ? [stage.clientWidth, getComputedStyle(document.documentElement).fontSize, plateEl.querySelector('.bk-scene-title')?.textContent].join('|') : '';
+        if (key !== namesFor) style.removeProperty('--bk-names-end');
+        namesFor = key;
+        if (!active) return void style.removeProperty('--bk-plate-end');
+        const before = style.getPropertyValue('--bk-plate-end') + style.getPropertyValue('--bk-names-end');
+        const top = stage.getBoundingClientRect().top;
+        const plateEnd = plateEl.getBoundingClientRect().bottom - top;
+        set('--bk-plate-end', `${Math.ceil(plateEnd)}px`);
+        if (shown(namesEl)) set('--bk-names-end', `${Math.ceil(Math.max(plateEnd, namesEl.getBoundingClientRect().bottom - top))}px`);
+        if (before !== style.getPropertyValue('--bk-plate-end') + style.getPropertyValue('--bk-names-end')) onFaces?.([]);
+    };
+
+    const bringNamesHome = () => {
+        if (!namesEl || !namesHome) return;
+        if (namesEl.parentElement !== namesHome) namesHome.append(namesEl);
+        for (const edge of ['top', 'left', 'right']) namesEl.style.removeProperty(edge);
+    };
+
+    /** A head estimated from the drawing's outline ends well above the real chin. */
+    const faceOf = ({ slot, head, initials = false }) => {
+        const box = slot.getBoundingClientRect();
+        const [x, y, size] = HEAD_VARS.map(name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0);
+        const [wide, tall] = initials ? [0.5, 1] : head?.guess ? [0.375, 1.25] : [0.3, 0.85];
+        return { left: box.left + x - size * wide, right: box.left + x + size * wide, top: box.top + y, bottom: box.top + y + size * tall, chin: box.top + y + size * (head?.chin ?? (head?.guess ? tall : 1)) };
+    };
+
+    /** The party's tiles and the Game Master's round portrait, where the layout shows them. */
+    const smallPortraits = () => [...stage.querySelectorAll('.bk-pip-portrait, .bk-crest:has(> [data-bk-portrait="true"])')]
+        .filter(node => shown(node) && getComputedStyle(node).opacity !== '0' && getComputedStyle(node).visibility !== 'hidden')
+        .map(node => node.getBoundingClientRect())
+        .map(({ left, right, top, bottom }) => ({ left, right, top, bottom, chin: bottom }));
+
+    const nearestClear = (box, room, obstacles) => {
+        const ys = [box.top, room.top, room.bottom - box.height, ...obstacles.flatMap(block => [block.top - box.height - 1, block.bottom + 1])];
+        let best;
+        for (const top of ys) {
+            const bottom = top + box.height;
+            const dy = Math.abs(top - box.top);
+            if (top < room.top || bottom > room.bottom || (best && dy >= best.distance)) continue;
+            const across = obstacles.filter(block => top < block.bottom && bottom > block.top);
+            const xs = [box.left, room.left, room.right - box.width, ...across.flatMap(block => [block.left - box.width - 1, block.right + 1])];
+            for (const left of xs) {
+                const right = left + box.width;
+                const distance = dy + Math.abs(left - box.left);
+                if (left < room.left || right > room.right || (best && distance >= best.distance)) continue;
+                if (!across.some(block => left < block.right && right > block.left)) best = { left, right, top, bottom, distance };
+            }
+        }
+        return best;
+    };
+
+    /** In a cramped Casebook, move only the tiles that sit over a face. */
+    const clearPartyFaces = (faces, active) => {
+        const tiles = [...partyPips?.children ?? []];
+        for (const tile of tiles) tile.style.removeProperty('translate');
+        if (!active || !faces.length || !shown(partyPips) || getComputedStyle(partyPips).visibility === 'hidden') return;
+
+        const room = stage.getBoundingClientRect();
+        const portraits = faces.map(face => ({ ...face, bottom: Math.max(face.bottom, face.chin) }));
+        const obstacles = [...portraits, ...titleLines(), ...[...namesEl?.children ?? []].filter(shown).map(name => name.getBoundingClientRect())];
+        const displaced = [];
+        for (const tile of tiles.filter(shown)) {
+            const box = tile.getBoundingClientRect();
+            if (portraits.some(face => meet(box, face))) displaced.push({ tile, box });
+            else obstacles.push(box);
+        }
+        for (const { tile, box } of displaced) {
+            const best = nearestClear(box, room, obstacles);
+            if (best) tile.style.translate = `${best.left - box.left}px ${best.top - box.top}px`;
+            obstacles.push(best ?? box);
+        }
+    };
+
+    const headings = [...plateEl?.querySelectorAll('.bk-scene-title, .bk-scene-location') ?? []];
+    const labelTranslations = new Set();
+    const wrappedHeadings = new Set();
+    const unwrap = node => {
+        for (const property of ['block-size', 'inline-size', 'overflow-wrap']) node.style.removeProperty(property);
+    };
+    const resetLabels = () => {
+        for (const label of labelTranslations) label.style.removeProperty('translate');
+        for (const heading of wrappedHeadings) unwrap(heading);
+        labelTranslations.clear();
+        wrappedHeadings.clear();
+    };
+
+    /** Wrap a blocked heading without adding height to its original grid row. */
+    const wrapHeading = (node, range, room, occupied) => {
+        node.style.blockSize = `${node.getBoundingClientRect().height}px`;
+        node.style.overflowWrap = 'normal';
+        node.style.inlineSize = 'min-content';
+        const box = range.getBoundingClientRect();
+        const spot = nearestClear(box, room, occupied);
+        if (spot) wrappedHeadings.add(node);
+        else unwrap(node);
+        return { box, spot };
+    };
+
+    /** Move only covered labels around the painted art, keeping its size and layer. */
+    const clearPaintedLabels = (writing, bleed = false, jobs = []) => {
+        const visible = node => shown(node) && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0;
+        const art = [...stage.querySelectorAll('.bk-crest, .bk-stage-crest')].filter(visible).map(node => node.getBoundingClientRect());
+        for (const slot of slots.filter(visible)) {
+            const initials = slot.dataset.bkFit === 'initials';
+            if (bleed && initials) art.push(faceOf({ slot, initials: true }));
+            const img = slot.querySelector('img');
+            if (!img || !ready(img) || !visible(img)) continue;
+            if (bleed && !initials && slot.dataset.bkFit === 'head') {
+                const job = jobs.find(entry => entry.slot === slot);
+                if (job) {
+                    const face = faceOf({ slot, head: job.head });
+                    art.push({ ...face, bottom: Math.max(face.bottom, face.chin) });
+                }
+            }
+            const box = img.getBoundingClientRect();
+            const rows = slot.dataset.bkCutout === 'true' && readImageBounds(img, img.src).rows;
+            if (!rows) {
+                art.push(box);
+                continue;
+            }
+            for (const [i, span] of rows.entries()) if (span) art.push({
+                left: box.left + span[0] * box.width, right: box.left + span[1] * box.width,
+                top: box.top + i * box.height / rows.length, bottom: box.top + (i + 1) * box.height / rows.length,
+            });
+        }
+        if (!art.length) return false;
+
+        const plate = stage.querySelector('.bk-plate').getBoundingClientRect();
+        const story = (writing || bleed) && stage.parentElement?.querySelector('.bk-manuscript')?.getBoundingClientRect();
+        const room = {
+            left: plate.left, right: plate.right, top: plate.top,
+            bottom: story && story.top > plate.top ? Math.min(plate.bottom, story.top) : plate.bottom,
+        };
+        if (writing) art.push(...titleLines());
+        const labels = [...(writing ? [] : headings), ...namesEl?.children ?? []].filter(visible).map(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const box = headings.includes(node) ? range.getBoundingClientRect() : node.getBoundingClientRect();
+            return { node, range, box };
+        }).filter(({ box }) => box.width && box.height);
+        const clear = ({ box }) => box.left >= room.left && box.right <= room.right
+            && box.top >= room.top && box.bottom <= room.bottom && !art.some(block => meet(box, block));
+        const occupied = [...art, ...labels.filter(clear).map(({ box }) => box)];
+        for (const { node, range, box } of labels.filter(label => !clear(label))) {
+            let source = box;
+            let spot = nearestClear(box, room, occupied);
+            if (!spot && !writing && headings.includes(node)) {
+                ({ box: source, spot } = wrapHeading(node, range, room, occupied));
+            }
+            if (spot) {
+                node.style.translate = `${spot.left - source.left}px ${spot.top - source.top}px`;
+                labelTranslations.add(node);
+            }
+            occupied.push(spot ?? box);
+        }
+        return true;
+    };
+
+    /** Where the faces end, for a notice above the story. The lowest one counts for the whole scene, so the story's room does not change from page to page. */
+    const markFaces = (jobs, phone, layout) => {
+        const style = stage.parentElement?.style;
+        if (!style) return;
+        const active = phone && layout !== 'nvl-overlay';
+        const key = active ? [layout, stage.clientWidth, stage.clientHeight, getComputedStyle(document.documentElement).fontSize, plateEl?.querySelector('.bk-scene-title')?.textContent].join('|') : '';
+        if (key !== facesFor) faceEnd = 0;
+        facesFor = key;
+        const faces = active || sidewaysQuery?.matches ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [];
+        const top = stage.getBoundingClientRect().top;
+        if (active) faceEnd = Math.min(stage.clientHeight / 2, Math.max(faceEnd, ...faces.map(face => Math.ceil(Math.max(face.bottom, face.chin) - top))));
+        const value = faceEnd > 0 ? `${faceEnd}px` : '';
+        if (style.getPropertyValue('--bk-face-end') !== value) {
+            if (value) style.setProperty('--bk-face-end', value);
+            else style.removeProperty('--bk-face-end');
+        }
+        const small = sidewaysQuery?.matches ? smallPortraits() : [];
+        if (faces.length || small.length) onFaces?.([...faces, ...small]);
+    };
+
+    /** Names a figure would cover move clear of the faces and of a Persona's initials; the figures stay where they are. */
+    const clearNames = (jobs, writing) => {
+        if (!namesEl || !namesHome) return;
+        if ((!writing && root?.dataset.bkLayout === 'nvl-overlay') || !shown(namesEl) || slots.every(slot => getComputedStyle(slot).visibility === 'hidden')) return;
+        const room = stage.getBoundingClientRect();
+        const boxes = () => [...namesEl.children].map(name => name.getBoundingClientRect());
+        const names = boxes();
+        const heading = writing || (!phoneQuery?.matches && root?.dataset.bkLayout === 'tactical-minimal') ? titleLines() : [];
+        const faces = [];
+        let covered = false;
+        let below = 0;
+        for (const slot of slots) {
+            const job = jobs.find(entry => entry.slot === slot);
+            const initials = slot.dataset.bkFit === 'initials' && shown(slot);
+            if (!job && !initials) continue;
+            const box = slot.getBoundingClientRect();
+            const px = name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0;
+            const [x, y, w, h] = VARS.map(px);
+            const [headX, headY, headS] = HEAD_VARS.map(px);
+            below = Math.max(below, box.top - room.top + headY + headS);
+            if (initials) {
+                const badge = { left: box.left + headX - headS / 2, right: box.left + headX + headS / 2, top: box.top + headY, bottom: box.top + headY + headS };
+                faces.push(badge);
+                covered ||= names.some(name => meet(name, badge));
+                continue;
+            }
+            if (!w || !h) continue;
+            const face = faceOf(job);
+            if (writing) face.bottom = Math.max(face.bottom, face.chin);
+            faces.push(face);
+            below = Math.max(below, face.bottom - room.top);
+            if (writing) {
+                covered ||= names.some(name => meet(name, face));
+                continue;
+            }
+            const left = box.left + x;
+            const cutout = slot.dataset.bkCutout === 'true' && job.rows?.length ? job.rows : [[0, 1]];
+            covered ||= names.some(name => {
+                const row = edge => Math.floor((edge - box.top - y) / h * cutout.length);
+                return cutout.slice(Math.max(0, row(name.top)), Math.max(0, row(name.bottom) + 1))
+                    .some(part => part && left + part[0] * w < name.right && left + part[1] * w > name.left);
+            });
+        }
+        if (!covered && !names.some(name => heading.some(line => meet(name, line)))) return;
+        stage.append(namesEl);
+        const seen = node => { const box = node && shown(node) && getComputedStyle(node).opacity !== '0' ? node.getBoundingClientRect() : null; return box?.height ? box : null; };
+        const beside = box => box && box.left < room.right && box.right > room.left;
+        const story = seen(stage.parentElement?.querySelector('.bk-manuscript'));
+        const page = beside(story) && story.top > room.top ? story : null;
+        const party = seen(partyPips);
+        const taken = [...faces, page, party, ...(jobs[0]?.phone ? [] : [...stage.querySelectorAll('.bk-crest, .bk-caption')].map(seen))].filter(Boolean);
+        const floorOver = blocks => Math.min(stage.clientHeight, ...blocks.map(box => box ? box.top - room.top : Infinity)) - namesEl.offsetHeight - 4;
+        const place = top => { namesEl.style.top = `${Math.round(top)}px`; };
+        const wanted = Math.min(below + 8, floorOver([page, party]));
+        const blocked = (blocks, by = 0) => boxes().some(name => blocks.some(block => meet({ left: name.left, right: name.right, top: name.top + by, bottom: name.bottom + by }, block)));
+        const above = Math.floor(Math.min(room.bottom, ...faces.map(face => face.top)) - room.top) - namesEl.offsetHeight;
+        const start = writing && above >= 0 ? Math.min(above, floorOver([page])) : wanted;
+        const guards = [...taken, ...heading];
+        place(start);
+        if ((!writing || start >= 0) && !blocked(!writing && jobs[0]?.phone ? faces : guards)) return;
+        const widest = Math.max(...boxes().map(name => name.width));
+        const frame = (left, right) => {
+            namesEl.style.left = `${Math.round(left - room.left)}px`;
+            namesEl.style.right = `${Math.round(room.right - right)}px`;
+        };
+        const edges = [room.left + 8, room.right - 8];
+        if (party && !writing) {
+            // The party's pictures push the row up onto a face: the names stand beside those instead.
+            frame(party.right + 6, edges[1]);
+            place(Math.min(below + 8, floorOver([page])));
+            if (!blocked([...faces, ...heading])) return;
+        }
+        // The nearest clear place: the whole width first, then a column beside the faces.
+        const sides = [edges, [edges[0], Math.min(...faces.map(face => face.left)) - 4], [Math.max(...faces.map(face => face.right)) + 4, edges[1]]];
+        const obstacles = writing ? guards : [...guards, titleBox()].filter(Boolean);
+        for (const [left, right] of sides) {
+            if (right - left < widest) continue;
+            frame(left, right);
+            place(start);
+            const [low, high] = [writing ? 0 : 4, floorOver([page])];
+            for (let away = 0; away <= stage.clientHeight; away += 4) {
+                const top = [start + away, start - away].find(at => at >= low && at <= high && !blocked(obstacles, at - start));
+                if (top !== undefined) return void place(top);
+            }
+        }
+        if (writing) return void bringNamesHome();
+        for (const edge of ['left', 'right']) namesEl.style.removeProperty(edge);
+        place(wanted);
+        if (blocked(heading)) return;
+        // With no clear place left, the initials move up instead.
+        const badge = slots.find(slot => slot.dataset.bkFit === 'initials' && shown(slot));
+        if (!badge) return;
+        const size = Number.parseFloat(badge.style.getPropertyValue(HEAD_VARS[2])) || 0;
+        const top = Math.min(...boxes().map(name => name.top)) - badge.getBoundingClientRect().top - size - 4;
+        if (top >= 4) badge.style.setProperty(HEAD_VARS[1], `${Math.round(top)}px`);
+    };
+
+    const titleBox = () => {
+        const title = plateEl?.querySelector('.bk-scene-title');
+        return title && shown(title) ? title.getBoundingClientRect() : null;
+    };
+
+    const titleLines = () => [...plateEl?.querySelectorAll('.bk-scene-title, .bk-scene-location') ?? []].filter(shown).flatMap(node => {
+        const words = document.createRange();
+        words.selectNodeContents(node);
+        return [...words.getClientRects()];
+    });
+
+    /** Initials stand where the face would: beside a partner, level with it and clear of the title. */
+    const placeInitials = (slot, look) => {
+        const index = slot.classList.contains('bk-actor-secondary') ? 1 : 0;
+        slot.dataset.bkFit = 'initials';
+        const box = slot.getBoundingClientRect();
+        const { spot } = faceSpot({ ...look, index });
+        const size = 5.5 * (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+        const x = spot.ax * box.width;
+        const partner = slots.find(other => other !== slot && other.dataset.bkFit === 'head' && shown(other));
+        let y = Number.parseFloat(partner?.style.getPropertyValue(HEAD_VARS[1])) || spot.ay * box.height;
+        // On a wide stage these two lay the story over that side, so initials go to the top.
+        if (!look.phone && ['phantom-stage', 'pantheon-plaque'].includes(look.layout)) y = 0.06 * box.height;
+        const title = plateEl?.getBoundingClientRect();
+        if (title?.height && box.left + x + size / 2 > title.left && box.left + x - size / 2 < title.right && title.bottom - box.top < box.height / 2) y = Math.max(y, title.bottom - box.top + 6);
+        [x, y, size].forEach((v, n) => slot.style.setProperty(HEAD_VARS[n], `${Math.round(v)}px`));
+    };
 
     const measure = () => {
         if (frame) cancelAnimationFrame(frame);
         frame = 0;
         const present = slots.filter((slot) => {
             const src = slot.querySelector('img')?.getAttribute('src');
-            return src && shown(slot) && slot.querySelector('img').dataset.bkErr !== src;
+            return src && shown(slot);
         });
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
+        resetLabels();
+        bringNamesHome();
+        const kamige = root?.dataset.bkKind === 'kamige';
+        const narrowPortrait = shortPortrait?.matches
+            && stage.parentElement?.clientWidth <= 18 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+        markPlate(layout === 'nvl-overlay' || (kamige && ((phone && layout === 'storybook-folio') || narrowPortrait)));
         const bias = root?.dataset.bkSpriteBias || 'left';
         const size = Number.parseFloat(root?.style.getPropertyValue('--bk-actor-scale')) || 1;
-        const duo = present.length > 1;
+        // A crest beside the Persona takes a figure's place.
+        const duo = present.length + slots.filter(slot => slot.dataset.bkInitials && shown(slot)).length > 1 || slots[0]?.parentElement?.dataset.bkCrest === 'true';
         // A pair shares one head size: a placed figure waits while its partner's picture loads.
         const waiting = duo && present.some(slot => !ready(slot.querySelector('img')));
         const jobs = [];
@@ -68,7 +391,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const img = slot.querySelector('img');
             const d = slot.dataset;
             if (!img || !present.includes(slot)) {
-                if (d.bkFit) d.bkFit = 'pending';
+                if (d.bkFit && !(d.bkInitials && shown(slot))) d.bkFit = 'pending';
                 continue;
             }
             const url = img.src;
@@ -86,50 +409,66 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;
             const plate = p?.width && p.bottom - r.top < r.height / 2 ? { left: p.left - r.left, right: p.right - r.left, bottom: p.bottom - r.top } : null;
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
-            jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate });
+            jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, size, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
         }
+        const aside = phone && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages' ? table?.querySelector('.bk-page[data-bk-active="true"] .bk-aside-box') : null;
+        const asideTop = shown(aside) ? aside.getBoundingClientRect().top - stage.getBoundingClientRect().top : null;
         fitPair(jobs).forEach((fit, i) => {
             if (!fit) return;
             const { slot, url, speaker, index, stageW, stageH, head, plate } = jobs[i];
             const d = slot.dataset;
+            let top = fit.top;
+            if (asideTop !== null && fit.cutout && head) {
+                const tall = Math.max(head.guess ? 1.25 : 0.85, head.chin ?? 0);
+                top = Math.max(0, Math.min(top, asideTop - 8 - head.top * fit.height - fit.head * tall));
+            }
             // The pair's shared head size changes only when a partner comes, goes or differs.
-            const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
+            const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, size, Math.round(stageW), Math.round(stageH), asideTop === null ? '' : Math.round(asideTop), url, speaker, plate && Object.values(plate).map(Math.round)].join('|');
             if (d.bkFitSig === sig && d.bkFit === 'head') return;
             if (d.bkFit === 'head' && d.bkFitSig?.endsWith(`|${speaker}`)) d.bkFitGlide = '';
             else delete d.bkFitGlide;
-            [fit.left, fit.top, fit.width, fit.height].forEach((v, n) => slot.style.setProperty(VARS[n], `${v}px`));
+            [fit.left, top, fit.width, fit.height].forEach((v, n) => slot.style.setProperty(VARS[n], `${v}px`));
             // Where the head sits, so mood marks land beside it.
-            const at = fit.cutout && head ? [fit.left + head.cx * fit.width, fit.top + head.top * fit.height, head.h * fit.height] : [fit.left + fit.width / 2, fit.top + fit.height * 0.08, fit.width * 0.4];
+            const at = fit.cutout && head ? [fit.left + head.cx * fit.width, top + head.top * fit.height, head.h * fit.height] : [fit.left + fit.width / 2, top + fit.height * 0.08, fit.width * 0.4];
             at.forEach((v, n) => slot.style.setProperty(HEAD_VARS[n], `${Math.round(v)}px`));
             d.bkCutout = String(fit.cutout);
             d.bkFitSig = sig;
             d.bkFit = 'head';
         });
+        for (const slot of slots) if (slot.dataset.bkInitials && shown(slot)) placeInitials(slot, { layout, phone, duo, bias });
+        const shortTactical = narrowPortrait && kamige && layout === 'tactical-minimal' && root?.dataset.bkMode !== 'battle';
+        const writing = narrowPortrait && kamige && table?.dataset.bkPhase === 'narrating';
+        const phantomWriting = writing && layout === 'phantom-stage';
+        const phantomPhone = phone && layout === 'phantom-stage' && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
+        if (phantomPhone) {
+            clearNames(jobs, writing);
+            clearPaintedLabels(phantomWriting, true, jobs);
+        } else if ((!shortTactical && !phantomWriting) || !clearPaintedLabels(phantomWriting, false, jobs)) clearNames(jobs, writing);
+        const moveTiles = narrowPortrait && layout === 'casebook-column';
+        clearPartyFaces(moveTiles ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [], moveTiles);
+        markFaces(jobs, phone, layout);
     };
     const schedule = () => {
         if (!frame) frame = requestAnimationFrame(measure);
     };
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
     observer?.observe(stage);
-    if (plateEl) observer?.observe(plateEl);
+    for (const part of [plateEl, namesEl, partyPips, stage.querySelector('.bk-crest'), stage.parentElement?.querySelector('.bk-manuscript')]) if (part) observer?.observe(part);
     const looks = root && typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     looks?.observe(root, { attributes: true, attributeFilter: ['data-bk-layout', 'data-bk-sprite-bias', 'style'] });
+    if (table) looks?.observe(table, { attributes: true, subtree: true, attributeFilter: ['data-bk-phase', 'data-bk-active'] });
     const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     for (const slot of slots) swaps?.observe(slot, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'data-bk-speaker', 'data-bk-solo'] });
-    const failed = img => {
-        const src = img.getAttribute('src');
-        if (!src || !img.isConnected) return;
-        img.dataset.bkErr = src;
-        img.parentElement.hidden = true;
-        img.parentElement.dataset.bkActorState = 'empty';
-        clearFit(img.parentElement);
+    const finishFit = event => {
+        const layout = root?.dataset.bkLayout;
+        const phantomPagedPhone = layout === 'phantom-stage' && phoneQuery?.matches
+            && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
+        if (shortPortrait?.matches && (layout === 'tactical-minimal' || phantomPagedPhone)
+            && /^(top|left|width|height|scale)$/.test(event.propertyName)) schedule();
     };
-    const onError = event => { failed(event.target); measure(); };
-    const onLoad = event => { delete event.target.dataset.bkTry; measure(); };
     for (const img of imgs) {
-        img.addEventListener('load', onLoad);
-        img.addEventListener('error', onError);
-        if (img.complete && img.getAttribute('src') && !img.naturalWidth) failed(img);
+        img.addEventListener('load', measure);
+        img.addEventListener('transitionend', finishFit);
     }
     measure();
     return Object.freeze({
@@ -138,11 +477,12 @@ export function createStageFit({ stage, slots = [], getArt = () => null }) {
             if (frame) cancelAnimationFrame(frame);
             frame = 0;
             observer?.disconnect();
+            resetLabels();
             looks?.disconnect();
             swaps?.disconnect();
             for (const img of imgs) {
-                img.removeEventListener('load', onLoad);
-                img.removeEventListener('error', onError);
+                img.removeEventListener('load', measure);
+                img.removeEventListener('transitionend', finishFit);
             }
         },
     });

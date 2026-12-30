@@ -14,6 +14,8 @@ import {
     actFor,
     advanceOffers,
     boundaryEffects,
+    chapterOffers,
+    chapterRecovery,
     finaleDue,
     isDoomFull,
     nextActStart,
@@ -48,6 +50,7 @@ import { applyPreview, event } from './preview.js';
 import { neglectEffects } from './bonds.js';
 import { currentScene, heartEvents, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, sceneTopics, settleScene, skippableLines, systemOn } from './kamige.js';
 import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn, yielded } from './testimony.js';
+import { shortText } from './short-text.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { publicFreeAction } from '../store/public.js';
 
@@ -628,7 +631,7 @@ export function choose(state, game, body = {}) {
                 id: freeActionChoiceId(state.turn),
                 origin: 'free-action',
                 kind: 'callout',
-                text: rawFree.slice(0, 140),
+                text: shortText(rawFree),
                 rawText: rawFree,
                 skill: null,
                 band: null,
@@ -647,7 +650,7 @@ export function choose(state, game, body = {}) {
             });
         }
 
-        const choice = sealFreeAction(adjudicated.draft, {
+        const choice = sealFreeAction({ ...adjudicated.draft, rawText: rawFree }, {
             ...choiceCtx(state, game, 0),
             state,
             world: game.world,
@@ -900,7 +903,7 @@ export function advance(state, game, body = {}) {
     requireActive(state);
     requireSeq(state, body);
     requirePhase(state, 'awaiting-advance');
-    const offers = state.advance?.offers ?? [];
+    const offers = chapterOffers(state);
     const offer = offers.find(entry => entry.id === body.advanceId);
     if (!offer) throw new PlayError(400, 'unknown_offer', 'That advance is not on offer.');
     const rest = body.rest ?? 0;
@@ -934,8 +937,10 @@ export function advance(state, game, body = {}) {
         maxHealth: offer.maxHealth ?? 0,
     }));
     let after = applyPreview(state, events, game.at);
-    if (offer.heal) {
-        const heal = resolveEffects(after, [{ type: 'health', value: offer.heal, source: 'advance' }], effectCtx);
+    const recovery = chapterRecovery(state);
+    const health = offer.heal || Math.min(recovery, after.sheet.health.max - after.sheet.health.now);
+    if (health > 0) {
+        const heal = resolveEffects(after, [{ type: 'health', value: health, source: offer.heal ? 'advance' : 'chapter' }], effectCtx);
         if (heal.effects.length) {
             const healEvent = event('effects.applied', state.turn, { effects: heal.effects, stage: 'advance' });
             events.push(healEvent);

@@ -104,6 +104,10 @@ export async function importBuild(page, file) {
 export async function openBuild(page, title, phone) {
     await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
     await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+    await editBuildInSetup(page, title, phone);
+}
+
+export async function editBuildInSetup(page, title, phone) {
     await press(page, page.locator(`${ROOT} .bk-scn-gallery [data-bk-scn-tab='mine']`), phone);
     const card = page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-bk-source='build']`).filter({ hasText: title });
     await press(page, card.locator('[data-bk-build-edit]'), phone);

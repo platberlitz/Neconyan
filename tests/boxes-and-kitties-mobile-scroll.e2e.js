@@ -3,6 +3,7 @@ import { expect, webkit } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
+import { LIVE_SETTINGS } from './boxes-and-kitties-builder-e2e-fixture.js';
 import {
     ROOT, beginCampaign, findEncounter, openAccount, openMode, openStudioTab, playToEnd, press, showStudioPreview, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
@@ -112,6 +113,22 @@ async function runCdpVerticalSwipe(page, cdp, { scrollerSelector, touchSelector,
         style,
         moved: after.scrollTopAfter - info.scrollTop,
     };
+}
+
+const LONG_OPENING = [
+    'Rain has turned the track across Greyheather Moor to soup, and Sir Hesketh Marr has stopped pretending his knee does not hurt. He leads the grey mare by the bridle, counts the milestones under his breath and loses count again at the ninth. Wren Ashdown walks on the other side with the crown wrapped in a flour sack, feeling every point of it through the cloth.',
+    'Behind them the bells of Saint Ailsa have been ringing since dusk. Nobody rings bells that long for a wedding. Somewhere between the third peal and the fourth, the old knight says what both of them have been thinking: the regent knows, the gates are shut, and every ferryman on the Tarne has been paid to look at faces.',
+    'The hedge ahead is older than the road. Thorns as long as a finger lean over a gate that has not been painted in a generation, and a lantern hangs from the post with its glass still warm. There is one set of boot prints in the mud. They go in; they do not come out again, and the rain has only just begun to fill them.',
+    'Sir Hesketh loosens his sword in its scabbard, not quite drawing it. \u2018Somebody was here within the hour,\u2019 he murmurs, \u2018and somebody wanted us to see the light.\u2019 The mare lays her ears flat. In the sack the crown gives a small, clear note, like a glass struck with a spoon, and the latch of the gate lifts by itself.',
+];
+
+/** A story page on a phone never scrolls inside itself: what does not fit goes on over the next page. */
+async function storyPageFits(page, message) {
+    await expect.poll(() => page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`).evaluate(slide => ({
+        words: slide.textContent.trim().length > 0,
+        over: Math.max(0, slide.scrollHeight - slide.clientHeight - 1),
+        overflow: getComputedStyle(slide).overflowY,
+    })), { message }).toEqual({ words: true, over: 0, overflow: 'clip' });
 }
 
 // Adds filler with `fill` (run in the page) until `scrollerSelector` can scroll, and requires that
@@ -323,48 +340,19 @@ test('Chromium 393x852 touch: first-swipe scrolling across every Boxes & Kitties
     await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible({ timeout: 20000 });
     await beginCampaign(page, { phone: true, tier: 'alley-cat', length: 'short' });
 
-    // 4. Table - Pages mode: overflow long prose on active story page across presets!
+    // 4. Table - Pages mode: the open page holds its prose without scrolling, across presets.
     for (const preset of ['phantom-stage', 'casebook-column', 'nvl-overlay']) {
         if (preset !== 'phantom-stage') {
             await pickPresetAndReturn(page, true, preset);
         }
-        // Go to first story page and pad its prose so it genuinely overflows the dialogue box.
+        // Go to the first story page.
         const prev = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
         for (let i = 0; i < 8; i += 1) {
             if (await prev.isDisabled()) break;
             await press(page, prev, true);
         }
         await settleCssTransitions(page);
-        await page.evaluate(() => {
-            const activePage = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
-            const body = activePage?.querySelector('.bk-bubble-body, .bk-prose, p') || activePage;
-            if (body) {
-                for (let i = 0; i < 8; i += 1) {
-                    const p = document.createElement('p');
-                    p.className = 'bk-scroll-test-filler';
-                    p.textContent = `Paragraph ${i + 1}: The lantern swings above the damp cobbles while footsteps echo down the rain-slicked alley and the cat watches from the iron railing.`;
-                    body.appendChild(p);
-                }
-            }
-            if (activePage) activePage.scrollTop = 0;
-        });
-
-        for (const style of ['clean', 'diagonal-start', 'boundary-wobble']) {
-            await page.evaluate(() => {
-                const p = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
-                if (p) p.scrollTop = 0;
-            });
-            const r = await runCdpVerticalSwipe(page, cdp, {
-                scrollerSelector: '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]',
-                touchSelector: '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]',
-                style,
-            });
-            assertScrolled(`Table [${preset}] prose (${style})`, r);
-        }
-        // Clean up injected test paragraphs before next step
-        await page.evaluate(() => {
-            for (const el of document.querySelectorAll('.bk-scroll-test-filler')) el.remove();
-        });
+        await storyPageFits(page, `Table [${preset}]`);
     }
 
     // 4b. Verify horizontal swipe on .bk-story-pager .bk-pages still turns pages!
@@ -541,7 +529,7 @@ test('Chromium 393x852 touch: first-swipe scrolling across every Boxes & Kitties
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible();
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-flow', 'pages');
     // The setting changes before the table is redrawn, so wait for the page the choices move back to.
-    await expect(page.locator(`${ROOT} .bk-page--choices`)).toHaveCount(1);
+    await expect(page.locator(`${ROOT} .bk-page--choices`)).not.toHaveCount(0);
 
     // 6. Chronicle: play short campaign to end and test vertical scroll inside .bk-pages!
     await playToEnd(page, { phone: true });
@@ -747,32 +735,7 @@ test('real Linux WebKit + iOS Safari emulation: touch guard & touch-action allow
             if (await prev.isDisabled()) break;
             await press(page, prev, true);
         }
-        // The story page can redraw after the choices arrive (a narrated opening replacing the
-        // template one), so the filler is put back until the page really scrolls.
-        await keepScrollable(page, '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]', () => {
-            const activePage = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
-            const body = activePage?.querySelector('.bk-bubble-body, .bk-prose, p') || activePage;
-            if (body && !activePage.querySelector('.bk-scroll-test-filler')) {
-                for (let i = 0; i < 8; i += 1) {
-                    const p = document.createElement('p');
-                    p.className = 'bk-scroll-test-filler';
-                    p.textContent = `WebKit paragraph ${i + 1}: Lantern light glints across the harbour mist.`;
-                    body.appendChild(p);
-                }
-            }
-            if (activePage) activePage.scrollTop = 0;
-        });
-        for (const style of ['clean', 'diagonal-start', 'boundary-wobble']) {
-            await page.evaluate(() => {
-                const p = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
-                if (p) p.scrollTop = 0;
-            });
-            checkWebkit(`Table prose (${style})`, await runDomTouchGuardCheck(page, {
-                scrollerSelector: '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]',
-                touchSelector: '#bk-root .bk-story-pager .bk-page[data-bk-active="true"]',
-                style,
-            }));
-        }
+        await storyPageFits(page, 'Table');
 
         // 4. Table Classic scroll mode
         await openStudioFromTable(page, true);
@@ -845,5 +808,38 @@ test('real Linux WebKit + iOS Safari emulation: touch guard & touch-action allow
         await context.close();
     } finally {
         await browser.close();
+    }
+});
+
+test('a long reply of several paragraphs fits every page of a phone in Phantom Stage, Casebook Column and NVL Overlay', async ({ app }) => {
+    test.setTimeout(300000);
+    app.provider.mode.reply = body => {
+        const prompt = body.messages.map(message => String(message.content)).join('\n');
+        const content = /Open the story\./i.test(prompt) ? LONG_OPENING.join('\n\n') : '{}';
+        return { id: 'long-opening', object: 'chat.completion', model: body.model, choices: [{ index: 0, message: { role: 'assistant', content }, finish_reason: 'stop' }] };
+    };
+    const { page } = await openAccount(app, { phone: true, activeConnection: true, configureSettings: LIVE_SETTINGS });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openMode(page);
+    await beginCampaign(page, { phone: true, name: 'Wren Ashdown' });
+    await waitForChoices(page);
+    const active = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
+    const letters = text => text.replace(/[^\p{L}\p{N}]/gu, '');
+    for (const preset of ['phantom-stage', 'casebook-column', 'nvl-overlay']) {
+        await pickPresetAndReturn(page, true, preset);
+        await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
+        const previous = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+        for (let i = 0; i < 40 && !await previous.isDisabled(); i += 1) await press(page, previous, true);
+        await settleCssTransitions(page);
+        let read = '';
+        let pages = 0;
+        for (; pages < 40 && await active.getAttribute('data-bk-page-kind') !== 'choices'; pages += 1) {
+            await storyPageFits(page, `${preset}, page ${pages + 1}`);
+            await expect(active).not.toHaveClass(/bk-page--full-content/);
+            read += (await active.locator('.bk-bubble-text').allInnerTexts()).join(' ');
+            await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-next`), true);
+        }
+        expect(pages, `${preset}: the reply takes several pages`).toBeGreaterThan(2);
+        expect(letters(read), `${preset}: every word is read`).toContain(letters(LONG_OPENING.join(' ')));
     }
 });

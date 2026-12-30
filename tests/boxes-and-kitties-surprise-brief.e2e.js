@@ -15,6 +15,8 @@ test.describe.configure({ mode: 'serial' });
 const GALLERY = `${ROOT} .bk-scn-gallery`;
 const PANEL = `${GALLERY} .bk-srp`;
 const DENIED = 'Incorrect API key provided (fixture-401)';
+// The key a provider quotes back is hidden before anybody reads the message.
+const SHOWN = 'Incorrect API key provided [redacted]';
 const BRIEF = 'A harbour mystery set in Liyue during Lantern Rite, with smugglers under the pier.';
 const BOOK = 'Liyue Lantern Notes';
 const LORE = 'Lantern Rite fills Liyue Harbour with floating lanterns for three nights.';
@@ -209,7 +211,7 @@ for (const device of ['phone', 'desktop']) {
         try {
             await press(page, page.locator(`${PANEL} .bk-srp-draw`), phone);
             const failed = page.locator(`${PANEL} .bk-srp-failed`);
-            await expect(failed.locator('[role=\'alert\']')).toContainText(DENIED, { timeout: 60000 });
+            await expect(failed.locator('[role=\'alert\']')).toContainText(SHOWN, { timeout: 60000 });
             await expect(failed.locator('[role=\'alert\']')).toContainText('Your brief is kept.');
             await expect(brief).toHaveValue(BRIEF);
             await expect(failed.locator('.bk-srp-retry')).toHaveText('Retry');
@@ -230,7 +232,7 @@ for (const device of ['phone', 'desktop']) {
         app.provider.mode.httpError = { status: 401, body: { error: { message: DENIED, type: 'invalid_request_error' } } };
         try {
             await press(page, page.locator(`${PANEL} .bk-srp-draw`), phone);
-            await expect(page.locator(`${PANEL} .bk-srp-failed [role='alert']`)).toContainText(DENIED, { timeout: 60000 });
+            await expect(page.locator(`${PANEL} .bk-srp-failed [role='alert']`)).toContainText(SHOWN, { timeout: 60000 });
         } finally {
             app.provider.mode.httpError = null;
         }

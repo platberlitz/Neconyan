@@ -174,7 +174,14 @@ describe('Boxes & Kitties live working status card', () => {
 
         // Retry phase shows clear retry detail
         card.setProgress({ label: 'Writing what happens', phase: 'retrying', attempt: 2, startedAt: now });
-        expect(card.element.querySelector('.bk-working-detail').textContent).toContain('Retrying');
+        expect(card.element.querySelector('.bk-working-detail').textContent).toBe('Retrying with the model (attempt 2)');
+        expect(card.element.querySelector('.bk-working-again').textContent).toBe('Retrying (attempt 2)');
+        expect(card.element.dataset.bkRetrying).toBe('true');
+
+        // The phase label comes back when the retry ends.
+        card.setProgress({ label: 'Writing what happens', phase: 'calling', startedAt: now });
+        expect(card.element.querySelector('.bk-working-again').textContent).toBe('');
+        expect(card.element.dataset.bkRetrying).toBeUndefined();
 
         card.setActive(false);
         expect(card.element.hidden).toBe(true);

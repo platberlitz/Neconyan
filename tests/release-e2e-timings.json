@@ -44,8 +44,40 @@
             "seconds": 77,
             "tests": 4
         },
+        "boxes-and-kitties-audio.e2e.js": {
+            "seconds": 65,
+            "tests": 4
+        },
+        "boxes-and-kitties-builder-notes.e2e.js": {
+            "seconds": 59,
+            "tests": 2
+        },
+        "boxes-and-kitties-builder-questions.e2e.js": {
+            "seconds": 65,
+            "tests": 4
+        },
+        "boxes-and-kitties-builder-recovery.e2e.js": {
+            "seconds": 73,
+            "tests": 3
+        },
+        "boxes-and-kitties-builder.e2e.js": {
+            "seconds": 100,
+            "tests": 2
+        },
+        "boxes-and-kitties-dialogue.e2e.js": {
+            "seconds": 217,
+            "tests": 14
+        },
+        "boxes-and-kitties-gm-avatar.e2e.js": {
+            "seconds": 65,
+            "tests": 5
+        },
         "boxes-and-kitties-kamige-album.e2e.js": {
             "seconds": 315,
+            "tests": 2
+        },
+        "boxes-and-kitties-kamige-author-settings.e2e.js": {
+            "seconds": 28,
             "tests": 2
         },
         "boxes-and-kitties-kamige-bonds.e2e.js": {
@@ -64,6 +96,10 @@
             "seconds": 60,
             "tests": 2
         },
+        "boxes-and-kitties-kamige-local-voice.e2e.js": {
+            "seconds": 1,
+            "tests": 2
+        },
         "boxes-and-kitties-kamige-maker-drafting.e2e.js": {
             "seconds": 135,
             "tests": 2
@@ -71,6 +107,10 @@
         "boxes-and-kitties-kamige-maker-kinds.e2e.js": {
             "seconds": 960,
             "tests": 6
+        },
+        "boxes-and-kitties-kamige-maker-recovery.e2e.js": {
+            "seconds": 129,
+            "tests": 8
         },
         "boxes-and-kitties-kamige-maker-tabs.e2e.js": {
             "seconds": 195,
@@ -88,6 +128,14 @@
             "seconds": 170,
             "tests": 2
         },
+        "boxes-and-kitties-kamige-party-rules.e2e.js": {
+            "seconds": 3,
+            "tests": 22
+        },
+        "boxes-and-kitties-kamige-party-writing.e2e.js": {
+            "seconds": 4,
+            "tests": 3
+        },
         "boxes-and-kitties-kamige-play-builds.e2e.js": {
             "seconds": 300,
             "tests": 8
@@ -102,6 +150,54 @@
         },
         "boxes-and-kitties-kamige-testimony.e2e.js": {
             "seconds": 135,
+            "tests": 2
+        },
+        "boxes-and-kitties-large-text.e2e.js": {
+            "seconds": 544,
+            "tests": 9
+        },
+        "boxes-and-kitties-mobile-scroll.e2e.js": {
+            "seconds": 79,
+            "tests": 2
+        },
+        "boxes-and-kitties-pages.e2e.js": {
+            "seconds": 63,
+            "tests": 3
+        },
+        "boxes-and-kitties-play-again.e2e.js": {
+            "seconds": 28,
+            "tests": 2
+        },
+        "boxes-and-kitties-scenario-editor.e2e.js": {
+            "seconds": 32,
+            "tests": 2
+        },
+        "boxes-and-kitties-sheet.e2e.js": {
+            "seconds": 61,
+            "tests": 3
+        },
+        "boxes-and-kitties-story-steady.e2e.js": {
+            "seconds": 107,
+            "tests": 3
+        },
+        "boxes-and-kitties-story-summary.e2e.js": {
+            "seconds": 64,
+            "tests": 5
+        },
+        "boxes-and-kitties-surprise-brief.e2e.js": {
+            "seconds": 59,
+            "tests": 3
+        },
+        "boxes-and-kitties-table-menu-fit.e2e.js": {
+            "seconds": 24,
+            "tests": 2
+        },
+        "boxes-and-kitties-workroom.e2e.js": {
+            "seconds": 74,
+            "tests": 5
+        },
+        "boxes-and-kitties-workshop-prompts.e2e.js": {
+            "seconds": 36,
             "tests": 2
         },
         "browser-first-replies.e2e.js": {

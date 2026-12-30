@@ -1,6 +1,7 @@
 // A small kamige made from The Lantern Below, played in memory with no model.
 // Shared by the kamige rule, public view and simulation suites.
 import { offeredTalks } from '../src/boxes-and-kitties/rules/dialogue.js';
+import { chapterOffers } from '../src/boxes-and-kitties/rules/arc.js';
 import { LANTERN_BELOW_WORLD } from '../src/boxes-and-kitties/content/the-lantern-below.js';
 import { buildCharacter } from '../src/boxes-and-kitties/rules/character.js';
 import { adventureTerms } from '../src/boxes-and-kitties/rules/version.js';
@@ -139,8 +140,15 @@ export function toNextScene(play, answer = cards => cards[0]) {
     return play.state;
 }
 
+export function chapterOfferId(state) {
+    const offers = chapterOffers(state);
+    const offer = offers.find(entry => entry.id === 'hardy') ?? offers.find(entry => entry.id === 'train-most');
+    if (!offer) throw new Error('Expected a chapter break with Hardy or training on offer');
+    return offer.id;
+}
+
 export function nextChapter(play) {
-    play.state = play.step(play.state, tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: 'hardy', rest: 2 }).events);
+    play.state = play.step(play.state, tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: chapterOfferId(play.state), rest: 2 }).events);
     return play.state;
 }
 

@@ -1,3 +1,4 @@
+import { unmark } from './narration-format.js';
 import {
     expressionFor,
     gmName,
@@ -10,6 +11,7 @@ import {
 } from './gm-face.js';
 import { castLookup, isCatArtUrl, monogramOf, partyLookup, resolveActorArt } from './actor-art.js';
 import { classifyBubbleToneDetail } from './bubble-tone.js';
+import { isBattleRole } from './core-labels.js';
 
 export { hasPersonaSpriteArt, isCatArtUrl, personaPortraitOf, personaSpriteArtOf, personaSpriteOf, safePortraitUrl };
 
@@ -85,6 +87,7 @@ export function speakerOf(line, view) {
     }
 
     const expr = line?.expression || 'neutral';
+    const fights = view?.state?.kamige?.fights !== false;
     if (member) {
         const art = resolveActorArt(view, { ...member, id: speakerId, kind: 'member', side: 'party' }, { expression: expr });
         return {
@@ -92,7 +95,7 @@ export function speakerOf(line, view) {
             id: speakerId,
             speakerKey: member.gm ? gmKey : `party:${cleanKeyPart(speakerId, 'ally')}`,
             name: clean(member.name) || humanise(speakerId),
-            roleLabel: clean(member.role) || 'Party',
+            roleLabel: (fights && clean(member.role)) || 'Party',
             expression: expr,
             portraitUrl: art.url,
             isCatArt: art.isCatArt,
@@ -120,6 +123,7 @@ export function speakerOf(line, view) {
     const npc = Array.isArray(npcs) ? npcs.find(entry => entry?.id === speakerId) : npcs?.[speakerId];
     const known = view?.state?.register?.people?.find?.(entry => entry?.id === speakerId);
     const named = clean(castMember?.name) || clean(npc?.name) || clean(known?.name) || clean(line?.speakerName);
+    const roleLabel = [castMember?.role, npc?.role, known?.role].map(clean).find(role => role && (fights || !isBattleRole(role)));
     const art = resolveActorArt(view, {
         id: speakerId,
         name: named,
@@ -130,7 +134,7 @@ export function speakerOf(line, view) {
         id: speakerId || 'npc',
         speakerKey: `npc:${cleanKeyPart(speakerId, 'npc')}`,
         name: named || humanise(speakerId),
-        roleLabel: clean(castMember?.role) || clean(npc?.role) || clean(known?.role) || 'Character',
+        roleLabel: roleLabel || 'Character',
         expression: expr,
         portraitUrl: art.url,
         isCatArt: art.isCatArt,
@@ -161,7 +165,7 @@ export function speakerBeat({ kind = 'line', tag, text, callout = false }, speak
         portraitUrl: speaker.portraitUrl,
         isSpriteArt: Boolean(speaker.isSpriteArt),
         isCatArt: speaker.isCatArt,
-        text,
+        text: unmark(text),
         tone: detail.tone,
         toneMixed: detail.mixed,
         badge: tag === 'player' ? 'Written by the Game Master' : (aside ? 'Aside' : ''),
@@ -213,79 +217,12 @@ export function collectPortraitUrls(beats, view) {
     return [...urls];
 }
 
-const PHONE_CHAR_LIMITS = Object.freeze({
-    'phantom-stage': 220, 'cinema-dock': 220, 'standing-stage': 220,
-    'casebook-column': 0, 'pantheon-plaque': 240, 'classic-adv': 220,
-    'nvl-overlay': 520, 'storybook-folio': 260, 'tactical-minimal': 260,
-});
-
-export function phoneCharLimitForPreset(layout) {
-    return layout && Object.hasOwn(PHONE_CHAR_LIMITS, layout) ? PHONE_CHAR_LIMITS[layout] : 240;
-}
-
-function splitLongUnit(unit, limit) {
-    const out = [];
-    let cur = '';
-    for (const w of unit.split(/\s+/).filter(Boolean)) {
-        if (!cur) cur = w;
-        else if (cur.length + 1 + w.length <= limit) cur += ` ${w}`;
-        else { out.push(cur); cur = w; }
-    }
-    if (cur) out.push(cur);
-    return out;
-}
-
-export function paginateBeatText(text, { maxChars = 220, maxLines = 4 } = {}) {
-    const raw = clean(text);
-    const limit = Number.isFinite(maxChars) && maxChars > 0 ? Math.floor(maxChars) : 0;
-    if (!raw) return [];
-    if (!limit) return [raw];
-    const paras = raw.split(/\n+/).map(p => p.trim()).filter(Boolean);
-    if (paras.length <= 1 && raw.length <= limit) return [raw];
-    const pages = [];
-    let cur = '';
-    let lines = 0;
-    const flush = () => { if (cur) { pages.push(cur); cur = ''; lines = 0; } };
-    for (const para of paras) {
-        const parts = para.split(/(?<=[.!?…]['’”"]?)\s+/).map(s => s.trim()).filter(Boolean);
-        const units = (parts.length ? parts : [para]).flatMap(s => (s.length <= limit ? [s] : splitLongUnit(s, limit)));
-        for (let i = 0; i < units.length; i += 1) {
-            const u = units[i];
-            const sep = !cur ? '' : (i === 0 ? '\n' : ' ');
-            const nl = lines + (i === 0 && cur ? 1 : 0);
-            if (!cur) {
-                cur = u; lines = 1;
-            } else if (cur.length + sep.length + u.length <= limit && nl <= maxLines) {
-                cur += sep + u; lines = nl;
-            } else {
-                flush(); cur = u; lines = 1;
-            }
-        }
-    }
-    flush();
-    return pages.length ? pages : [raw];
-}
-
-export function paginateBeats(beats, { maxChars = 0, maxLines = 4 } = {}) {
-    const list = Array.isArray(beats) ? beats : [];
-    const limit = Number.isFinite(maxChars) && maxChars > 0 ? Math.floor(maxChars) : 0;
-    if (!limit) return list;
-    const out = [];
-    for (const beat of list) {
-        if (!beat || beat.kind === 'report') { if (beat) out.push(beat); continue; }
-        const chunks = paginateBeatText(beat.text, { maxChars: limit, maxLines });
-        if (chunks.length <= 1) { out.push(beat); continue; }
-        chunks.forEach((chunk, i) => out.push({ ...beat, text: chunk, pagePart: i + 1, pageTotal: chunks.length }));
-    }
-    return out;
-}
-
 const beatSpeakerId = beat => beat.speakerId || (beat.role === 'player' ? 'pc' : !beat.role || beat.role === 'gm' ? 'gm' : beat.role);
 
 export function stageFocusFor(beat, pageKind, actors = []) {
     let speaker = -1;
     if (pageKind === 'choices') speaker = actors.findIndex(a => a?.role === 'player');
-    else if (beat && pageKind !== 'empty') {
+    else if (beat && pageKind !== 'empty' && beat.tag !== 'narrate') {
         const id = beatSpeakerId(beat);
         speaker = actors.findIndex(a => a && (a.actorId || a.id) === id);
     }
@@ -295,12 +232,12 @@ export function stageFocusFor(beat, pageKind, actors = []) {
 /** Pure: the speaker's own art or crest, plus one dimmed companion; never another actor's image. */
 export function stageActorsForBeat(beat, {
     gm = null, persona = null, pageKind = 'beat',
-    kittyless = false, personaMode = 'auto', pictureless = false,
+    kittyless = false, personaMode = 'auto', pictureless = false, narrationCast = null, talkPartner = null,
 } = {}) {
     const actor = (actorId, name, role, url, extra = {}) => ({
         actorId, id: actorId, name, role, portraitUrl: url || '', monogram: monogramOf(name), isCatArt: false, isSpriteArt: false, expression: 'neutral', state: 'dimmed', ...extra,
     });
-    const speakerId = beat && pageKind !== 'choices' && pageKind !== 'empty'
+    const speakerId = !narrationCast && beat && pageKind !== 'choices' && pageKind !== 'empty'
         ? beatSpeakerId(beat)
         : null;
     if (pictureless) return { speakerId, actors: [], primary: null, secondary: null };
@@ -310,10 +247,16 @@ export function stageActorsForBeat(beat, {
         ? actor('gm', clean(gm?.name) || 'Game Master', 'gm', gmUrl, { isCatArt: gm?.isCatArt !== false, expression: clean(gm?.expression) || 'neutral' })
         : null;
     const pcUrl = mode !== 'off' ? safePortraitUrl(persona?.portraitUrl) : '';
-    const pcActor = pcUrl
-        ? actor('pc', clean(persona?.name) || 'You', 'player', pcUrl, { isSpriteArt: Boolean(persona?.isSpriteArt), expression: clean(persona?.expression) || 'neutral' })
+    const narrated = beat?.tag === 'narrate' && pageKind === 'beat';
+    const pcActor = pcUrl || (narrated && persona && mode !== 'off')
+        ? actor('pc', clean(persona?.name) || 'You', 'player', pcUrl, { isSpriteArt: Boolean(persona?.isSpriteArt), expression: clean(persona?.expression) || 'neutral', ...(narrated && { showInitials: true }) })
         : null;
     const done = (primary, secondary) => ({ speakerId, actors: [primary, secondary].filter(Boolean), primary: primary || null, secondary: secondary || null });
+    if (narrationCast) {
+        const cast = narrationCast.filter(person => person.portraitUrl && !(kittyless && person.isCatArt))
+            .slice(0, 2).map(person => actor(person.id, person.name, person.role, person.portraitUrl, { ...person, state: 'active' }));
+        return pcActor ? done(cast[0] || pcActor, cast[0] && pcActor) : done(cast[0], cast[1]);
+    }
     if (!speakerId) return gmActor ? done(gmActor, pcActor) : done(pcActor && { ...pcActor, state: 'active' }, null);
     const role = beat.role || 'gm';
     const beatUrl = safePortraitUrl(beat.portraitUrl);
@@ -322,7 +265,13 @@ export function stageActorsForBeat(beat, {
         const active = url
             ? actor('pc', clean(beat.speakerName) || pcActor?.name || 'You', 'player', url, { isSpriteArt: Boolean(beat.isSpriteArt || pcActor?.isSpriteArt), expression: clean(beat.expression) || 'neutral', state: 'active' })
             : null;
-        return active && gmActor ? done(gmActor, active) : done(active, gmActor);
+        const partnerUrl = safePortraitUrl(talkPartner?.portraitUrl);
+        const companion = partnerUrl && !(kittyless && talkPartner.isCatArt)
+            ? actor(beatSpeakerId(talkPartner), talkPartner.speakerName, talkPartner.role, partnerUrl, {
+                isCatArt: talkPartner.isCatArt, isSpriteArt: talkPartner.isSpriteArt, expression: talkPartner.expression,
+            })
+            : gmActor;
+        return active && companion ? done(companion, active) : done(active, companion);
     }
     if (speakerId === 'gm' || role === 'gm') {
         const state = beat.tag === 'say' || beat.tag === 'aside' ? 'active' : 'dimmed';

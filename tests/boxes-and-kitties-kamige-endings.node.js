@@ -17,7 +17,7 @@ import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 import { defaultEpilogue, readArchive } from '../src/boxes-and-kitties/store/seal.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { checkKamige } from '../src/boxes-and-kitties/worldgen/kamige.js';
-import { newKamige, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
+import { chapterOfferId, newKamige, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
 import { ENDINGS, othersThan, player, start, worldOf } from './boxes-and-kitties-kamige-reader.js';
 import { AT, makeAccount, newCampaign } from './boxes-and-kitties-store-fixture.js';
 
@@ -105,7 +105,7 @@ describe('The endings of a written kamige', () => {
         const play = playKamige(start('kneading-you'), player(world), { until: state => state.phase === 'awaiting-advance' });
         play.state.kamige.route = 'own';
         play.state.clocks.doom.now = play.state.clocks.doom.max;
-        const { events } = tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: 'hardy', rest: 2 });
+        const { events } = tm.advance(play.state, play.game, { seq: play.state.seq, advanceId: chapterOfferId(play.state), rest: 2 });
         const ending = events.find(entry => entry.type === 'ending.triggered').data;
         assert.ok(!world.sealed.endings.some(entry => entry.title === ending.title), ending.title);
     });

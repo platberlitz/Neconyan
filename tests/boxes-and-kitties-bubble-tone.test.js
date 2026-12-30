@@ -7,7 +7,6 @@ import {
 } from '../public/scripts/boxes-and-kitties/shared/bubble-tone.js';
 import {
     beatsForLines,
-    paginateBeats,
 } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 import {
     UI_FIELDS,
@@ -112,7 +111,7 @@ describe('Boxes & Kitties bubble themes and automatic comic speech cues', () => 
         expect(classifyBubbleTone({ tag: 'narrate', role: 'gm', text: 'Thunder cracks above the harbour!' })).toBe('normal');
     });
 
-    test('classifies beats before pagination and preserves tone and exact text across split pages', () => {
+    test('classifies a long line by its whole text and keeps the text exact', () => {
         const longExclaim = `${'The bells are ringing across the harbour and the tide gate is jamming fast, '.repeat(6)}hurry!!`;
         const beats = beatsForLines([
             { tag: 'say', speaker: 'guard', text: longExclaim },
@@ -122,14 +121,6 @@ describe('Boxes & Kitties bubble themes and automatic comic speech cues', () => 
         expect(beats[0].tone).toBe('exclaim');
         expect(beats[1].tone).toBe('question');
         expect(beats[1].speakerName).toBe('Sir Bartholomew Whiskers the Third of Lantern Harbour');
-
-        const paged = paginateBeats(beats, { maxChars: 140 });
-        expect(paged.length).toBeGreaterThan(2);
-        const firstBeatPages = paged.filter(b => b.speakerId === beats[0].speakerId);
-        expect(firstBeatPages.length).toBeGreaterThan(1);
-        for (const page of firstBeatPages) {
-            expect(page.tone).toBe('exclaim');
-        }
-        expect(firstBeatPages.map(p => p.text).join(' ')).toContain('hurry!!');
+        expect(beats[0].text).toBe(longExclaim);
     });
 });

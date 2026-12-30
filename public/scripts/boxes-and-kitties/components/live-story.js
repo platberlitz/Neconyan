@@ -2,7 +2,8 @@ import { h } from '../ui.js';
 import { classifyBubbleToneDetail } from '../shared/bubble-tone.js';
 import { speakerBeat, speakerOf } from '../shared/beats.js';
 import { pendingPage } from '../views/story-pages.js';
-import { quoteSpeech, renderAside, renderBubble } from './bubble.js';
+import { unmark } from '../shared/narration-format.js';
+import { speechText, renderAside, renderBubble } from './bubble.js';
 
 const clean = value => (typeof value === 'string' ? value.trim() : '');
 const HEAD = ['tag', 'speaker', 'speakerName', 'expression'];
@@ -20,7 +21,12 @@ function syncTextInPlace(entry, text, kittyless) {
     const p = entry.textNode;
     if (!p) return;
     const beat = entry.beat;
-    const shown = (beat.tag === 'say' || beat.tag === 'player') && text.trim() ? quoteSpeech(text) : text;
+    const speech = (beat.tag === 'say' || beat.tag === 'player') && text.trim();
+    const plain = unmark(text, !entry.done);
+    // A long line goes on over more pages; its own node shows the part from `beat.from`.
+    const { text: words, wrap } = speech ? speechText(plain) : { text: plain };
+    const rest = words.slice(beat.from || 0);
+    const shown = wrap ? `‘${rest}’` : rest;
     const node = p.firstChild;
     if (node && node.nodeType === 3) {
         if (node.nodeValue !== shown) node.nodeValue = shown;
@@ -39,7 +45,7 @@ function syncTextInPlace(entry, text, kittyless) {
     }
     const detail = classifyBubbleToneDetail({ tag: beat.tag, role: beat.role, expression: beat.expression, text });
     const changed = detail.tone !== beat.tone || detail.mixed !== beat.toneMixed;
-    beat.text = text;
+    beat.text = plain;
     beat.tone = detail.tone;
     beat.toneMixed = detail.mixed;
     if (changed && entry.node) {
@@ -185,7 +191,7 @@ export function createLiveStoryController({ getView, kittyless = false, onChange
         return false;
     }
 
-    function buildPages({ view, state, battle, battleView, isOpeningWaiting, pendingRuling, shortReport, tray, names, rolledShown, setRolledShown, allBeats, pageLimit }) {
+    function buildPages({ view, state, battle, battleView, isOpeningWaiting, pendingRuling, shortReport, tray, names, rolledShown, setRolledShown, allBeats }) {
         if (!list.length) return null;
         const pages = [];
         const add = (cls, firstPrefix = null, dataset = null) => {
@@ -197,10 +203,11 @@ export function createLiveStoryController({ getView, kittyless = false, onChange
                 entry.copies = [];
                 const props = { class: `bk-page-inner ${cls} is-live${aside ? ' bk-page-inner--aside' : ''}`, 'data-i18n-ignore': 'true' };
                 if (dataset || aside) props.dataset = aside ? { ...dataset, bkAsideSide: beat.role === 'player' ? 'end' : 'start' } : dataset;
-                const body = aside ? renderAside(beat, main?.beat, { kittyless }, entry.node) : [entry.node];
-                if (aside && body[0]) main.copies.push(body[0]);
+                const contextBeat = aside ? main?.beat : null;
+                const body = aside ? renderAside(beat, contextBeat, { kittyless }, entry.node) : [entry.node];
+                if (contextBeat) main.copies.push(body[0]);
                 if (!aside) main = entry;
-                pages.push({ kind: 'beat', live: true, label: beat.speakerName, beat, node: h('div', props, [i === 0 ? firstPrefix : null, ...body].filter(Boolean)) });
+                pages.push({ kind: 'beat', live: true, label: beat.tag === 'narrate' ? 'Narration' : beat.speakerName, beat, contextBeat, kittyless, node: h('div', props, [i === 0 ? firstPrefix : null, ...body].filter(Boolean)) });
             });
         };
         if (battle && state.phase === 'narrating') {
@@ -208,12 +215,12 @@ export function createLiveStoryController({ getView, kittyless = false, onChange
             allBeats.push(...rBeats);
             for (const beat of rBeats) pages.push({ kind: 'beat', label: beat.speakerName, beat, node: h('div', { class: 'bk-page-inner bk-entry is-battle', 'data-i18n-ignore': 'true' }, [renderBubble(beat, { kittyless })]) });
             add('bk-entry is-battle');
-            const baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}:${pageLimit}`;
+            const baseKey = `battle:${battle.encounterId}:${battle.round}:${battle.report?.round || 0}`;
             return { pages, baseKey, contentKey: `${baseKey}:${state.phase}:live:${list.length}`, dockWorking: true };
         }
         if (isOpeningWaiting) {
             add('bk-opening');
-            const baseKey = `opening:${pageLimit}`;
+            const baseKey = 'opening';
             return { pages, baseKey, contentKey: `${baseKey}:live:${list.length}`, dockWorking: true };
         }
         const turns = Array.isArray(state.turns) ? state.turns : [];
@@ -228,14 +235,14 @@ export function createLiveStoryController({ getView, kittyless = false, onChange
             } else {
                 add('bk-entry', ruling, ds);
             }
-            const baseKey = `turn:${pendingRuling.n}:${pageLimit}`;
+            const baseKey = `turn:${pendingRuling.n}`;
             return { pages, baseKey, contentKey: `${baseKey}:${state.phase}:live:${list.length}`, dockWorking: state.phase === 'narrating' };
         }
         const isEnding = state.status === 'ending' || state.phase === 'ending';
         if (state.phase === 'narrating' || isEnding) {
             add('bk-entry');
             const turnNum = Number(state.turn) || (turns.reduce((m, t) => Math.max(m, Number(t.n) || 0), 0) + 1);
-            const baseKey = isEnding ? `epilogue:${pageLimit}` : `turn:${turnNum}:${pageLimit}`;
+            const baseKey = isEnding ? 'epilogue' : `turn:${turnNum}`;
             return { pages, baseKey, contentKey: `${baseKey}:${state.phase}:live:${list.length}`, dockWorking: true };
         }
         return null;

@@ -1,11 +1,11 @@
-/* global document */
+/* global document, getComputedStyle, requestAnimationFrame */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { createMewmoryProvider } from './mewmory-provider.js';
 import {
-    ROOT, goToSetupStep, layoutProblems, openMode, openStudioTab, press, waitForChoices,
+    ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openMode, openStudioTab, press, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 // Wave 1 LLM fixes, end to end against mock providers: the Storyteller profile
@@ -204,6 +204,8 @@ for (const device of ['phone', 'desktop']) {
             await expect(notice).toBeVisible({ timeout: 30000 });
             await expect(notice).toHaveAttribute('data-bk-notice', 'model_error');
             await expect(notice).toContainText(`The model returned an error (HTTP 429: ${RATE_LIMIT}), so the house template told this part.`);
+            await expect(notice.getByRole('button', { name: 'Retry' })).toBeVisible();
+            await expect(notice.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
             await expect(notice).not.toContainText('did not answer');
             const fits = await notice.evaluate(node => {
                 const text = node.querySelector('.bk-storyteller-notice-text');
@@ -216,6 +218,196 @@ for (const device of ['phone', 'desktop']) {
             await shot(page, `llm-error-${device}`);
         } finally {
             app.provider.mode.httpError = null;
+        }
+    });
+
+    test(`a typed action the house rules judged does not blame the story the model told on ${device}`, async ({ app }) => {
+        test.setTimeout(240000);
+        const phone = device === 'phone';
+        const story = storyReply([], 'Lanterns sway above the thistle court while the steward waits for your word.');
+        let checks = 0;
+        const isActionCheck = body => (body.messages || []).some(message => /Reply with valid JSON only\.|Return a single JSON object with classification/.test(String(message?.content || '')));
+        // Use the real provider-error path on the phone, and format rejection on desktop.
+        if (phone) {
+            app.provider.mode.httpError = body => {
+                if (!isActionCheck(body)) return null;
+                checks += 1;
+                return { status: 429, body: { error: { message: RATE_LIMIT, type: 'rate_limit' } } };
+            };
+        }
+        app.provider.mode.reply = body => {
+            const reply = story(body);
+            if (isActionCheck(body)) {
+                checks += 1;
+                reply.choices[0].message.content = 'Dusk settles over the hedge gate while the lamps come up one by one.';
+            }
+            return reply;
+        };
+        try {
+            const page = await openAccount(app, phone);
+            await pickCrown(page, phone);
+            await beginCrown(page, phone);
+            await goToChoicesPage(page, phone);
+            await press(page, page.locator(`${ROOT} ${phone ? '.bk-act-speak-pill' : '.bk-free-action-pill'}`).first(), phone);
+            await page.locator('#bk-free-action-input').fill('I crouch beside the garden gate and study the mud for footprints.');
+            await press(page, page.locator(`${ROOT} .bk-free-action-submit`), phone);
+
+            const notice = page.locator(`${ROOT} .bk-table-notice .bk-storyteller-notice`);
+            await expect(notice).toBeVisible({ timeout: 45000 });
+            await expect(notice.locator('.bk-storyteller-notice-step')).toHaveText('This action check');
+            await expect(notice.locator('.bk-storyteller-notice-text > span'))
+                .toHaveText(phone
+                    ? `The model returned an error (HTTP 429: ${RATE_LIMIT}), so the house rules judged your action.`
+                    : 'The reply did not follow the table rules. Tried: Current chat connection. The house rules judged your action.');
+            expect(checks).toBeGreaterThan(0);
+            await expect(page.locator(`${ROOT} .bk-story`)).toContainText('The garden lanterns dip toward the flagstones', { timeout: 45000 });
+            const told = await page.evaluate(async () => {
+                const { createApi } = await import('/scripts/boxes-and-kitties/api.js');
+                const api = createApi();
+                const overview = await api.overview();
+                return (await api.campaign(overview.active[0].id)).storyteller?.notice;
+            });
+            expect(told).toMatchObject({ step: 'action', reason: phone ? 'model_error' : 'checks_failed' });
+            await waitForChoices(page);
+            await expect(notice).toBeVisible();
+            const pager = page.locator(`${ROOT} .bk-story-pager`);
+            expect(await layoutProblems(page)).toEqual([]);
+            const dismiss = notice.getByRole('button', { name: 'Dismiss' });
+            await expect(dismiss).toBeInViewport({ ratio: 1 });
+            await expect(notice.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+            await shot(page, `action-check-${device}`);
+            await settleCssTransitions(page);
+            const withNotice = await pager.boundingBox();
+            // A notice that would cover a face takes the story's room instead of lying over the scene.
+            const inStory = await notice.evaluate(card => Boolean(card.closest('.bk-manuscript')));
+            const hostRoom = inStory ? await notice.evaluate(card => card.parentElement.getBoundingClientRect().height + (parseFloat(getComputedStyle(card.parentElement).marginBottom) || 0)) : 0;
+            const active = pager.locator('.bk-page[data-bk-active="true"]');
+            const pageWords = () => pager.evaluate(root => {
+                const page = node => {
+                    const out = [];
+                    // Story words only: the ruling and controls can share the page without changing what is being read.
+                    for (const line of node.querySelectorAll('.bk-bubble:not([data-bk-context]) .bk-bubble-text')) {
+                        const walker = document.createTreeWalker(line, 4 /* NodeFilter.SHOW_TEXT */, {
+                            acceptNode(text) {
+                                const holder = text.parentElement;
+                                if (!holder || holder.closest('[hidden], .bk-bubble-part, .bk-sr-only')) return 2 /* NodeFilter.FILTER_REJECT */;
+                                // A hidden page is only off screen; hidden words inside this page are not read.
+                                const hidden = holder.closest('[aria-hidden="true"]');
+                                if (hidden && hidden !== line.closest('.bk-page')) return 2 /* NodeFilter.FILTER_REJECT */;
+                                return 1 /* NodeFilter.FILTER_ACCEPT */;
+                            },
+                        });
+                        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+                            for (const word of (text.nodeValue || '').trim().split(/\s+/)) if (word) out.push(word);
+                        }
+                    }
+                    return out;
+                };
+                const pages = [...root.querySelectorAll('.bk-page:not(.bk-page--choices)')];
+                const current = root.querySelector('.bk-page[data-bk-active="true"]');
+                const split = pages.map(page);
+                const index = pages.indexOf(current);
+                const activeStart = index < 0 ? -1 : split.slice(0, index).reduce((sum, list) => sum + list.length, 0);
+                return {
+                    pageCount: pages.length,
+                    activeIndex: Number(current?.dataset.bkPageIndex),
+                    activeStart,
+                    active: index < 0 ? (current ? page(current) : []) : split[index],
+                    all: split.flat(),
+                };
+            });
+            const beforeWords = await pageWords();
+            // The unconstrained pager lies under the same page without its notice. Take it out and put it back in one layout pass before anything is clicked.
+            const natural = inStory ? await page.evaluate(() => {
+                const card = document.querySelector('#bk-root .bk-table-notice .bk-storyteller-notice');
+                const host = card?.parentElement;
+                const story = document.querySelector('#bk-root .bk-story-pager');
+                if (!host || !story) return null;
+                const parent = host.parentElement;
+                const next = host.nextSibling;
+                host.remove();
+                try {
+                    const { x, y, width, height } = story.getBoundingClientRect();
+                    return { x, y, width, height };
+                } finally {
+                    parent.insertBefore(host, next);
+                }
+            }) : null;
+            await expect(notice).toBeVisible();
+            await dismiss.focus();
+            const trace = await dismiss.evaluateHandle(button => {
+                const story = button.closest('.bk-table-view').querySelector('.bk-story-pager');
+                const result = { frames: [], done: false };
+                button.addEventListener('click', () => {
+                    const started = performance.now();
+                    const sample = time => {
+                        const { top, bottom, left, right } = story.getBoundingClientRect();
+                        result.frames.push({ top, bottom, left, right });
+                        if (time - started >= 250) result.done = true;
+                        else requestAnimationFrame(sample);
+                    };
+                    requestAnimationFrame(sample);
+                }, { once: true });
+                return result;
+            });
+            await dismiss.press('Enter');
+            await expect(notice).toHaveCount(0);
+            await expect(page.locator(`${ROOT} button:focus`).first()).toBeVisible();
+            await expect.poll(() => trace.evaluate(result => result.done)).toBe(true);
+            const frames = await trace.evaluate(result => result.frames);
+            await trace.dispose();
+            expect(frames.length).toBeGreaterThan(1);
+            expect(frames.every(frame => JSON.stringify(frame) === JSON.stringify(frames.at(-1))),
+                `Dismiss settles in one frame: ${JSON.stringify(frames)}`).toBe(true);
+            const after = await pager.boundingBox();
+            if (inStory) {
+                // Dismissing it restores the pager's own unconstrained size on the same page at once, without moving the words.
+                expect(natural, 'the notice is in the story column').not.toBeNull();
+                expect(natural.height, `the notice took room from the pager: ${JSON.stringify({ before: withNotice, room: hostRoom, natural })}`).toBeGreaterThan(withNotice.height + 1);
+                expect(natural.y).toBeLessThan(withNotice.y - 1);
+                expect(withNotice.y - natural.y).toBeLessThanOrEqual(hostRoom + 1);
+                expect(Math.abs((natural.y + natural.height) - (withNotice.y + withNotice.height)), 'the unconstrained pager keeps the same bottom edge').toBeLessThanOrEqual(1);
+                expect(Math.abs(after.x - natural.x), `the dismissed pager keeps its place: ${JSON.stringify({ natural, after })}`).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.y - natural.y), `the dismissed pager has no gap above it: ${JSON.stringify({ natural, after })}`).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.width - natural.width)).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.height - natural.height), `the dismissed pager reaches its natural height: ${JSON.stringify({ natural, after })}`).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.x - withNotice.x)).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.width - withNotice.width)).toBeLessThanOrEqual(1);
+            } else expect(after).toEqual(withNotice);
+            await expect(active).toBeVisible();
+            const afterWords = await pageWords();
+            expect(beforeWords.all.length, 'the story holds its words').toBeGreaterThan(0);
+            expect(beforeWords.active.length, 'the reading page holds story words').toBeGreaterThan(0);
+            expect(beforeWords.activeStart, 'the reading page is one of the story pages').toBeGreaterThanOrEqual(0);
+            expect(afterWords.all, 'dismissing keeps every story word once and in order').toEqual(beforeWords.all);
+            expect(afterWords.activeStart, 'the active page still starts at the same words').toBe(beforeWords.activeStart);
+            if (!inStory) {
+                expect(afterWords.active, 'dismissing an overlay notice leaves the reading words exact and whole').toEqual(beforeWords.active);
+            } else {
+                expect(afterWords.active.slice(0, beforeWords.active.length), 'the reading words stay uninterrupted and in order').toEqual(beforeWords.active);
+                const added = afterWords.active.slice(beforeWords.active.length);
+                const next = afterWords.all.slice(beforeWords.activeStart + beforeWords.active.length, beforeWords.activeStart + afterWords.active.length);
+                expect(added, 'words added to the page are exactly the next words of the turn').toEqual(next);
+            }
+            await goToChoicesPage(page, phone);
+            await waitForChoices(page);
+            await expect(notice).toHaveCount(0);
+            if (phone) {
+                app.provider.mode.httpError = body => isActionCheck(body)
+                    ? { status: 503, body: { error: { message: 'Fixture connection unavailable' } } }
+                    : null;
+                await press(page, page.locator(`${ROOT} .bk-act-speak-pill`).first(), phone);
+                await page.locator('#bk-free-action-input').fill('I study the hinges on the garden gate for scratches.');
+                await press(page, page.locator(`${ROOT} .bk-free-action-submit`), phone);
+                await expect(notice).toBeVisible({ timeout: 45000 });
+                await expect(notice.locator('.bk-storyteller-notice-step')).toHaveText('This action check');
+                await expect(notice.locator('.bk-storyteller-notice-text > span')).toContainText(/the house rules judged your action\./i);
+                await press(page, notice.getByRole('button', { name: 'Dismiss' }), phone);
+                await expect(notice).toHaveCount(0);
+            }
+        } finally {
+            app.provider.mode.httpError = null;
+            app.provider.mode.reply = null;
         }
     });
 }
