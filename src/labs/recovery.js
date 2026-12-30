@@ -33,7 +33,8 @@ export function recoverLabPublication(base, key) {
     const found = evidence(base, key);
     if (!found) throw labError('No interrupted local publication with saved recovery evidence was found.');
     if (found.receipt) {
-        finishLabJob(found.context, found.receipt.result);
+        // The work is already published, so its completion is written even when the store has no spare room.
+        finishLabJob(found.context, found.receipt.result, { roomHeld: true });
     } else {
         // Do not clear provider uncertainty. These handlers only finish their recorded local writes.
         updateJob(base.directories, found.context.job.id, current => {

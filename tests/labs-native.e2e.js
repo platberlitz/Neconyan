@@ -390,6 +390,24 @@ for (const phone of [false, true]) {
     });
 }
 
+test('desktop a damaged suite file does not block the next one', async ({ app }) => {
+    const account = await app.account({ phone: false });
+    await seedPrompting(account);
+    const page = await openPrompting(account, 'Settings');
+    const panel = page.locator('.sbpl-settings-tab');
+    await expect(panel.getByLabel('Suite', { exact: true })).toContainText('Moon suite');
+    await panel.getByLabel('Suite', { exact: true }).selectOption('moon-suite');
+    const exported = await accepted(page, () => panel.getByRole('button', { name: 'Export suite', exact: true }).click(), 'prompting.transfer');
+    await account.settled(exported.job.id);
+    const file = await (await account.context.request.get(`${app.url}/api/labs/records/${exported.record.key}`)).json();
+    const choose = text => accepted(page, () => panel.getByLabel('Suite file to import').setInputFiles({ name: 'moon.json', mimeType: 'application/json', buffer: Buffer.from(text) }), 'prompting.transfer');
+    await choose('{ damaged');
+    await expect(panel).toContainText('That file could not be imported');
+    const good = await choose(file.result.text);
+    await account.settled(good.job.id);
+    await expect(panel).toContainText(/Imported '.*' and its saved test definitions/);
+});
+
 for (const phone of [false, true]) test(`${phone ? 'phone' : 'desktop'} Distiller retains closed-page proposals and separately applies reviewed entries`, async ({ app, browser }) => {
     const account = await app.account({ phone });
     await account.post('/api/worldinfo/edit', { name: 'Garden', data: book });
