@@ -82,10 +82,10 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     };
 
     /** A head estimated from the drawing's outline ends well above the real chin. */
-    const faceOf = ({ slot, head }) => {
+    const faceOf = ({ slot, head, initials = false }) => {
         const box = slot.getBoundingClientRect();
         const [x, y, size] = HEAD_VARS.map(name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0);
-        const [wide, tall] = head?.guess ? [0.375, 1.25] : [0.3, 0.85];
+        const [wide, tall] = initials ? [0.5, 1] : head?.guess ? [0.375, 1.25] : [0.3, 0.85];
         return { left: box.left + x - size * wide, right: box.left + x + size * wide, top: box.top + y, bottom: box.top + y + size * tall, chin: box.top + y + size * (head?.chin ?? (head?.guess ? tall : 1)) };
     };
 
@@ -162,12 +162,21 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     };
 
     /** Move only covered labels around the painted art, keeping its size and layer. */
-    const clearPaintedLabels = (writing, bleed = false) => {
+    const clearPaintedLabels = (writing, bleed = false, jobs = []) => {
         const visible = node => shown(node) && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0;
         const art = [...stage.querySelectorAll('.bk-crest, .bk-stage-crest')].filter(visible).map(node => node.getBoundingClientRect());
         for (const slot of slots.filter(visible)) {
+            const initials = slot.dataset.bkFit === 'initials';
+            if (bleed && initials) art.push(faceOf({ slot, initials: true }));
             const img = slot.querySelector('img');
             if (!img || !ready(img) || !visible(img)) continue;
+            if (bleed && !initials && slot.dataset.bkFit === 'head') {
+                const job = jobs.find(entry => entry.slot === slot);
+                if (job) {
+                    const face = faceOf({ slot, head: job.head });
+                    art.push({ ...face, bottom: Math.max(face.bottom, face.chin) });
+                }
+            }
             const box = img.getBoundingClientRect();
             const rows = slot.dataset.bkCutout === 'true' && readImageBounds(img, img.src).rows;
             if (!rows) {
@@ -478,8 +487,8 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const phantomPhone = phone && layout === 'phantom-stage' && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
         if (phantomPhone) {
             clearNames(jobs, writing);
-            clearPaintedLabels(phantomWriting, true);
-        } else if ((!shortTactical && !phantomWriting) || !clearPaintedLabels(phantomWriting, false)) clearNames(jobs, writing);
+            clearPaintedLabels(phantomWriting, true, jobs);
+        } else if ((!shortTactical && !phantomWriting) || !clearPaintedLabels(phantomWriting, false, jobs)) clearNames(jobs, writing);
         const moveTiles = narrowPortrait && layout === 'casebook-column';
         clearPartyFaces(moveTiles ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [], moveTiles);
         markFaces(jobs, phone, layout);

@@ -14,15 +14,14 @@ const DRIFT = Object.freeze({
     'falling-out': 'Falling out',
 });
 const SEEN_KEY = 'bk-bonds-seen';
-/** As long as the chip's own animation. */
 const CHIP_MS = 4200;
 const simple = () => document.documentElement.classList.contains('neconyan-simple-mode');
 const signed = amount => (amount > 0 ? `+${amount}` : `−${Math.abs(amount)}`);
 
-/** The name people use: the one in quotes when there is one, as in Tobias 'Toby' Penhallow. */
+/** The name people use: a quoted nickname, else the first name. */
 const shortName = name => name.match(/['‘"“]([^'’"”]+)['’"”]\s/)?.[1] ?? name.split(' ')[0];
 
-/** Why somebody's story cannot be followed yet (`brief`: only that it cannot), or null when it can, or when they have not been met. */
+/** Why somebody's story is closed for now, or null. */
 export function closedStory({ cast }, { npc, closed }, brief = false) {
     const names = [npc, ...closed ?? []].map(id => cast.find(entry => entry.id === id)?.name).filter(Boolean).map(shortName);
     if (!closed || names.length <= closed.length) return null;
@@ -34,9 +33,7 @@ export function closedStory({ cast }, { npc, closed }, brief = false) {
 /**
  * The Bonds page of a kamige, with its tab, its switch in the desktop bar, and
  * what the story shows when a bond moves: a chip, the reason, a stage card.
- * @param {{element: HTMLElement, topbar: HTMLElement, folio: HTMLElement, host: HTMLElement, tabs: HTMLElement[],
- *   setTab: (id: string) => void, view: () => object, api: object, update: (view: object) => void,
- *   cue: (name: string) => void, say: (text: string) => void}} table
+ * @param {object} table element, topbar, folio, host, tabs, setTab, view, api, update, cue, say
  */
 export function mountBonds({ element, topbar, folio, host, tabs, setTab, view, api, update, cue, say }) {
     const kamige = () => view().state.kamige;
