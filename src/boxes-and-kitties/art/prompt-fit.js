@@ -1,6 +1,7 @@
 import { getPixaiModelFamily } from '../../../public/scripts/extensions/quick-image-gen/lib/pixai.js';
 import { ART_INSTRUCTIONS_MAX_CHARS, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS } from '../rules/constants.js';
 import { StoreError } from '../store/paths.js';
+import { LETTERING_LINE } from './picture-words.js';
 
 // Fits Workshop art cues, appearance data and negatives into what the image
 // provider accepts, so the player's own cues are never the part that is lost.
@@ -120,52 +121,20 @@ export function assemblePrompt({ before = [], details = '', wrap = text => text,
     return { prompt: join(wrap(squeezed)), fit };
 }
 
-export const DRAFT_POSITIVE_MAX_CHARS = 600;
 export const DRAFT_COMPLETE_MAX_CHARS = 2400;
 export const DRAFT_EXPRESSION_MAX_CHARS = 220;
 export const DRAFT_NEGATIVE_MAX_CHARS = 400;
+export const LOOK_MAX_CHARS = 600;
 
-/** The Text AI's art direction, kept on its own line after the player's own cues. */
-export function draftLine(draft) {
-    const text = flat(draft?.positive, DRAFT_POSITIVE_MAX_CHARS);
-    return text ? `Art direction drafted from those cues: ${ended(text)}` : '';
-}
-
-/**
- * Builds the complete sprite prompt from a Text AI draft without tacking raw
- * character cards, interview text or scaffolding back onto the drafted words.
- */
-export function composeDraftPrompt({ draft, expression = 'neutral', editMode = false, keySpec = '', safe = false, limit = 0 }) {
-    const base = flat(draft?.positive, DRAFT_COMPLETE_MAX_CHARS);
-    const lowerBase = base.toLowerCase();
-    const mood = flat(expression || 'neutral', 40) || 'neutral';
-    const facePose = flat(draft?.expressions?.[mood], DRAFT_EXPRESSION_MAX_CHARS);
-    const prefix = [];
-    if (editMode && !/\breference\b/i.test(base)) {
-        prefix.push('Keep the exact character identity, outfit, colours and proportions from the attached reference sprite.');
-    }
-    const suffix = [];
-    if (safe && !/(?:fully clothed|safe[\s-]for[\s-]work|\bsfw\b|opaque clothing)/i.test(base)) {
-        suffix.push(SAFE_CLOTHING_LINE);
-    }
-    if (facePose) {
-        suffix.push(`Expression and pose: ${ended(facePose)}`);
-    } else {
-        suffix.push(`Expression and pose: clearly ${mood}.`);
-    }
-    if (!editMode && !/(?:head to toe|full[\s-]figure|full body|both feet)/i.test(lowerBase)) {
-        suffix.push('Show the whole standing figure from head to toe with both feet in frame, centred.');
-    }
-    const keyHex = keySpec.match(/#(?:00ff00|ff00ff)/i)?.[0]?.toLowerCase() || '';
-    if (keySpec && !(keyHex ? lowerBase.includes(keyHex) : /chroma[\s-]key/i.test(lowerBase))) {
-        suffix.push(`Isolated against a ${keySpec} with crisp clean silhouette edges, no floor, no cast shadows, no gradients, no scenery and no text.`);
-    }
-    const join = body => [...prefix, ended(body), ...suffix].filter(Boolean).join(' ');
+/** Puts written words between lines that must arrive; only the written words are ever shortened. */
+export function wrapWritten({ before = [], text = '', after = [], limit = 0 }) {
+    const base = flat(text, DRAFT_COMPLETE_MAX_CHARS);
+    const join = body => [...before, ended(body), ...after].filter(Boolean).join(' ');
     let prompt = join(base);
     let trimmed = false;
     if (limit && prompt.length > limit) {
         const bare = join('');
-        const room = Math.max(0, limit - bare.length - 1);
+        const room = Math.max(0, limit - bare.length - 2);
         prompt = room ? join(base.slice(0, room).trim()) : bare.slice(0, limit).trim();
         trimmed = true;
     }
@@ -173,6 +142,35 @@ export function composeDraftPrompt({ draft, expression = 'neutral', editMode = f
         prompt,
         fit: { limit: limit || null, appearanceChars: 0, appearanceKeptChars: 0, trimmed, drafted: true },
     };
+}
+
+/**
+ * Builds the complete sprite prompt round the written words. The person's
+ * look, the player's cues and the cut-out rules are added here, so they are
+ * the same from picture to picture whatever the model wrote.
+ */
+export function composeDraftPrompt({ draft, expression = 'neutral', editMode = false, identityLine = '', keySpec = '', safe = false, cues = '', wearing = '', limit = 0 }) {
+    const base = flat(draft?.positive, DRAFT_COMPLETE_MAX_CHARS);
+    const look = flat(draft?.look, LOOK_MAX_CHARS * 2);
+    const mood = flat(expression || 'neutral', 40) || 'neutral';
+    const facePose = flat(draft?.expressions?.[mood], DRAFT_EXPRESSION_MAX_CHARS);
+    return wrapWritten({
+        before: [identityLine || (editMode
+            ? 'Keep the exact character identity, outfit, colours and proportions from the attached reference sprite.'
+            : '')],
+        text: base,
+        after: [
+            look ? `Appearance: ${ended(look)}` : '',
+            wearing ? `Outfit details: ${ended(wearing)}` : '',
+            cueLine(cues),
+            safe ? SAFE_CLOTHING_LINE : '',
+            facePose ? `Expression and pose: ${ended(facePose)}` : `Expression and pose: clearly ${mood}.`,
+            'Show the whole standing figure from head to toe with both feet in frame, centred.',
+            keySpec ? `Isolated against a ${keySpec} with crisp clean silhouette edges, no floor, no cast shadows, no gradients and no scenery.` : '',
+            LETTERING_LINE,
+        ],
+        limit,
+    });
 }
 
 /**

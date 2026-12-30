@@ -10,12 +10,10 @@ import { setConfigFilePath } from '../src/util.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
-const { DRAFT_MIN_OUTPUT_TOKENS } = await import('../src/boxes-and-kitties/art/draft.js');
 const { buildPixaiImageRequestFromSettings, createPixaiTask, PIXAI_CREATE_URL } = await import('../public/scripts/extensions/quick-image-gen/lib/pixai.js');
 const { composeDraftPrompt } = await import('../src/boxes-and-kitties/art/prompt-fit.js');
 const { cleanDescriptionData, MAX_DRAFT_APPEARANCE_CHARS } = await import('../src/boxes-and-kitties/art/qig.js');
-const { beginCampaign, rememberDirectories, testing, workshopGenerate, workshopJobs, workshopPreview, workshopRoster } = await import('../src/boxes-and-kitties/service.js');
-const { captureGenerationBinding } = await import('../src/generation/profiles.js');
+const { beginCampaign, getSettings, putSettings, rememberDirectories, testing, workshopGenerate, workshopJobs, workshopPreview, workshopRoster } = await import('../src/boxes-and-kitties/service.js');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
 const STYLE_CUE = 'Anime, flat colouring, Trigger style, adorable, cel-shaded, elaborate lighting, completely sfw';
@@ -25,8 +23,9 @@ const LONG_INTERVIEW = [
     'LATE-VISUAL-OUTFIT-SENTINEL: emerald pleated cloak, round brass spectacles, high-collared cream blouse, dark wool skirt and leather satchel.',
 ].join('\n');
 
-const SYNTHETIC_DRAFT = JSON.stringify({
-    positive: 'Adorable anime character sprite in bold Trigger-inspired cel-shaded flat colouring with crisp ink outlines and elaborate rim lighting, wearing a high-collared cream blouse, emerald pleated cloak fastened at the throat, dark wool skirt, velvet beret, round brass spectacles and leather satchel, standing full figure from head to toe with both feet in frame against a solid flat pure bright chroma-key magenta (#FF00FF) backdrop',
+const LOOK = 'high-collared cream blouse, emerald pleated cloak fastened at the throat, dark wool skirt, velvet beret, round brass spectacles and leather satchel';
+const WRITTEN = Object.freeze({
+    prompt: 'Adorable anime rendering in bold Trigger-inspired cel-shaded flat colouring with crisp ink outlines and elaborate rim lighting',
     negative: 'cleavage, bare midriff, nsfw, scenic background, floor shadows, text, watermark',
     expressions: {
         neutral: 'relaxed upright stance, hands resting at the satchel strap, calm friendly gaze',
@@ -43,10 +42,19 @@ const PIXAI_BASE = Object.freeze({
     pixaiMode: 'standard',
     pixaiPromptHelper: 'disable',
     negativePrompt: 'QIG-NEGATIVE-SENTINEL',
-    llmOverrideEnabled: true,
-    llmOverrideProfileId: 'image-text-ai',
-    llmOverrideMaxTokens: 4000,
 });
+
+/** The Picture prompts model answers with looks for exactly the people it was asked about. */
+function writtenReply(body, fields) {
+    const asked = body.messages ? body.messages.map(message => message.content).join('\n') : body.prompt;
+    const names = [...(/"looks": \{([^}]*)\}/.exec(asked.split('Reply with one JSON object').at(-1))?.[1] ?? '').matchAll(/"([^"]+)": "\.\.\."/g)].map(match => match[1]);
+    return JSON.stringify({ ...fields, looks: Object.fromEntries(names.map(name => [name, LOOK])) });
+}
+
+async function choosePicturePrompts(root) {
+    const { revision } = await getSettings(root);
+    await putSettings(root, { revision, patch: { picturePrompts: { primary: { kind: 'profile', profileId: 'image-text-ai' }, fallbacks: [] } } });
+}
 
 function createDirectories(root) {
     const dirs = {
@@ -81,7 +89,7 @@ async function startMockProvider(t, handler) {
     return { url: `http://127.0.0.1:${server.address().port}`, requests };
 }
 
-function setupAccount(t, { profiles, qigSettings = PIXAI_BASE, cmEnabled = true, personaDescription = LONG_INTERVIEW } = {}) {
+async function setupAccount(t, { profiles, qigSettings = PIXAI_BASE, cmEnabled = true, personaDescription = LONG_INTERVIEW } = {}) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'bk-ws-no-preset-'));
     const directories = createDirectories(root);
     const images = [];
@@ -135,6 +143,7 @@ function setupAccount(t, { profiles, qigSettings = PIXAI_BASE, cmEnabled = true,
             return { bytes: PNG };
         },
     });
+    if (profiles.length) await choosePicturePrompts(root);
     t.after(async () => {
         testing.setQig(null);
         testing.setGenerationModules(null);
@@ -152,364 +161,174 @@ async function settle(root, campaignId = '') {
     }
 }
 
-for (const presetCase of [
-    { name: 'absent preset', apply: p => { delete p.preset; } },
-    { name: 'blank preset', apply: p => { p.preset = ''; } },
-    { name: 'UI <None> sentinel preset', apply: p => { p.preset = '<None>'; } },
-    { name: 'deleted preset', apply: p => { p.preset = 'Removed Preset Name'; } },
-]) {
-    test(`Chat Completion draft succeeds with ${presetCase.name} (and deleted QIG override preset) without mutating profile`, async t => {
-        const mock = await startMockProvider(t, () => ({ json: { choices: [{ message: { content: SYNTHETIC_DRAFT } }] } }));
-        const profile = {
-            id: 'image-text-ai',
-            name: 'Image Text AI',
-            mode: 'cc',
-            api: 'custom',
-            'api-url': `${mock.url}/v1`,
-            model: 'mock-chat-drafter',
-            exclude: [],
-        };
-        presetCase.apply(profile);
-        const { root, settingsPath } = setupAccount(t, {
-            profiles: [profile],
-            qigSettings: { ...PIXAI_BASE, llmOverridePreset: 'Deleted Override Preset' },
+const chatReply = ({ body }) => ({ json: { choices: [{ message: { content: writtenReply(body ?? { prompt: '' }, WRITTEN) } }] } });
+const textReply = ({ body }) => ({ json: { choices: [{ text: writtenReply(body ?? { prompt: '' }, WRITTEN) }] } });
+const writersOf = mock => mock.requests.filter(request => request.method === 'POST' && JSON.stringify(request.body).includes('Write the prompt for an image model'));
+const SYNTH = Object.freeze({ kind: 'character', owner: 'synth.png', name: 'Synth' });
+const chatProfile = (mock, extra = {}) => ({ id: 'image-text-ai', name: 'Image Text AI', mode: 'cc', api: 'custom', 'api-url': `${mock.url}/v1`, model: 'mock-chat-drafter', exclude: [], ...extra });
+const textProfile = (mock, extra = {}) => ({ id: 'image-text-ai', name: 'Image Text AI (Text)', mode: 'tc', api: 'ooba', 'api-url': mock.url, model: 'mock-text-drafter', exclude: [], ...extra });
+
+for (const [name, preset] of [['absent preset', {}], ['blank preset', { preset: '' }]]) {
+    for (const [kind, profileOf, reply] of [['Chat', chatProfile, chatReply], ['Text', textProfile, textReply]]) {
+        test(`${kind} Completion writes a prompt with ${name} and leaves the profile alone`, async t => {
+            const mock = await startMockProvider(t, reply);
+            const { root, settingsPath } = await setupAccount(t, { profiles: [profileOf(mock, preset)] });
+            const before = fs.readFileSync(settingsPath, 'utf8');
+            const preview = await workshopPreview(root, { target: SYNTH, expressions: ['neutral', 'pleased'], details: STYLE_CUE, mode: 'draft' });
+            assert.equal(writersOf(mock).length, 1);
+            assert.equal(preview.draft?.requests, 1, preview.note);
+            assert.equal(preview.faces.length, 2);
+            assert.equal(fs.readFileSync(settingsPath, 'utf8'), before);
         });
-        const beforeSettings = fs.readFileSync(settingsPath, 'utf8');
-
-        const preview = await workshopPreview(root, {
-            target: { kind: 'character', owner: 'synth.png', name: 'Synth' },
-            expressions: ['neutral', 'pleased'],
-            details: STYLE_CUE,
-            mode: 'draft',
-        });
-
-        assert.equal(mock.requests.length, 1);
-        assert.equal(mock.requests[0].body.max_tokens, DRAFT_MIN_OUTPUT_TOKENS);
-        assert.equal(preview.draft.requests, 1);
-        assert.equal(preview.faces.length, 2);
-        assert.equal(fs.readFileSync(settingsPath, 'utf8'), beforeSettings, 'persisted profile is untouched');
-    });
-
-    test(`Text Completion draft succeeds with ${presetCase.name} without mutating profile`, async t => {
-        const mock = await startMockProvider(t, () => ({ json: { choices: [{ text: SYNTHETIC_DRAFT }] } }));
-        const profile = {
-            id: 'image-text-ai',
-            name: 'Image Text AI (Text)',
-            mode: 'tc',
-            api: 'ooba',
-            'api-url': mock.url,
-            model: 'mock-text-drafter',
-            exclude: [],
-        };
-        presetCase.apply(profile);
-        const { root, settingsPath } = setupAccount(t, { profiles: [profile] });
-        const beforeSettings = fs.readFileSync(settingsPath, 'utf8');
-
-        const preview = await workshopPreview(root, {
-            target: { kind: 'character', owner: 'synth.png', name: 'Synth' },
-            expressions: ['neutral'],
-            details: STYLE_CUE,
-            mode: 'draft',
-        });
-
-        assert.equal(mock.requests.length, 1);
-        assert.equal(mock.requests[0].url, '/v1/completions');
-        assert.equal(mock.requests[0].body.max_tokens, DRAFT_MIN_OUTPUT_TOKENS);
-        assert.equal(preview.draft.requests, 1);
-        assert.equal(fs.readFileSync(settingsPath, 'utf8'), beforeSettings, 'persisted profile is untouched');
-    });
+    }
 }
 
-test('normal profile resolver keeps preset validation while genuine errors stay visible with single punctuation', async t => {
-    const mock = await startMockProvider(t, () => ({ json: { choices: [{ message: { content: SYNTHETIC_DRAFT } }] } }));
-    const deletedPresetProfile = {
-        id: 'image-text-ai',
-        name: 'Bad Preset',
-        mode: 'cc',
-        api: 'custom',
-        'api-url': `${mock.url}/v1`,
-        model: 'mock-chat-drafter',
-        preset: 'Removed Preset Name',
-    };
-    const { root, directories } = setupAccount(t, { profiles: [deletedPresetProfile] });
-    assert.throws(
-        () => captureGenerationBinding(directories, { kind: 'profile', profileId: 'image-text-ai' }),
-        /completion preset no longer exists/i,
-    );
-
-    // Missing model stays visible with single punctuation (no doubled '..').
-    const noModel = setupAccount(t, {
-        profiles: [{ id: 'image-text-ai', name: 'No Model', mode: 'cc', api: 'custom', 'api-url': `${mock.url}/v1`, model: '' }],
-    });
-    await assert.rejects(
-        () => workshopPreview(noModel.root, { target: { kind: 'character', owner: 'x.png', name: 'X' }, expressions: ['neutral'], details: STYLE_CUE, mode: 'draft' }),
-        err => err.status === 409 && err.code === 'draft_unavailable' && !/\.\./.test(err.message) && /model/i.test(err.message),
-    );
-
-    // Disabled Connection Manager stays visible with single punctuation.
-    const disabled = setupAccount(t, { profiles: [deletedPresetProfile], cmEnabled: false });
-    await assert.rejects(
-        () => workshopPreview(disabled.root, { target: { kind: 'character', owner: 'x.png', name: 'X' }, expressions: ['neutral'], details: STYLE_CUE, mode: 'draft' }),
-        err => err.status === 409 && err.code === 'draft_unavailable' && !/\.\./.test(err.message) && /disabled/i.test(err.message),
-    );
-
-    // Missing profile reports null draft label and rejects direct draft preview cleanly.
-    const missing = setupAccount(t, { profiles: [] });
-    assert.equal((await workshopRoster(missing.root, {})).qig.draft, null);
-    await assert.rejects(
-        () => workshopPreview(missing.root, { target: { kind: 'character', owner: 'x.png', name: 'X' }, expressions: ['neutral'], details: STYLE_CUE, mode: 'draft' }),
-        err => err.status === 409 && err.code === 'draft_unavailable' && !/\.\./.test(err.message),
-    );
-    assert.equal(mock.requests.length, 0);
-    assert.ok(root);
+test('a profile that cannot be used gives its own reason and the standard prompt', async t => {
+    const mock = await startMockProvider(t, chatReply);
+    const cases = [
+        [{ profiles: [chatProfile(mock, { preset: 'Removed Preset Name' })] }, /preset no longer exists/i],
+        [{ profiles: [chatProfile(mock, { model: '' })] }, /model/i],
+        [{ profiles: [chatProfile(mock)], cmEnabled: false }, /disabled/i],
+    ];
+    for (const [setup, reason] of cases) {
+        const { root } = await setupAccount(t, setup);
+        const preview = await workshopPreview(root, { target: SYNTH, expressions: ['neutral'], details: STYLE_CUE, mode: 'draft' });
+        assert.equal(preview.draft, null);
+        assert.match(preview.note, reason);
+        assert.doesNotMatch(preview.note, /\.\.|\.\)/, 'single punctuation');
+        assert.ok(preview.faces[0].prompt.includes(STYLE_CUE));
+    }
+    const missing = await setupAccount(t, { profiles: [] });
+    const none = await workshopPreview(missing.root, { target: SYNTH, expressions: ['neutral'], details: STYLE_CUE, mode: 'draft' });
+    assert.match(none.note, /no text model is connected/);
+    assert.equal(writersOf(mock).length, 0);
 });
 
-test('long synthetic interview: late visual trait & chosen note reach Text AI when shared, never tacked raw onto preview or image payload', async t => {
-    const mock = await startMockProvider(t, () => ({ json: { choices: [{ message: { content: SYNTHETIC_DRAFT } }] } }));
-    const { root, images } = setupAccount(t, {
-        profiles: [{
-            id: 'image-text-ai',
-            name: 'Image Text AI',
-            mode: 'cc',
-            api: 'custom',
-            'api-url': `${mock.url}/v1`,
-            model: 'mock-chat-drafter',
-            preset: '<None>',
-        }],
-    });
-    const note = { id: 'cloak', name: 'Cloak Note' };
+const RAW = /INTERVIEW-Q-SENTINEL|DIALOGUE-FEAR-SENTINEL|LATE-VISUAL-OUTFIT-SENTINEL|CHOSEN-NOTE-SENTINEL/;
 
-    const roster = await workshopRoster(root, {});
-    const hero = roster.groups.flatMap(g => g.people).find(p => p.lib?.kind === 'persona');
-    assert.ok(hero, 'persona appears in Workshop roster');
-    const target = { ...hero.lib, name: hero.name, noteId: note.id };
+async function heroTarget(root) {
+    const hero = (await workshopRoster(root, {})).groups.flatMap(group => group.people).find(person => person.lib?.kind === 'persona');
+    assert.ok(hero, 'the Persona is in the Workshop');
+    return { ...hero.lib, name: hero.name, noteId: 'cloak' };
+}
 
-    // 1. Privacy off: interview and notes are NOT sent to Text AI; text-only PixAI gets no reference wording.
-    const privOff = await workshopPreview(root, { target, expressions: ['neutral', 'pleased'], details: STYLE_CUE, mode: 'draft', context: false });
-    const offInput = JSON.stringify(mock.requests[0].body.messages);
-    assert.doesNotMatch(offInput, /INTERVIEW-Q-SENTINEL|DIALOGUE-FEAR-SENTINEL|LATE-VISUAL-OUTFIT-SENTINEL|CHOSEN-NOTE-SENTINEL|UNRELATED-NOTE-SENTINEL/);
-    assert.match(offInput, /Reference image: none \(text-only image request\)/i);
-    assert.equal(privOff.textOnly, true);
-    assert.equal(privOff.draft.appearanceChars, 0);
-
-    // 2. Privacy on (Review cancel): late visual trait (>4000 chars in) and chosen note DO reach Text AI.
-    const privOn = await workshopPreview(root, { target, expressions: ['neutral', 'pleased', 'grim'], details: STYLE_CUE, mode: 'draft', context: true });
-    const onInput = JSON.stringify(mock.requests[1].body.messages);
-    assert.ok(privOn.draft.appearanceChars > 4000, `expected >4000 appearance chars, got ${privOn.draft.appearanceChars}`);
-    assert.match(onInput, /LATE-VISUAL-OUTFIT-SENTINEL/, 'late visual detail survives beyond 3600 chars');
-    assert.match(onInput, /CHOSEN-NOTE-SENTINEL/, 'chosen Scenario Note reaches Text AI');
-    assert.doesNotMatch(onInput, /UNRELATED-NOTE-SENTINEL/, 'unrelated note stays private');
-    assert.equal(images.length, 0, 'Review cancel charges zero images');
-
-    for (const face of privOn.faces) {
+test('long appearance notes always reach the writer, whatever an old browser tab says, and never the picture prompt raw', async t => {
+    const mock = await startMockProvider(t, chatReply);
+    const { root, images } = await setupAccount(t, { profiles: [chatProfile(mock)] });
+    const target = await heroTarget(root);
+    const expressions = ['neutral', 'pleased', 'grim'];
+    const review = await workshopPreview(root, { target, expressions, details: STYLE_CUE, mode: 'draft', context: false });
+    const sent = JSON.stringify(writersOf(mock)[0].body.messages);
+    assert.match(sent, /LATE-VISUAL-OUTFIT-SENTINEL/, 'a late detail survives');
+    assert.match(sent, /CHOSEN-NOTE-SENTINEL/);
+    assert.doesNotMatch(sent, /UNRELATED-NOTE-SENTINEL|hero\.png/);
+    assert.ok(review.draft.appearanceChars > 4000);
+    assert.equal(images.length, 0);
+    for (const face of review.faces) {
         assert.match(face.prompt, /emerald pleated cloak/);
-        assert.match(face.prompt, /round brass spectacles/);
-        assert.match(face.prompt, /velvet beret/);
         assert.match(face.prompt, /#FF00FF/);
-        assert.doesNotMatch(face.prompt, /INTERVIEW-Q-SENTINEL|DIALOGUE-FEAR-SENTINEL|LATE-VISUAL-OUTFIT-SENTINEL|CHOSEN-NOTE-SENTINEL/);
-        assert.doesNotMatch(face.prompt, /Character appearance data|Art cues from the player|Art direction drafted from those cues/);
-        assert.doesNotMatch(face.prompt, /reference sprite/i, 'text-only PixAI never pretends a reference is attached');
+        assert.doesNotMatch(face.prompt, RAW);
+        assert.doesNotMatch(face.prompt, /reference sprite/i, 'a text-only service is never told about a reference');
     }
 
-    // 3. Review edit + approve in Library: edited prompt goes verbatim with zero raw card behind it.
-    const approved = Object.fromEntries(privOn.faces.map(f => [f.expression, { prompt: `${f.prompt} brass compass`, negative: f.negative }]));
-    await workshopGenerate(root, { target, expressions: ['neutral', 'pleased', 'grim'], details: STYLE_CUE, prompts: approved, requestId: 'review-edit-1' });
+    const approved = Object.fromEntries(review.faces.map(face => [face.expression, { prompt: `${face.prompt} brass compass`, negative: face.negative }]));
+    await workshopGenerate(root, { target, expressions, details: STYLE_CUE, prompts: approved, requestId: 'review-edit-1' });
     await settle(root);
-    assert.equal(mock.requests.length, 2, 'approve does not draft a second time');
+    assert.equal(writersOf(mock).length, 1);
     assert.equal(images.length, 3);
-    for (const call of images) {
-        assert.ok(call.prompt.endsWith('brass compass'));
-        assert.doesNotMatch(call.prompt, /INTERVIEW-Q-SENTINEL|DIALOGUE-FEAR-SENTINEL|Character appearance data|reference sprite/i);
-    }
+    assert.ok(images.every(call => call.prompt.endsWith('brass compass')));
 
-    // 4. Campaign Automatic draft: 1 text call + 2 image calls, complete clean prompt.
     const begun = await beginCampaign(root, { scenarioId: 'crown-of-thistles', tier: 'alley-cat', length: 'short', persona: { id: 'hero.png', noteIds: ['cloak'] }, character: { name: 'Synth Hero', archetype: 'scout' }, accept: true });
+    await testing.idle();
     const campaignId = begun.body.campaign.id;
-    const campRoster = await workshopRoster(root, { campaignId });
-    const pc = campRoster.groups.flatMap(g => g.people).find(p => p.base === 'pc');
-    const campPreview = await workshopPreview(root, {
-        campaignId,
-        target: { base: 'pc', name: pc.name, noteId: note.id },
-        expressions: ['neutral', 'grim'],
-        details: STYLE_CUE,
-        mode: 'draft',
-        context: true,
-    });
-    assert.equal(mock.requests.length, 3, 'one Text AI call for the campaign batch');
-    const campOnInput = JSON.stringify(mock.requests[2].body.messages);
-    assert.match(campOnInput, /LATE-VISUAL-OUTFIT-SENTINEL/, 'campaign PC receives late visual detail');
-    assert.match(campOnInput, /CHOSEN-NOTE-SENTINEL/, 'campaign PC receives chosen Scenario Note');
-    assert.doesNotMatch(campOnInput, /UNRELATED-NOTE-SENTINEL/, 'campaign PC excludes unselected note');
-    const campPrompts = Object.fromEntries(campPreview.faces.map(f => [f.expression, { prompt: f.prompt, negative: f.negative }]));
-    await workshopGenerate(root, {
-        campaignId,
-        target: { base: 'pc', name: pc.name, noteId: note.id },
-        expressions: ['neutral', 'grim'],
-        details: STYLE_CUE,
-        prompts: campPrompts,
-        requestId: 'camp-auto-1',
-    });
+    const drawn = images.length;
+    const asked = writersOf(mock).length;
+    await workshopGenerate(root, { campaignId, target: { base: 'pc', name: 'Synth Hero', noteId: 'cloak' }, expressions: ['neutral', 'grim'], details: STYLE_CUE, requestId: 'camp-auto-1' });
     await settle(root, campaignId);
-    assert.equal(images.length, 5, 'campaign batch adds exactly 2 image requests');
-    assert.ok(campPreview.faces[0].prompt.includes('relaxed upright stance'));
-    assert.ok(campPreview.faces[1].prompt.includes('narrowed eyes'));
-    assert.doesNotMatch(images[3].prompt, /INTERVIEW-Q-SENTINEL|DIALOGUE-FEAR-SENTINEL|Character appearance data/);
-
-    // 5. Direct mode remains untouched (0 Text AI calls).
-    const direct = await workshopPreview(root, { target, expressions: ['neutral'], details: STYLE_CUE });
-    assert.equal(mock.requests.length, 3, 'Direct never calls Text AI');
-    assert.match(direct.faces[0].prompt, /Character appearance data/, 'Direct keeps raw appearance wording');
+    assert.equal(writersOf(mock).length, asked + 1, 'Automatic asks once for the campaign batch');
+    const inCampaign = JSON.stringify(writersOf(mock).at(-1).body.messages);
+    assert.match(inCampaign, /LATE-VISUAL-OUTFIT-SENTINEL|look already settled/);
+    assert.doesNotMatch(inCampaign, /UNRELATED-NOTE-SENTINEL/);
+    const pictures = images.slice(drawn).map(call => call.prompt);
+    assert.equal(pictures.length, 2);
+    assert.ok(pictures.some(prompt => prompt.includes('relaxed upright stance')) && pictures.some(prompt => prompt.includes('narrowed eyes')));
+    assert.ok(pictures.every(prompt => !RAW.test(prompt)));
 });
 
-test('16k draft appearance cap scales proportionally and protects selected Scenario Note in Library and Campaign', async t => {
-    // 1. 16,001 chars must NOT collapse to the 3,505-char head/tail fallback.
-    const edgeInput = `${'A'.repeat(15970)} EDGE-TAIL-SENTINEL-${'B'.repeat(12)}`;
-    assert.ok(edgeInput.length > MAX_DRAFT_APPEARANCE_CHARS);
-    const edgeCleaned = cleanDescriptionData(edgeInput, MAX_DRAFT_APPEARANCE_CHARS);
-    assert.ok(edgeCleaned.length <= MAX_DRAFT_APPEARANCE_CHARS);
-    assert.ok(edgeCleaned.length > 15900, `expected near-16k output, got ${edgeCleaned.length}`);
-    assert.match(edgeCleaned, /EDGE-TAIL-SENTINEL/);
+test('notes over 16,000 characters keep the chosen Scenario Note, the start and the end', async t => {
+    const edge = cleanDescriptionData(`${'A'.repeat(15970)} EDGE-TAIL-SENTINEL-${'B'.repeat(12)}`, MAX_DRAFT_APPEARANCE_CHARS);
+    assert.ok(edge.length > 15900 && edge.length <= MAX_DRAFT_APPEARANCE_CHARS);
+    assert.match(edge, /EDGE-TAIL-SENTINEL/);
 
-    // 2. 20k Persona description + selected Scenario Note keeps the note intact and flags truncation explicitly.
-    const mock = await startMockProvider(t, () => ({ json: { choices: [{ message: { content: SYNTHETIC_DRAFT } }] } }));
-    const hugeDescription = [
+    const mock = await startMockProvider(t, chatReply);
+    const personaDescription = [
         'HEAD-VISUAL-SENTINEL: tall slender traveller.',
         ...Array.from({ length: 240 }, (_, i) => `FILLER-INTERVIEW-${i}: Long conversational background entry number ${i} about guilds, ferries, recipes and politics.`),
+        'She is drawn completely naked in old sketches.',
         'TAIL-VISUAL-SENTINEL: cobalt braided scarf and copper lantern clasp.',
     ].join(' ');
-    assert.ok(hugeDescription.length > 20000);
-    const { root } = setupAccount(t, {
-        personaDescription: hugeDescription,
-        profiles: [{
-            id: 'image-text-ai',
-            name: 'Image Text AI',
-            mode: 'cc',
-            api: 'custom',
-            'api-url': `${mock.url}/v1`,
-            model: 'mock-chat-drafter',
-            preset: '<None>',
-        }],
-    });
-
-    const note = { id: 'cloak', name: 'Cloak Note' };
-    const roster = await workshopRoster(root, {});
-    const hero = roster.groups.flatMap(g => g.people).find(p => p.lib?.kind === 'persona');
-    const target = { ...hero.lib, name: hero.name, noteId: note.id };
-
-    const libPreview = await workshopPreview(root, { target, expressions: ['neutral'], details: STYLE_CUE, mode: 'draft', context: true });
-    const libInput = JSON.stringify(mock.requests[0].body.messages);
-    assert.equal(libPreview.draft.appearanceTruncated, true);
-    assert.equal(libPreview.draft.appearanceLimit, MAX_DRAFT_APPEARANCE_CHARS);
-    assert.ok(libPreview.draft.appearanceSourceChars > 20000);
-    assert.ok(libPreview.draft.appearanceChars > 15900 && libPreview.draft.appearanceChars <= MAX_DRAFT_APPEARANCE_CHARS);
-    assert.equal(libPreview.draft.appearanceNoteTruncated, false);
-    assert.ok(libPreview.draft.appearanceNoteChars > 0);
-    assert.match(libInput, /CHOSEN-NOTE-SENTINEL/, 'selected note must never be starved by a 20k description');
-    assert.match(libInput, /HEAD-VISUAL-SENTINEL/, 'head trait preserved');
-    assert.match(libInput, /TAIL-VISUAL-SENTINEL/, 'tail trait preserved');
-
-    const begun = await beginCampaign(root, { scenarioId: 'crown-of-thistles', tier: 'alley-cat', length: 'short', persona: { id: 'hero.png', noteIds: ['cloak'] }, character: { name: 'Synth Hero', archetype: 'scout' }, accept: true });
-    const campaignId = begun.body.campaign.id;
-    const campPreview = await workshopPreview(root, {
-        campaignId,
-        target: { base: 'pc', name: 'Synth Hero', noteId: note.id },
-        expressions: ['neutral'],
-        details: STYLE_CUE,
-        mode: 'draft',
-        context: true,
-    });
-    const campInput = JSON.stringify(mock.requests[1].body.messages);
-    assert.equal(campPreview.draft.appearanceTruncated, true);
-    assert.equal(campPreview.draft.appearanceNoteTruncated, false);
-    assert.ok(campPreview.draft.appearanceNoteChars > 0);
-    assert.ok(campPreview.draft.appearanceSourceChars > 20000);
-    assert.ok(campPreview.draft.appearanceChars > 15900 && campPreview.draft.appearanceChars <= MAX_DRAFT_APPEARANCE_CHARS);
-    assert.match(campInput, /CHOSEN-NOTE-SENTINEL/);
-    assert.match(campInput, /HEAD-VISUAL-SENTINEL/);
-    assert.match(campInput, /TAIL-VISUAL-SENTINEL/);
+    const { root } = await setupAccount(t, { personaDescription, profiles: [chatProfile(mock)] });
+    const { draft } = await workshopPreview(root, { target: await heroTarget(root), expressions: ['neutral'], details: STYLE_CUE, mode: 'draft' });
+    const sent = JSON.stringify(writersOf(mock)[0].body.messages);
+    assert.equal(draft.appearanceTruncated, true);
+    assert.equal(draft.appearanceLimit, MAX_DRAFT_APPEARANCE_CHARS);
+    assert.ok(draft.appearanceSourceChars > 20000);
+    assert.ok(draft.appearanceChars > 15000 && draft.appearanceChars <= MAX_DRAFT_APPEARANCE_CHARS);
+    assert.equal(draft.appearanceNoteTruncated, false);
+    for (const kept of [/CHOSEN-NOTE-SENTINEL/, /HEAD-VISUAL-SENTINEL/, /TAIL-VISUAL-SENTINEL/]) assert.match(sent, kept);
+    assert.doesNotMatch(sent, /naked/i, 'a line that fights the safe cue is not sent');
 });
 
-test('composeDraftPrompt enforces the requested chroma-key hex when draft omits or swaps it', () => {
+test('composeDraftPrompt always names the asked backdrop colour and keeps the cue and the lettering rule', () => {
     const { prompt } = composeDraftPrompt({
-        draft: {
-            positive: 'Anime full-figure sprite standing head to toe against a solid chroma-key magenta (#FF00FF) backdrop',
-            expressions: { neutral: 'calm upright stance' },
-        },
+        draft: { positive: 'Anime full-figure sprite against a chroma-key magenta (#FF00FF) backdrop', expressions: { neutral: 'calm upright stance' } },
         expression: 'neutral',
         editMode: false,
         keySpec: 'solid flat pure bright chroma-key green (#00FF00) background',
         safe: true,
+        cues: 'red scarf',
         limit: 2000,
     });
     assert.match(prompt, /#00FF00/);
     assert.match(prompt, /safe for work and fully clothed/i);
+    assert.match(prompt, /red scarf/);
+    assert.match(prompt, /Paint no lettering/);
 });
 
-test('BK14 + PixAI adapter: outbound HTTP bodies for Automatic and edited Review keep cues, edits, negatives, and no raw interview', async t => {
-    const mock = await startMockProvider(t, () => ({ json: { choices: [{ message: { content: SYNTHETIC_DRAFT } }] } }));
-    const { root, images } = setupAccount(t, {
-        profiles: [{
-            id: 'image-text-ai',
-            name: 'Image Text AI',
-            mode: 'cc',
-            api: 'custom',
-            'api-url': `${mock.url}/v1`,
-            model: 'mock-chat-drafter',
-            preset: '<None>',
-        }],
-    });
-    const roster = await workshopRoster(root, {});
-    const hero = roster.groups.flatMap(g => g.people).find(p => p.lib?.kind === 'persona');
-    const target = { ...hero.lib, name: hero.name, noteId: 'cloak' };
-
-    // 1. Automatic draft requesting only ['pleased'] (no unrequested neutral per BK14).
-    const autoPreview = await workshopPreview(root, { target, expressions: ['pleased'], details: STYLE_CUE, mode: 'draft', context: true });
-    assert.deepEqual(autoPreview.faces.map(f => f.expression), ['pleased']);
-    await workshopGenerate(root, {
-        target,
-        expressions: ['pleased'],
-        details: STYLE_CUE,
-        prompts: { pleased: { prompt: autoPreview.faces[0].prompt, negative: autoPreview.faces[0].negative } },
-        requestId: 'pixai-auto-1',
-    });
+test('PixAI gets written, edited and refused prompts exactly as they should arrive', async t => {
+    const mock = await startMockProvider(t, chatReply);
+    const { root, images } = await setupAccount(t, { profiles: [chatProfile(mock)] });
+    const target = await heroTarget(root);
+    await workshopGenerate(root, { target, expressions: ['pleased'], details: STYLE_CUE, requestId: 'pixai-auto-1' });
     await settle(root);
-    assert.equal(images.length, 1);
-
-    // 2. Edited Review requesting only ['grim'].
-    const reviewPreview = await workshopPreview(root, { target, expressions: ['grim'], details: STYLE_CUE, mode: 'draft', context: true });
-    assert.deepEqual(reviewPreview.faces.map(f => f.expression), ['grim']);
-    await workshopGenerate(root, {
-        target,
-        expressions: ['grim'],
-        details: STYLE_CUE,
-        prompts: { grim: { prompt: `${reviewPreview.faces[0].prompt}, brass compass`, negative: `${reviewPreview.faces[0].negative}, extra hats` } },
-        requestId: 'pixai-review-1',
-    });
+    const review = await workshopPreview(root, { target, expressions: ['grim'], details: STYLE_CUE, mode: 'draft' });
+    assert.deepEqual(review.faces.map(face => face.expression), ['grim'], 'only the asked face is reviewed');
+    const edited = { grim: { prompt: `${review.faces[0].prompt}, brass compass`, negative: `${review.faces[0].negative}, extra hats` } };
+    const body = { target, expressions: ['grim'], details: STYLE_CUE, prompts: edited, requestId: 'pixai-review-1' };
+    await workshopGenerate(root, body);
+    assert.equal((await workshopGenerate(root, body)).idempotent, true);
     await settle(root);
-    assert.equal(images.length, 2);
+    assert.equal(images.length, 2, 'a resent approval never draws twice');
+    await assert.rejects(workshopGenerate(root, { ...body, requestId: 'too-long', prompts: { grim: { prompt: 'x'.repeat(4097) } } }), { code: 'prompt_too_long' });
 
-    // Capture real outbound HTTP bodies built and sent by the PixAI adapter (local stub fetch only, no network).
     const outbound = [];
     const fakeFetch = async (url, init) => {
-        outbound.push({ url, method: init.method, body: JSON.parse(init.body) });
+        outbound.push({ url, body: JSON.parse(init.body) });
         return new Response(JSON.stringify({ id: `task-${outbound.length}` }), { status: 200, headers: { 'Content-Type': 'application/json' } });
     };
     for (const call of images) {
-        const { body } = buildPixaiImageRequestFromSettings(PIXAI_BASE, call.prompt, call.negative, 0);
-        await createPixaiTask({ body, apiKey: PIXAI_BASE.pixaiKey, fetchImpl: fakeFetch });
+        const { body: pixai } = buildPixaiImageRequestFromSettings(PIXAI_BASE, call.prompt, call.negative, 0);
+        await createPixaiTask({ body: pixai, apiKey: PIXAI_BASE.pixaiKey, fetchImpl: fakeFetch });
     }
-
-    assert.equal(outbound.length, 2);
-    for (const req of outbound) {
-        assert.equal(req.url, PIXAI_CREATE_URL);
-        assert.equal(req.method, 'POST');
-        assert.equal(req.body.modelVersionId, PIXAI_BASE.pixaiModel);
-        assert.match(req.body.prompt, /#FF00FF/);
-        assert.match(req.body.prompt, /safe for work and fully clothed|completely sfw/i);
-        assert.match(req.body.negativePrompt, /QIG-NEGATIVE-SENTINEL/);
-        assert.doesNotMatch(req.body.prompt, /INTERVIEW-Q-SENTINEL|DIALOGUE-FEAR-SENTINEL|LATE-VISUAL-OUTFIT-SENTINEL|Character appearance data|reference sprite/i);
+    for (const request of outbound) {
+        assert.equal(request.url, PIXAI_CREATE_URL);
+        assert.equal(request.body.modelVersionId, PIXAI_BASE.pixaiModel);
+        assert.match(request.body.prompt, /#FF00FF/);
+        assert.match(request.body.prompt, /Paint no lettering/);
+        assert.match(request.body.negativePrompt, /QIG-NEGATIVE-SENTINEL/);
+        assert.doesNotMatch(request.body.prompt, RAW);
     }
     assert.match(outbound[0].body.prompt, /warm bright smile/);
-    assert.match(outbound[1].body.prompt, /narrowed eyes.*brass compass/);
-    assert.match(outbound[1].body.negativePrompt, /extra hats/);
+    assert.equal(outbound[1].body.prompt, edited.grim.prompt);
+    assert.equal(outbound[1].body.negativePrompt, edited.grim.negative);
 });

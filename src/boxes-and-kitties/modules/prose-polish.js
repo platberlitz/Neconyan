@@ -8,6 +8,7 @@
 // - Every polish pass is re-verified against Layer A mechanical invariants
 //   (verifyNarration) and falls back to the last valid draft on any violation.
 
+import { NO_HANDOVER } from '../prompts/no-handover.js';
 import { normaliseProseSettings, PROSE_DEFAULTS, storyLanguageDirective } from '../prompts/banned-names.js';
 import { storyEditorBlock } from '../prompts/story-controls.js';
 import { enforceHouseVoiceOnLines, gmAppearanceDirective, houseVoiceMood, houseVoicePolicy, narrationOptionsForGm } from '../prompts/house-voice.js';
@@ -118,6 +119,9 @@ const PROOFREADER_SYSTEM_PROMPT = [
     '- Plot events, established character names, spatial layout, and who acts or speaks.',
     '- Non-standard dialect, deliberate slang, or speech rhythms.',
     '',
+    '# Closing beat',
+    NO_HANDOVER,
+    '',
     '# Rules (32)',
     '## Dialogue',
     '1. Echoing: if a speaker repeats a phrase or word from the prior line as a question or "tastes" a word, replace the line with a fresh reaction carrying the same weight.',
@@ -155,7 +159,7 @@ const PROOFREADER_SYSTEM_PROMPT = [
     '29. Repetition across adjacent sentences: vary repeated sentence openings and stray repeated nouns.',
     '30. Editorialising: cut narrator moralising or thematic summarising; keep the camera on concrete events.',
     '31. Consistency: preserve spatial positions, injuries, held items, and light sources.',
-    '32. Natural endings: keep the last beat inside the scene, on a remark, action, reaction, consequence, discovery or silence; cut any appended "What do you do?", choice list, recap, or line where everyone waits on the player.',
+    '32. Handover cues: cut one from narration; reword one in a spoken line in place, for the same speaker.',
     '',
     '# Final check',
     'Honour any # House Game Master voice lock block in full (keep Beau kaomojis; never add kaomojis for Bella or Mecha-Kris).',
@@ -176,6 +180,9 @@ const DIALOGUE_HUMANISER_SYSTEM_PROMPT = [
     '- Every @narrate:, @aside:, @aside <speakerId> (<expression>):, and @epitaph: line.',
     '- Character names, speaker IDs, expression tags, plot facts, and established secrets.',
     '- Any # House Game Master voice lock rule (preserve Beau kaomojis; never add kaomojis or emoticons for Bella or Mecha-Kris).',
+    '',
+    '# Closing beat',
+    NO_HANDOVER,
     '',
     '# 20 Dialogue tests (apply to every @say line)',
     '## Sense',

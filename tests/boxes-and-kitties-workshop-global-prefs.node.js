@@ -22,64 +22,49 @@ function makeAccount(name) {
     return root;
 }
 
-test('server persists account-wide Workshop Prompt and Share preferences with safe defaults, validation and account isolation', async () => {
+test('server keeps the account-wide Workshop Prompt mode with validation and account isolation', async () => {
     assert.deepEqual([...WORKSHOP_PROMPT_MODES], ['direct', 'auto', 'review']);
     assert.equal(SETTINGS_DEFAULTS.workshopPromptMode, 'direct');
-    assert.equal(SETTINGS_DEFAULTS.workshopShareAppearance, false);
 
     const accountA = makeAccount('acct-a');
     const accountB = makeAccount('acct-b');
-
-    // Fresh accounts default to Direct + opt-in Share OFF.
     const initA = await getSettings(accountA);
     assert.equal(initA.values.workshopPromptMode, 'direct');
-    assert.equal(initA.values.workshopShareAppearance, false);
 
-    // Invalid prompt mode rejects cleanly.
     await assert.rejects(
         () => putSettings(accountA, { revision: initA.revision, patch: { workshopPromptMode: 'magic' } }),
         error => error.status === 400 && error.code === 'bad_workshop_prompt_mode',
     );
 
-    // String 'false' never turns on sharing (strict opt-in === true).
-    const coerced = await putSettings(accountA, { revision: initA.revision, patch: { workshopShareAppearance: 'false' } });
-    assert.equal(coerced.values.workshopShareAppearance, false);
-
-    // Setting Review draft + Share ON persists on account A only.
-    const updatedA = await putSettings(accountA, {
-        revision: coerced.revision,
-        patch: { workshopPromptMode: 'review', workshopShareAppearance: true },
-    });
+    const updatedA = await putSettings(accountA, { revision: initA.revision, patch: { workshopPromptMode: 'review' } });
     assert.equal(updatedA.values.workshopPromptMode, 'review');
-    assert.equal(updatedA.values.workshopShareAppearance, true);
-    const rereadA = await getSettings(accountA);
-    assert.equal(rereadA.values.workshopPromptMode, 'review');
-    assert.equal(rereadA.values.workshopShareAppearance, true);
+    assert.equal((await getSettings(accountA)).values.workshopPromptMode, 'review');
+    assert.equal((await getSettings(accountB)).values.workshopPromptMode, 'direct');
 
-    // Setting Automatic draft persists cleanly.
-    const autoA = await putSettings(accountA, {
-        revision: rereadA.revision,
-        patch: { workshopPromptMode: 'auto' },
-    });
-    assert.equal(autoA.values.workshopPromptMode, 'auto');
-    assert.equal(autoA.values.workshopShareAppearance, true);
-
-    // Switching back to Direct + OFF persists cleanly.
-    const backA = await putSettings(accountA, {
-        revision: autoA.revision,
-        patch: { workshopPromptMode: 'direct', workshopShareAppearance: false },
-    });
-    assert.equal(backA.values.workshopPromptMode, 'direct');
-    assert.equal(backA.values.workshopShareAppearance, false);
-
-    // Isolated account B stays on safe defaults.
-    const initB = await getSettings(accountB);
-    assert.equal(initB.values.workshopPromptMode, 'direct');
-    assert.equal(initB.values.workshopShareAppearance, false);
-
-    // Stale revision is rejected cleanly instead of silently clobbering.
     await assert.rejects(
-        () => putSettings(accountA, { revision: initA.revision, patch: { workshopPromptMode: 'review' } }),
+        () => putSettings(accountA, { revision: initA.revision, patch: { workshopPromptMode: 'auto' } }),
         error => error.status === 409 && error.code === 'settings_conflict',
     );
+});
+
+test('the old Share appearance notes value loads without an error and is ignored, saved or sent', async () => {
+    assert.ok(!('workshopShareAppearance' in SETTINGS_DEFAULTS));
+    const account = makeAccount('acct-old');
+    const first = await getSettings(account);
+    const saved = await putSettings(account, { revision: first.revision, patch: { workshopPromptMode: 'review' } });
+
+    // A settings file written before the tick was removed.
+    const file = fs.readdirSync(account, { recursive: true }).map(name => path.join(account, String(name)))
+        .find(name => name.endsWith('.json') && fs.readFileSync(name, 'utf8').includes('workshopPromptMode'));
+    assert.ok(file, 'the settings file is on disk');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/("workshopPromptMode")/, '"workshopShareAppearance": true, $1'));
+    const old = await getSettings(account);
+    assert.equal(old.values.workshopPromptMode, 'review');
+    assert.ok(!('workshopShareAppearance' in old.values));
+
+    // A browser tab opened before the update may still send it.
+    const sent = await putSettings(account, { revision: old.revision ?? saved.revision, patch: { workshopPromptMode: 'auto', workshopShareAppearance: false } });
+    assert.equal(sent.values.workshopPromptMode, 'auto');
+    assert.ok(!('workshopShareAppearance' in sent.values));
+    assert.ok(!fs.readFileSync(file, 'utf8').includes('workshopShareAppearance'), 'the next save drops the old value');
 });

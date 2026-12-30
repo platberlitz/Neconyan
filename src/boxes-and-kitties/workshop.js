@@ -21,11 +21,13 @@ import {
     resolvePersonaSprites,
     targetLibraryKey,
 } from './art/library.js';
-import { MAX_DRAFT_APPEARANCE_CHARS, getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
+import { getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
 import { installedChaptersSet, resolveArtDataRoot } from './art/packs.js';
 import { resolvePartyCastLink } from './party-cast-link.js';
 import { matchScenarioSprite } from './art/match.js';
-import { applyPromptOverride, combineSpriteArtCues, promptLimitsFor } from './art/prompt-fit.js';
+import { applyPromptOverride, promptLimitsFor } from './art/prompt-fit.js';
+import { draftFrom, looksToKeep, rememberLooks } from './art/picture-brief.js';
+import { applyWrittenPrompt, askForPrompt, forgetFailedAnswer, standardPromptNote } from './art/prompt-writer.js';
 import { CORE_FACES, WORKSHOP_FACES, assertWritableCampaign, campaignAssetUrl, readAssetManifest, readCampaignAssetById, resolveCampaignOrArchiveDir } from './art/store.js';
 import { exportCollector, faceTitle, safeName } from './art/export.js';
 import { cleanAndEncodeSpriteWebp } from './art/sprite-cleanup.js';
@@ -120,7 +122,7 @@ function libraryPerson(set, extra) {
     return { faces, have: Object.keys(faces).length, ...extra };
 }
 
-export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAsset, publishFresh, isFenced, withCampaignLock, directoriesOf, qigOverride, artInstructions = () => '', globalArtCues = () => '', draftArt = null, draftLabel = () => null }) {
+export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAsset, publishFresh, isFenced, withCampaignLock, directoriesOf, qigOverride, artInstructions = () => '', globalArtCues = () => '', askPrompt = null }) {
     const libraryQueues = new Map();
 
     async function accountGroups(root, q) {
@@ -332,7 +334,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const qig = {
             available: Boolean(status.available), edit: Boolean(status.supportsEditing), reason: status.available ? '' : String(status.reason || ''),
             hasSavedPixaiRef: Boolean(status.hasSavedPixaiRef),
-            provider: status.provider || '', draft: draftLabel(directories, qigSettingsOf(directories, qigOverride()?.settings ?? null)),
+            provider: status.provider || '',
         };
         return { campaignId, readOnly, faces: WORKSHOP_FACES, core: CORE_FACES, qig, groups };
     }
@@ -458,7 +460,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
 
     const publicLibJob = job => ({
         jobId: job.jobId, groupId: job.groupId, person: job.person, expression: job.expression,
-        status: job.status, paused: job.paused, error: job.error, createdAt: job.createdAt,
+        status: job.status, paused: job.paused, error: job.error, note: job.note ?? null, createdAt: job.createdAt,
     });
 
     async function referenceFor(root, directories, job) {
@@ -537,6 +539,10 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                             job.status = 'cancelled';
                             continue;
                         }
+                        job.note = await applyWrittenPrompt({
+                            root, prepared, holder: job.writer, signal: job.controller.signal,
+                            ask: askPrompt ? (brief, options) => askPrompt(root, '', brief, options) : null,
+                        }) || null;
                         const encoded = await runCampaignQigProvider({
                             prepared, directories: job.directories, qigRunner: qigOverride()?.runner ?? null, signal: job.controller.signal,
                         });
@@ -544,7 +550,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                             job.status = 'cancelled';
                             continue;
                         }
-                        const saved = await putLibraryFace(root, { ...job.target, face: job.expression, ...encoded, source: 'qig', since: job.tick });
+                        const saved = await putLibraryFace(root, { ...job.target, face: job.expression, ...encoded, looks: prepared.looks, source: 'qig', since: job.tick });
                         Object.assign(job, saved.superseded ? { status: 'superseded', error: SUPERSEDED } : { status: 'done' });
                     } catch (error) {
                         if (queue.generation !== job.generation || job.status === 'cancelled' || job.controller.signal.aborted || isFenced?.(root, null)) {
@@ -569,7 +575,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         return run;
     }
 
-    async function prepareLibraryJob(root, job, draft = null, maxDetails = undefined) {
+    async function prepareLibraryJob(root, job) {
         const reference = await referenceFor(root, job.directories, job);
         const identity = await resolveLibrarySpriteDetails({
             root,
@@ -578,7 +584,6 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             owner: job.target.owner,
             noteId: job.target.noteId || '',
             fallbackName: job.target.name,
-            ...(maxDetails ? { maxDetails } : {}),
         });
         return prepareLibraryQigRequest({
             root,
@@ -587,6 +592,10 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             role: identity.role,
             actorDetails: identity.actorDetails,
             actorDetailsMeta: identity.actorDetailsMeta || null,
+            lookSource: identity.lookSource,
+            lookMeta: identity.lookMeta || null,
+            savedLooks: [findLibrarySet(root, job.target.kind, job.target.owner, job.target.outfit || '').set].filter(Boolean),
+            writerFaces: job.writerFaces,
             face: job.expression,
             styleNote: job.details,
             chromaKey: job.chromaKey,
@@ -597,9 +606,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             settingsOverride: qigOverride()?.settings ?? null,
             getArtInstructions: () => artInstructions(root),
             getGlobalArtCues: () => globalArtCues(root),
-            draft,
             promptOverride: job.prompts?.[job.expression] ?? null,
-            ...(maxDetails ? { appearanceLimit: maxDetails } : {}),
         });
     }
 
@@ -621,7 +628,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 tick: revisionTick(), generation: queue.generation, createdAt: new Date().toISOString(),
                 // Expressions drawn with a new base wait for it and never fall back to an unrelated reference.
                 base: expression === 'neutral' ? null : base,
-                directories: directoriesOf(root), controller: new AbortController(), ...options,
+                directories: directoriesOf(root), controller: new AbortController(), ...options, writerFaces: sorted,
             };
             if (expression === 'neutral') base = job;
             queue.jobs.push(job);
@@ -693,7 +700,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         return value;
     }
 
-    async function generate(accountRoot, body = {}, { preview = false, draft = null, maxDetails = undefined } = {}) {
+    async function generate(accountRoot, body = {}, { preview = false } = {}) {
         const root = await ready(accountRoot);
         const requestId = typeof body.requestId === 'string' ? body.requestId.slice(0, 80) : '';
         const key = requestId && `${root}|${preview ? 'preview' : 'generate'}|${requestId}`;
@@ -716,11 +723,11 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 const directories = directoriesOf(root);
                 const list = [];
                 for (const expression of sorted) {
-                    list.push({ expression, prepared: await prepareLibraryJob(root, { target, expression, details, chromaKey, cutout, usePixaiRef, directories }, draft, maxDetails) });
+                    list.push({ expression, prepared: await prepareLibraryJob(root, { target, expression, details, chromaKey, cutout, usePixaiRef, directories, writerFaces: sorted }) });
                 }
                 return list;
             }
-            const queued = enqueueLibrary(root, target, faces, { details, chromaKey, cutout, usePixaiRef, prompts });
+            const queued = enqueueLibrary(root, target, faces, { details, chromaKey, cutout, usePixaiRef, prompts, writer: {} });
             return key ? remember(key, queued) : queued;
         }
         assertCampaignId(campaignId);
@@ -756,18 +763,13 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             library: lib,
             prompts,
             preview,
-            draft,
-            ...(maxDetails ? { maxDetails } : {}),
         });
         return key && !preview ? remember(key, result) : result;
     }
 
-    const roleWord = body => (body.target?.base ? (body.target.base === 'pc' ? 'Persona' : body.target.base === 'gm' ? 'Game Master' : 'character')
-        : ({ persona: 'Persona', gm: 'Game Master', character: 'character', foe: 'foe' })[body.target?.kind] || 'character');
-
     /**
      * The exact prompts a Workshop request would send, built by the same code as
-     * a real drawing. 'draft' asks the image Text AI once for the whole batch;
+     * a real drawing. 'draft' asks the Picture prompts model once for the whole batch;
      * nothing is drawn and no image provider is called here.
      */
     async function preview(accountRoot, body = {}) {
@@ -779,21 +781,33 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const requestId = typeof body.requestId === 'string' ? body.requestId.slice(0, 80) : '';
         const key = requestId && `${root}|preview|${requestId}`;
         if (key && answered.has(key)) return { ...answered.get(key), idempotent: true };
-        let draft = null;
-        if (body.mode === 'draft') {
-            const cues = combineSpriteArtCues(typeof body.details === 'string' ? body.details.slice(0, 400) : '', globalArtCues(root), artInstructions(root));
-            const firstPrepared = (await generate(accountRoot, { ...body, requestId: '' }, { preview: true, ...(body.context === true ? { maxDetails: MAX_DRAFT_APPEARANCE_CHARS } : {}) }))[0]?.prepared;
-            // Opt-in only: full appearance (and chosen note), capped at MAX_DRAFT_APPEARANCE_CHARS so late visual traits reach the drafter.
-            const appearance = body.context === true ? String(firstPrepared?.promptSpec?.appearance || '') : '';
-            const appearanceMeta = body.context === true ? firstPrepared?.promptSpec?.appearanceMeta || null : null;
-            const chromaKey = firstPrepared?.settings?.chromaKey || (body.chromaKey === 'green' ? 'green' : 'magenta');
-            const hasReference = Boolean(firstPrepared?.editReference);
-            draft = await draftArt(directories, settings, {
-                cues, role: roleWord(body), faces: cleanFaces(body.expressions), provider: status.provider || '', promptLimit: limits?.prompt ?? null, appearance, chromaKey, hasReference,
-            });
-            draft = { ...draft, appearanceChars: appearance.length, appearanceMeta };
+        const list = await generate(accountRoot, { ...body, requestId: '' }, { preview: true });
+        let written = null;
+        let note = '';
+        if (body.mode === 'draft' && askPrompt && list.length) {
+            const { brief } = list[0].prepared;
+            const answer = await askForPrompt({ brief, ask: (facts, options) => askPrompt(root, campaignOf(body), facts, options) });
+            if (answer.value) {
+                const draft = draftFrom(brief, answer.value);
+                rememberLooks(root, looksToKeep(draft));
+                for (const { prepared } of list) prepared.promptSpec = prepared.compose(draft);
+                const [person] = brief.people;
+                written = {
+                    label: answer.model,
+                    requests: answer.usage.requests,
+                    appearanceChars: person?.source?.length ?? 0,
+                    ...(person?.meta ? {
+                        appearanceSourceChars: person.meta.sourceChars,
+                        appearanceLimit: person.meta.limit,
+                        appearanceTruncated: Boolean(person.meta.truncated),
+                        appearanceNoteChars: person.meta.noteChars || 0,
+                        appearanceNoteTruncated: Boolean(person.meta.noteTruncated),
+                    } : {}),
+                };
+            } else if (answer.standard) {
+                note = standardPromptNote(answer.standard);
+            }
         }
-        const list = await generate(accountRoot, { ...body, requestId: '' }, { preview: true, draft });
         const result = {
             faces: list.map(({ expression, prepared }) => ({
                 expression,
@@ -807,19 +821,8 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             model: status.model || '',
             textOnly: !status.supportsEditing,
             promptHelper: status.provider === 'pixai' && settings.pixaiPromptHelper && settings.pixaiPromptHelper !== 'disable' ? String(settings.pixaiPromptHelper) : '',
-            draft: draft ? {
-                label: draft.label,
-                requests: draft.requests,
-                maxTokens: draft.maxTokens,
-                appearanceChars: draft.appearanceChars,
-                ...(draft.appearanceMeta ? {
-                    appearanceSourceChars: draft.appearanceMeta.sourceChars,
-                    appearanceLimit: draft.appearanceMeta.limit,
-                    appearanceTruncated: Boolean(draft.appearanceMeta.truncated),
-                    appearanceNoteChars: draft.appearanceMeta.noteChars || 0,
-                    appearanceNoteTruncated: Boolean(draft.appearanceMeta.noteTruncated),
-                } : {}),
-            } : null,
+            draft: written,
+            note,
         };
         return key ? remember(key, result) : result;
     }
@@ -859,8 +862,9 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             queue.jobs = queue.jobs.filter(job => !failed.includes(job));
             if (failed.length) {
                 const first = failed[0];
+                forgetFailedAnswer(first.writer);
                 return enqueueLibrary(root, first.target, failed.map(job => job.expression), {
-                    details: first.details, chromaKey: first.chromaKey, cutout: first.cutout, prompts: first.prompts,
+                    details: first.details, chromaKey: first.chromaKey, cutout: first.cutout, usePixaiRef: first.usePixaiRef, prompts: first.prompts, writer: first.writer,
                 }, groupId);
             }
             return { accepted: true, groupId, jobs: [] };
@@ -1091,9 +1095,9 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
     }
 
     /** Queue hook: new campaign cast sprites also land in the account Library, unless that face changed since the request. */
-    async function autoSave(root, { library: lib, expression, encoded, since }) {
+    async function autoSave(root, { library: lib, expression, encoded, since, looks = null }) {
         if (!lib || lib.kind === 'foe' || !encoded?.bytes || !FACE_SET.has(expression || 'neutral')) return null;
-        return putLibraryFace(root, { ...lib, face: expression || 'neutral', ...encoded, source: 'qig', since });
+        return putLibraryFace(root, { ...lib, face: expression || 'neutral', ...encoded, looks, source: 'qig', since });
     }
 
     async function libraryAsset(accountRoot, assetId) {

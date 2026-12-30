@@ -18,6 +18,7 @@ export const ROLE_IDS = Object.freeze([
     'preparation',
     'tropeGuardRoute',
     'summary',
+    'picturePrompts',
     'chatroom',
 ]);
 export const SPECIALIST_ROLE_IDS = Object.freeze([
@@ -28,6 +29,7 @@ export const SPECIALIST_ROLE_IDS = Object.freeze([
     'preparation',
     'tropeGuardRoute',
     'summary',
+    'picturePrompts',
     'chatroom',
 ]);
 
@@ -58,6 +60,7 @@ const ROLE_MODULE_MAP = Object.freeze({
     'trope-check': 'tropeGuardRoute',
     'trope-rewrite': 'tropeGuardRoute',
     summary: 'summary',
+    'picture-prompt': 'picturePrompts',
     chatroom: 'chatroom',
 });
 

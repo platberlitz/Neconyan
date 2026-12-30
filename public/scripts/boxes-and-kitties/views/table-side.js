@@ -248,7 +248,6 @@ export function createTableSide({
     let offFaces = false;
     let overStage = false;
 
-    /** A closed notice leaves faces clear: one laid over the scene goes to the story, where it can take less room. Touching a chin is fine, except where large text lets it take less room anyway. */
     function clearFaces(faces) {
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
         const large = noticeOverlay.parentElement?.clientWidth <= 20 * rem;
@@ -626,7 +625,7 @@ export function createTableSide({
         if (chatOnItem) chatOnItem.hidden = !canChat || view.chatroom?.enabled === true;
         if (chatOffItem) chatOffItem.hidden = !canChat || !view.chatroom?.enabled;
         if (chatStyleItem) chatStyleItem.hidden = chatOffItem.hidden || document.documentElement.classList.contains('neconyan-simple-mode');
-        if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.status !== 'active' || !actions.confirm;
+        if (tradeItem) tradeItem.hidden = !view.state?.adventure || Boolean(view.state?.trade) || view.state?.kamige?.trading === false || view.state?.status !== 'active' || !actions.confirm;
         if (saveOnceItem) {
             if (!actions.saveCampaign || !save) {
                 saveOnceItem.hidden = true;

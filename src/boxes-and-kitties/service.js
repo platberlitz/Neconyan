@@ -67,7 +67,8 @@ import {
 import { createCampaignArtQueue, hasMatchedBackdrop } from './art/queue.js';
 import { MOMENT_ART_MAX, detectMoment, drawnSince, hearingMoment, momentLimit, momentPeople, momentsSince } from './art/moments.js';
 import { cleanSpriteChoice, createWorkshop } from './workshop.js';
-import { draftArtDirection, draftProfileOf } from './art/draft.js';
+import { createPromptAsker } from './art/prompt-asker.js';
+import { applyWrittenPrompt } from './art/prompt-writer.js';
 import { libraryKey, personaNoteOutfit, readLibrary } from './art/library.js';
 import { formatStagePropText } from './stage-prop-html.js';
 import {
@@ -130,14 +131,17 @@ import { ART_INSTRUCTIONS_MAX_CHARS, CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CH
 import { guardFreeActionDeterministic } from './rules/free-action-guard.js';
 import { adjudicateFreeActionDeterministic, combineGuardAndAdjudication } from './rules/free-action-adjudicator.js';
 import { actOnItem, resealOffered, settleEvents } from './rules/items.js';
-import { currentScene, kamigeBeginEvents, kamigeOf, publicKamigeEffects, skippableLines } from './rules/kamige.js';
+import { currentScene, kamigeBeginEvents, kamigeOf, publicKamigeEffects, skippableLines, systemOn } from './rules/kamige.js';
 import { readMarks, sceneRead } from './rules/reading.js';
 import { tradeAct, tradeSetup } from './rules/trade.js';
 import { hintLead, puzzleAuthorEvents } from './rules/puzzles.js';
-import { hintHearing, openHints, reactionContext, reactionLands } from './rules/testimony.js';
+import { hintHearing, knownPeople, openHints, reactionContext, reactionLands } from './rules/testimony.js';
 import { talkSecrets, typedTopics } from './rules/dialogue.js';
+import { partyChatEvent, partyChatLog, partyChatTarget, partyChatUpdate, preparePartyChat } from './rules/party-chat.js';
+import { memberDisposition } from './rules/talk-targets.js';
 import freeActionAdjudicateModule, { freeActionScene } from './modules/free-action-adjudicate.js';
 import { DIALOGUE_REPLY_TIMEOUT_MS, dialogueReplyModule } from './modules/dialogue-reply.js';
+import { partyReplyModule } from './modules/party-reply.js';
 import { planPlayPuzzle, playLeads, playPuzzleEvent, PUZZLE_DRAFT_TIMEOUT_MS, puzzleDraftModule, stockPlayPuzzle } from './modules/puzzle-draft.js';
 import { PUZZLES_ADDED_PER_ACT } from './rules/tables/adventure-v1.js';
 import { openingContext, personaFor, proseFor, sheetSummary, storySummaryInput, wholeStoryText } from './prompts/context.js';
@@ -148,7 +152,7 @@ import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
 import { POWER_COMPILE_LIMIT, POWER_TEXT_MAX, cleanTyped, compilePowerSheet } from './jobs/power-compile.js';
 import { checkSay } from './rules/speech.js';
-import { ARCHETYPES, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
+import { ARCHETYPES, DISPOSITIONS, DISPOSITION_MIN, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import { canChangeCampaignLength, effectiveLengthId, finaleDue, objectiveMaxFor } from './rules/arc.js';
 import * as tm from './rules/turn-machine.js';
 import { adventureTerms, battleTerms, rulesTerms, sheetTerms, tradeTerms } from './rules/version.js';
@@ -440,7 +444,18 @@ let spriteListerOverride = null;
 
 const runner = createJobRunner({ execute: executeJob, onFailure: handleJobFailure, observe: observeRunnerJob });
 
+const promptAsker = createPromptAsker({
+    resolveNarrator: (...args) => resolveNarrator(...args),
+    directStepContext: (...args) => directStepContext(...args),
+    stepFailure: step => stepFailure(step),
+    runner,
+    isSingleSlot: root => isSingleSlot(root),
+    isFenced: (root, id) => isCampaignFenced(root, id),
+    campaignJobKey: (root, id) => campaignJobKey(root, id),
+});
+
 const artQueue = createCampaignArtQueue({
+    askPrompt: promptAsker.ask,
     withCampaignLock: (root, id, fn) => withLock(campaignLockKey(root, id), fn),
     isFenced: (root, id) => isCampaignFenced(root, id),
     onProgress: (root, id, progress) => {
@@ -453,8 +468,8 @@ const artQueue = createCampaignArtQueue({
         publishFresh(root, id);
     },
     // Failures here reach the queue, which reports the job as not finished instead of done.
-    onCommitted: async (root, id, { committed, applyOutfit, library, expression, encoded, since }) => {
-        await workshop.autoSave(root, { library, expression, encoded, since });
+    onCommitted: async (root, id, { prepared, committed, applyOutfit, library, expression, encoded, since }) => {
+        await workshop.autoSave(root, { library, expression, encoded, since, looks: prepared?.looks });
         const groupId = committed?.asset?.outfitGroup?.groupId;
         if (!applyOutfit || !groupId) return;
         await withLock(campaignLockKey(root, id), () => {
@@ -481,24 +496,7 @@ const workshop = createWorkshop({
     qigOverride: () => qigOverride,
     artInstructions: root => readSettings(root).values?.artInstructions ?? '',
     globalArtCues: root => readSettings(root).values?.workshopGlobalArtCues ?? '',
-    draftArt: async (directories, settings, input) => {
-        const modules = await generationModules();
-        const labelOf = binding => {
-            try {
-                return connectionLabel(modules.profiles.resolveGenerationProfile(directories, binding));
-            } catch {
-                return '';
-            }
-        };
-        return draftArtDirection({ modules, directories, settings, input, labelOf });
-    },
-    draftLabel: (directories, settings) => {
-        const choice = draftProfileOf(settings);
-        if (!choice) return null;
-        const profile = directories ? savedProfiles(accountSettings(directories)).find(item => item.id === choice.profileId) : null;
-        if (directories && !profile) return null;
-        return connectionLabel({ profile: profile ?? {} }) || sanitiseText(String(profile?.name || choice.profileId)).slice(0, 80);
-    },
+    askPrompt: promptAsker.ask,
 });
 
 function scheduleAutoArtCheck(root, id) {
@@ -904,12 +902,11 @@ function storySummaryFingerprint(state) {
     ].join(':');
 }
 
-function viewOf(root, id, stored, world = readWorld(stored.dir)) {
+function viewOf(root, id, stored, world = readWorld(stored.dir), cast = readCampaignCast(stored.dir)) {
     const assets = rebaseAssetSlots(stored.state?.assets, id);
     const loaded = assets === stored.state?.assets ? stored : { ...stored, state: { ...stored.state, assets } };
     const dataRoot = resolveArtDataRoot(root);
     const useArtPacks = loaded.state?.table?.useArtPacks !== false;
-    const cast = readCampaignCast(loaded.dir);
     const assetsManifest = loaded.dir ? readAssetManifest(loaded.dir) : null;
     const artPicks = loaded.dir ? readArtPicks(loaded.dir) : null;
     const art = campaignArt(loaded.campaign, loaded.state, { dataRoot, useArtPacks, world, assetsManifest, artPicks });
@@ -943,6 +940,7 @@ function viewOf(root, id, stored, world = readWorld(stored.dir)) {
         readPersona(loaded.dir),
         { public: { slots: loaded.state?.assets ?? {}, sprites: overridden.gmSprites } },
         cast,
+        { partyWriting: entry => partyReplyIsLive(root, id, entry) },
     );
     // A campaign build's keepsakes, shown on the character sheet as story notes (builder/notes.js).
     if (loaded.campaign?.keepsakes?.length) view.keepsakes = clone(loaded.campaign.keepsakes);
@@ -1095,6 +1093,7 @@ function ensureJob(root, id, state) {
     });
     if (!job) return null;
     chatroom.beforeTurn(root, id);
+    promptAsker.beforeTurn(root);
     if (state.pending) {
         state.pending.jobId = job.id;
         saveVolatileState(root, id, state);
@@ -1636,6 +1635,11 @@ async function decisionFor(root, { onRouteNotice = null } = {}) {
         ? await resolveDecisionChain(accountDirectories.get(root), setting, fallbacks, { onRouteNotice })
         : await resolveDecision(accountDirectories.get(root), setting, { onRouteNotice });
     return decision;
+}
+
+/** Whether the player's connection takes one request at a time. */
+function isSingleSlot(root) {
+    return (narratorOverride?.concurrency ?? narratorSetting(root).concurrency) === 'single-slot';
 }
 
 async function stepContext(root, narrator, { signal = null, onStep = null, onRouteNotice = null, onArtifact = null, attemptTimeoutMs = null, deadlineAt = null, checkFence = null, durableJob = null } = {}) {
@@ -3110,6 +3114,11 @@ async function adjudicateFreeActionForChoose(root, id, body, decision, concurren
 // draft still running, stale ones included, is in talkReplyWork.
 const talkReplies = new Map();
 const talkReplyWork = new Set();
+const partyReplies = new Map();
+const PARTY_CHAT_EVENTS = ['party-chat.sent', 'party-chat.updated'];
+
+const partyReplyKey = (root, id, entry) => `${streamKey(root, id)}:${entry.visit}:${entry.person}:${entry.number}`;
+const partyReplyIsLive = (root, id, entry) => partyReplies.get(partyReplyKey(root, id, entry)) === entry.attempt;
 
 /** True while a late written reply still belongs where it would land: the same exchange of the talk, or the talk it just ended. */
 function replyLands(state, job) {
@@ -3154,7 +3163,7 @@ function talkSnapshot(root, id, body) {
 }
 
 // Model work for a conversation runs outside the lock, cancelled with the campaign.
-async function talkModelStep(root, id, role, run, { attemptTimeoutMs = null, deadlineAt = null } = {}) {
+async function talkModelStep(root, id, role, run, { attemptTimeoutMs = null, deadlineAt = null, throwOnFailure = false } = {}) {
     if (isCampaignFenced(root, id)) return null;
     const { narrator } = await resolveNarrator(root, role);
     if (!narrator || isCampaignFenced(root, id)) return null;
@@ -3165,13 +3174,171 @@ async function talkModelStep(root, id, role, run, { attemptTimeoutMs = null, dea
             ? await stepContext(root, narrator, { signal: controller.signal, checkFence: () => isCampaignFenced(root, id), attemptTimeoutMs, deadlineAt })
             : await directStepContext(root, narrator, { signal: controller.signal, checkFence: () => isCampaignFenced(root, id) });
         return await run(jobContext, narrator);
-    } catch {
+    } catch (error) {
+        if (throwOnFailure) throw error;
         return null;
     } finally {
         controller.abort();
         unregister();
     }
 }
+
+/** Read only public story context and the one frozen speaker; keep hidden terms for validation alone. */
+function partyReplyContext(root, loaded, world, target, entry) {
+    const { state, campaign } = loaded;
+    const { card, member } = target.person;
+    const persona = personaFor(state, world, readPersona(loaded.dir), campaign.keepsakes);
+    const known = new Set([...knownPeople(state, world).map(person => person.id), ...(target.scene.present ?? []), card.id]);
+    const facts = new Set(state.revealedFacts);
+    const hidden = [
+        ...talkSecrets(state),
+        ...(world.sealed.cast ?? []).filter(person => !known.has(person.id)).map(person => person.name),
+        ...(world.sealed.facts ?? []).filter(fact => !facts.has(fact.id)).map(fact => fact.text),
+    ];
+    const alreadySaid = entry.player.toLowerCase();
+    const bond = bondBrief(state, world, card.id);
+    const disposition = state.npcs?.[card.id]?.disposition ?? memberDisposition(member);
+    return {
+        card,
+        persona,
+        player: entry.player,
+        place: [target.scene.title, target.scene.place].filter(Boolean).join(', '),
+        relationship: bond?.label || DISPOSITIONS[disposition - DISPOSITION_MIN],
+        ...(bond?.label ? { bond: { ...bond, moved: [], meters: state.kamige.meters.map(meter => meter.name) } } : {}),
+        writeForPlayer: Boolean(entry.prompt && personaModeOf(state.table) !== 'off'),
+        storyLanguage: proseFor(state, readSettings(root).values).storyLanguage,
+        history: target.exchanges.filter(line => line.number < entry.number).slice(-2),
+        secrets: hidden.filter(text => typeof text === 'string' && !alreadySaid.includes(text.toLowerCase())),
+    };
+}
+
+function landPartyReply(root, id, job, outcome) {
+    const { entry, key } = job;
+    return withLock(campaignLockKey(root, id), () => {
+        if (!partyReplyIsLive(root, id, entry)) return;
+        partyReplies.delete(key);
+        if (isCampaignFenced(root, id)) return;
+        let loaded;
+        try {
+            loaded = openLive(root, id, { write: true });
+        } catch {
+            return;
+        }
+        const { state, campaign } = loaded;
+        const saved = partyChatLog(state).find(line => line.requestId === entry.requestId);
+        if (!saved || saved.telling !== id || saved.attempt !== entry.attempt || saved.status !== 'pending') return;
+        const world = readWorld(loaded.dir);
+        const cast = readCampaignCast(loaded.dir);
+        const game = { world, cast };
+        const changes = describeChangesSince(eventsPath(loaded.dir), id, { fromSeq: entry.seq, toSeq: state.seq, allowed: PARTY_CHAT_EVENTS });
+        let available = changes.compatible && state.turn === entry.turn;
+        if (available) {
+            try {
+                partyChatTarget(state, game, entry);
+            } catch (error) {
+                if (!(error instanceof PlayError)) throw error;
+                available = false;
+            }
+        }
+        const next = available
+            ? commitEvents(root, id, state, [partyChatUpdate(state, entry, outcome)], { at: now(), campaign })
+            : state;
+        publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state: next }, world, cast) });
+    });
+}
+
+function writePartyReply(root, id, job) {
+    const { entry, ctx } = job;
+    const failed = { status: 'failed', reason: 'model_error' };
+    // No automatic repair. A routed backup or an explicit retry is a separate attempt.
+    const work = talkModelStep(root, id, 'story', async (jobContext, narrator) => {
+        const step = await runBkModelStep(jobContext, {
+            module: partyReplyModule,
+            ctx: { ...ctx, limits: narrator.limits },
+            binding: narrator.binding,
+            generate: narrator.generate,
+            namespace: `bk-party:${id}:${entry.seq}`,
+            allowRetry: false,
+        });
+        if (step.source === 'model') {
+            const { text, expression, playerLine } = step.value;
+            return { status: 'written', reply: text, expression, spoken: playerLine ?? null, reason: null };
+        }
+        const reason = fallbackReason(step.errors);
+        return { status: ['context_too_small', 'no_connection'].includes(reason) ? 'quick' : 'failed', reason };
+    }, { attemptTimeoutMs: DIALOGUE_REPLY_TIMEOUT_MS, deadlineAt: Date.now() + DIALOGUE_REPLY_TIMEOUT_MS, throwOnFailure: true })
+        .then(outcome => landPartyReply(root, id, job, outcome ?? { status: 'quick', reason: 'no_connection' }),
+            () => landPartyReply(root, id, job, failed))
+        .catch(() => undefined)
+        .finally(() => talkReplyWork.delete(work));
+    talkReplyWork.add(work);
+}
+
+/** Side conversation writes deliberately bypass every turn, ordinary Talk, and family hook. */
+async function changePartyChat(accountRoot, id, input, action) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    return withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id, { write: true });
+        const { campaign, state } = loaded;
+        const world = readWorld(loaded.dir);
+        const cast = readCampaignCast(loaded.dir);
+        const game = { campaignId: id, world, cast };
+        const result = (next, entry, duplicate = false) => {
+            const view = viewOf(root, id, { ...loaded, state: next }, world, cast);
+            if (!duplicate) publish(root, id, { type: 'state', view });
+            const exchange = view.state.kamige.myParty.log.find(line =>
+                line.visit === entry.visit && line.person === entry.person && line.number === entry.number);
+            return { status: 200, body: { state: view.state, exchange, duplicate } };
+        };
+        try {
+            const quick = normaliseStorySettings(state.table?.story).dialogueReplies === 'quick';
+            let entry, target, change;
+            if (action === 'send') {
+                const prepared = preparePartyChat(state, game, input);
+                if (prepared.duplicate) return result(state, prepared.duplicate, true);
+                entry = { ...prepared.entry, status: quick ? 'quick' : 'pending', attempt: 1 };
+                target = prepared;
+                change = partyChatEvent(state, entry, { status: entry.status, reason: quick ? 'quick' : null });
+            } else {
+                const saved = partyChatLog(state).find(line => line.telling === id
+                    && line.visit === input.visit && line.person === input.person && line.number === input.number);
+                if (saved?.decisionId === input.requestId && saved.decisionAction === action) return result(state, saved, true);
+                if (state.seq !== input.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
+                target = partyChatTarget(state, game, input);
+                if (!saved || saved.turn !== state.turn || saved !== target.exchanges.at(-1)
+                    || !['failed', 'pending'].includes(saved.status) || partyReplyIsLive(root, id, saved)) {
+                    throw new PlayError(409, 'party_chat_answered', 'There is no unanswered reply to change.');
+                }
+                const patch = {
+                    seq: input.seq,
+                    attempt: saved.attempt + 1,
+                    decisionId: input.requestId,
+                    decisionAction: action,
+                    reason: action === 'retry' && quick ? 'quick' : null,
+                    status: action === 'keep' ? 'kept' : quick ? 'quick' : 'pending',
+                };
+                entry = { ...saved, ...patch };
+                change = partyChatUpdate(state, entry, patch);
+            }
+            const job = entry.status === 'pending'
+                ? { entry, key: partyReplyKey(root, id, entry), ctx: partyReplyContext(root, loaded, world, target, entry) }
+                : null;
+            const next = commitEvents(root, id, state, [change], { at: now(), campaign });
+            if (job) {
+                partyReplies.set(job.key, entry.attempt);
+                writePartyReply(root, id, job);
+            }
+            return result(next, entry);
+        } catch (error) {
+            if (error instanceof PlayError && error.status === 409) error.state = viewOf(root, id, loaded, world, cast).state;
+            throw error;
+        }
+    });
+}
+
+export const sendPartyChat = (accountRoot, id, input) => changePartyChat(accountRoot, id, input, 'send');
+export const decidePartyChat = (accountRoot, id, input) => changePartyChat(accountRoot, id, input, input.action);
 
 /**
  * A typed line inside a conversation: the Adjudicator may name one of the
@@ -3625,6 +3792,7 @@ export async function enableTrade(accountRoot, id, body) {
         if (state.status !== 'active') throw new PlayError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
         if (!state.adventure) throw new PlayError(409, 'adventure_off', 'Turn the adventure rules on first.');
         if (state.trade) return { duplicate: true, events: [] };
+        if (!systemOn(state, 'trading')) throw new PlayError(409, 'kamige_system_off', 'The author turned off trading for this kamige.');
         if (input.seq !== state.seq) throw new PlayError(409, 'stale_seq', 'The table moved on. Here is the latest state.');
         const settled = ['awaiting-choice', 'awaiting-advance'].includes(state.phase) && !state.pending
             && !runner.liveFor(streamKey(root, id)) && !isOpeningPending(root, id, state);
@@ -4257,7 +4425,7 @@ const chatroom = createChatroom({
     resolveNarrator,
     stepContext,
     isFenced: isCampaignFenced,
-    isSingleSlot: root => (narratorOverride?.concurrency ?? narratorSetting(root).concurrency) === 'single-slot',
+    isSingleSlot,
     globalSettings: globalChatroomSettings,
     updateGlobalSettings: updateGlobalChatroomSettings,
     listActiveIds: activeCampaignIds,
@@ -4439,6 +4607,7 @@ function tableCommand(state, game, body, loaded = null, root = null) {
             const gate = canChangeCampaignLength(state, { busy });
             if (!gate.ok) {
                 const reasonText = {
+                    kamige_length: 'This kamige ends with its scenes, without a turn cap.',
                     in_battle: 'Finish the battle before changing campaign length.',
                     in_dialogue: 'Finish the conversation before changing campaign length.',
                     busy: 'Wait until the current turn finishes before changing campaign length.',
@@ -5760,7 +5929,7 @@ async function createBuildDraft(root, buildId, invitedId = null) {
             .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
         const [kept, ...extra] = earlier;
         // Read before the earlier setups go: the player's invitations can be in one of them.
-        const invited = playCast(root, { ref: plan.castRef, people: plan.people, invitedId, drafts, kept, kamige: plan.kamige });
+        const invited = playCast(root, { ref: plan.castRef, people: plan.people, invitedId, drafts, kept });
         for (const draft of earlier) {
             const job = runner.liveFor(draftJobKey(root, draft.id));
             if (!job) continue;
@@ -6804,6 +6973,7 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     preparation: DEFAULT_EDITOR_ROLE,
     tropeGuardRoute: DEFAULT_EDITOR_ROLE,
     summary: DEFAULT_EDITOR_ROLE,
+    picturePrompts: DEFAULT_EDITOR_ROLE,
     chatroom: DEFAULT_EDITOR_ROLE,
     orchestration: 'auto',
     concurrency: DEFAULT_CONCURRENCY_PROFILE,
@@ -6817,7 +6987,6 @@ export const SETTINGS_DEFAULTS = Object.freeze({
     artInstructions: '',
     workshopGlobalArtCues: '',
     workshopPromptMode: 'direct',
-    workshopShareAppearance: false,
     storyLanguage: DEFAULT_STORY_LANGUAGE,
     globalAllowNames: Object.freeze([]),
     writeForPlayer: false,
@@ -6842,6 +7011,7 @@ function readSettings(root) {
 
 function settingsView(settings, root = null) {
     const values = { ...SETTINGS_DEFAULTS, ...settings.values };
+    delete values.workshopShareAppearance;
     const library = root ? readStyles(root) : null;
     const rawRoomStyle = typeof values.chatroomStyle === 'string' && values.chatroomStyle.trim()
         ? values.chatroomStyle.trim()
@@ -6866,7 +7036,6 @@ function settingsView(settings, root = null) {
             artInstructions: normaliseCustomPrompt(values.artInstructions, ART_INSTRUCTIONS_MAX_CHARS),
             workshopGlobalArtCues: normaliseCustomPrompt(values.workshopGlobalArtCues, WORKSHOP_GLOBAL_ART_CUES_MAX_CHARS),
             workshopPromptMode: WORKSHOP_PROMPT_MODES.includes(values.workshopPromptMode) ? values.workshopPromptMode : 'direct',
-            workshopShareAppearance: values.workshopShareAppearance === true,
             writeForPlayer: personaModeOf(values) !== 'off',
             personaMode: personaModeOf(values),
             prose: normaliseProseSettings(values.prose),
@@ -7027,9 +7196,6 @@ export async function putSettings(accountRoot, body) {
             throw new StoreError(400, 'bad_workshop_prompt_mode', 'That sprite prompt mode is not valid.');
         }
     }
-    if (patch.workshopShareAppearance !== undefined) {
-        patch.workshopShareAppearance = patch.workshopShareAppearance === true;
-    }
     if (patch.storyLanguage !== undefined) {
         const rawLang = patch.storyLanguage;
         if (!rawLang || typeof rawLang !== 'object' || !STORY_LANGUAGE_MODES.includes(rawLang.mode)) {
@@ -7087,6 +7253,8 @@ export async function putSettings(accountRoot, body) {
         }
         const prevValues = { ...SETTINGS_DEFAULTS, ...settings.values };
         const nextValues = { ...SETTINGS_DEFAULTS, ...settings.values, ...patch };
+        // The old 'Share appearance notes' choice: accepted from an open older page, ignored, and dropped here.
+        delete nextValues.workshopShareAppearance;
         if (patch.prose !== undefined) {
             if (typeof patch.prose?.groundedInlineText === 'string' && patch.prose.groundedInlineText.length > GROUNDED_INLINE_TEXT_MAX) {
                 throw new StoreError(400, 'bad_prose', `Grounded Prose instructions must be ${GROUNDED_INLINE_TEXT_MAX} characters or fewer.`);
@@ -8006,8 +8174,6 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         chainReference: Boolean(options.chainReference),
         library: options.library ?? null,
         prompts: options.prompts ?? null,
-        draft: options.draft ?? null,
-        ...(options.maxDetails ? { maxDetails: options.maxDetails } : {}),
     };
 
     if (options.preview && body?.expressions !== undefined) {
@@ -8079,6 +8245,12 @@ export async function generateCampaignArtAsset(accountRoot, id, body, options = 
         });
     });
 
+    await applyWrittenPrompt({
+        root,
+        prepared,
+        ask: (brief, askOptions) => promptAsker.ask(root, id, brief, askOptions),
+        signal: options.signal ?? null,
+    });
     const encoded = await runCampaignQigProvider({
         prepared,
         directories,
@@ -8862,6 +9034,7 @@ export const testing = Object.freeze({
         // A restarted process holds no reply in flight: the committed gist stays.
         for (const job of talkReplies.values()) job.abandoned = true;
         talkReplies.clear();
+        partyReplies.clear();
         storytellerNotices.clear();
         sideNotices.clear();
         jobProgress.clear();

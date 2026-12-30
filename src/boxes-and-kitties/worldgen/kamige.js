@@ -1670,11 +1670,14 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
     nameSkills(sealed, words);
     nameAttitudes(sealed, words, written);
     const given = written ?? {};
+    const own = sealed.cast.length;
+    // A card may have a longer name than a story can show; its owner comes along under the start of it.
+    const shortName = name => name.trim().slice(0, 60).replace(/[\uD800-\uDBFF]$/, '').trim();
     for (const person of list(given.cast)) {
-        if (!isText(person?.id, 64) || !ID.test(person.id) || !isText(person.name, 60) || sealed.cast.some(entry => entry.id === person.id)) continue;
-        sealed.cast.push({ id: person.id, name: person.name, role: person.role === 'starter' ? 'starter' : 'guest', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
+        if (!isText(person?.id, 64) || !ID.test(person.id) || !isText(person.name, 100) || sealed.cast.some(entry => entry.id === person.id)) continue;
+        sealed.cast.push({ id: person.id, name: shortName(person.name), role: person.role === 'starter' ? 'starter' : 'guest', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
     }
-    const gm = list(given.bonded).includes(GM_AVATAR_ID) && isText(given.gm?.id, 80) && isText(given.gm?.name, 60) ? { id: given.gm.id, name: given.gm.name } : null;
+    const gm = list(given.bonded).includes(GM_AVATAR_ID) && isText(given.gm?.id, 80) && isText(given.gm?.name, 100) ? { id: given.gm.id, name: shortName(given.gm.name) } : null;
     if (gm && !sealed.cast.some(person => person.id === GM_AVATAR_ID)) sealed.cast.push({ id: GM_AVATAR_ID, name: gm.name, role: 'Game Master', disposition: 'neutral', health: 20, location: sealed.locations[0].id });
     let story = given;
     if (!given.chart) {
@@ -1702,7 +1705,7 @@ export function authoredKamige(input, words, written, { lengthId, source = 'bund
     sealed.facts = [...list(sealed.facts), ...list(given.facts)];
     sealed.flags = [...list(sealed.flags), ...list(given.flags)];
     sealed.endings = list(story.endings);
-    const base = checkWorld(world);
+    const base = checkWorld(world, { brought: sealed.cast.length - own });
     const errors = [...base.errors, ...base.dropped.map(id => `ending.${id}:dropped`)];
     const verdict = checkKamige(world, { lengthId });
     errors.push(...verdict.errors);

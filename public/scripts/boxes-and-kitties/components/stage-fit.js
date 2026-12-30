@@ -220,7 +220,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         return true;
     };
 
-    /** Where the faces end, for a notice above the story. The lowest one counts for the whole scene, so the story's room does not change from page to page. */
     const markFaces = (jobs, phone, layout) => {
         const style = stage.parentElement?.style;
         if (!style) return;

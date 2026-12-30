@@ -45,7 +45,7 @@ for (const phone of [true, false]) {
         const { page } = await openAccount(app, { phone, contextOptions: record ? { recordVideo: { dir: `${record}/video-${size}`, size: viewport } } : {} });
         const filmed = Date.now();
         await openKamige(page);
-        await beginStory(page, 'Kneading You', phone);
+        const campaignId = await beginStory(page, 'Kneading You', phone);
         await settled(page);
         await closeStageCard(page, phone);
         const skip = page.locator(`${ROOT} .bk-reader-skip`);
@@ -110,7 +110,7 @@ for (const phone of [true, false]) {
         fs.writeFileSync(index, whole);
 
         for (let turn = 0; turn < 3; turn++) {
-            await follow(page, () => playOne(page, phone, turn));
+            await follow(page, () => playOne(page, phone, turn), campaignId);
             await settled(page);
         }
         const moved = await meta(page).textContent();

@@ -185,6 +185,6 @@ test('the character sheet block names entries without numbers and only for campa
     assert.ok(!old.messages[0].content.includes('belong to the character sheet'));
     assert.ok(withSheet.messages[0].content.includes('<character_sheet>'));
     assert.ok(withSheet.messages[0].content.includes('13. Traits, perks, weaknesses, specialities and levels belong to the character sheet.'));
-    assert.equal(rulesPromptTerms().rulesPromptVersion, 'bk-rules-prompt/3');
+    assert.equal(rulesPromptTerms().rulesPromptVersion, 'bk-rules-prompt/4');
     assert.ok(archetypeSheet('scout').perks.length === 3);
 });

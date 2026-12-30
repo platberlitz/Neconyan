@@ -1598,6 +1598,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
 
     function mountStoryPanel(savedSettings) {
         const { isCampaign, isSealed } = scope();
+        const campaignLength = isCampaign && campaignLengthState(activeCampaign);
         storyPanel = createStoryControls({
             catalog: rulesMeta?.story ?? null,
             initial: isCampaign ? activeCampaign.state?.table?.story : null,
@@ -1605,7 +1606,7 @@ export async function renderTableStudio({ api, look, webSearchStatus = null, cam
             mode: isCampaign ? 'campaign' : 'defaults',
             readOnly: isSealed,
             idPrefix: 'bk-studio-story',
-            campaignLength: isCampaign ? { ...campaignLengthState(activeCampaign), onSave: saveCampaignLength } : null,
+            campaignLength: campaignLength ? { ...campaignLength, onSave: saveCampaignLength } : null,
             onSaveCampaign: isCampaign ? saveCampaignStory : null,
             onSaveToneDefault: saveToneDefault,
         });

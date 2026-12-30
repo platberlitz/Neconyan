@@ -113,7 +113,7 @@ function publicChoice(choice) {
         // A conversation line: which line it is and whether it is newly offered; never what it leads to.
         view.line = { topic: text(choice.line.topic), new: choice.line.new === true };
     }
-    if (choice.kind === 'talk') view.talk = { new: choice.talk?.new === true };
+    if (choice.kind === 'talk') view.talk = { new: choice.talk?.new === true, ...(choice.talk?.role ? { role: choice.talk.role } : {}) };
     return view;
 }
 
@@ -550,7 +550,7 @@ function publicPersona(campaignId, persona) {
 /**
  * Builds the projection sent to the browser.
  */
-export function publicCampaign(campaign, world, state, persona = null, assets = null, cast = null) {
+export function publicCampaign(campaign, world, state, persona = null, assets = null, cast = null, { partyWriting } = {}) {
     const choosing = state.phase === 'awaiting-choice';
     const offered = choosing ? (state.choices?.offered ?? []).map(publicChoice) : [];
     const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
@@ -562,7 +562,9 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const pendingCheck = publicPendingCheck(state);
     const adventure = publicAdventure(state, world, people);
     const trade = publicTrade(state, world);
-    const kamige = publicKamige(state, world, { exact: state.table?.exactMeters === true, tierId: campaign.frozen?.tier });
+    const kamige = publicKamige(state, world, {
+        exact: state.table?.exactMeters === true, tierId: campaign.frozen?.tier, cast, telling: campaign.id, writing: partyWriting,
+    });
     const lengthId = effectiveLengthId(state, campaign);
     const limits = effectiveLimits(state, campaign);
     const lengthOverridden = Boolean(campaign?.frozen?.length && lengthId !== campaign.frozen.length);

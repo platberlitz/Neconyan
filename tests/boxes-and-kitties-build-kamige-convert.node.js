@@ -149,26 +149,6 @@ describe('Play before it writes', () => {
         fs.writeFileSync(file(server, id), JSON.stringify(data));
     }
 
-    it('refuses a kamige with too many people, and says what can be done', async t => {
-        const server = await startServer(t);
-        writeAnything(server);
-        const { id } = await writtenCampaign(server, { withCard: true, parts: { ...PART_VALUES, cast: people(8) } });
-        const { build, notices } = await convert(server, id);
-        assert.match(notices.join(' '), /fewer people/);
-        assert.match(await refused(server, build.id), /^A kamige has room for eight people/);
-
-        const alone = (await convert(server, (await writtenCampaign(server, { parts: { ...PART_VALUES, cast: people(8) }, setup: { gm: 'beau', gmInStory: true } })).id)).build.id;
-        await updateBuild(server.root, alone, {}, whole => {
-            whole.brief.kamige.bonded = [GM_AVATAR_ID];
-            return whole;
-        });
-        assert.match(await refused(server, alone), /^A kamige has room for eight people/);
-        await updateBuild(server.root, alone, {}, whole => ({ ...whole, sealed: true }));
-        assert.match(await refused(server, alone), /'Build it with me'/);
-        const { build: open } = await ok(server, 'POST', `/builds/${alone}/copy`, { open: true });
-        assert.equal(open.sealed, false, 'the step it names can be taken');
-    });
-
     it('refuses a fault in what is written, and never a part that is only missing', async t => {
         const server = await startServer(t);
         writeAnything(server);

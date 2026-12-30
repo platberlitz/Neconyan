@@ -331,26 +331,23 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
         const { id: list, revision, manifestHash } = createCastSelection(root, { items });
         await updateBuild(root, id, {}, build => ({ ...build, setup: { ...build.setup, castSelection: { id: list, revision, manifestHash } } }));
 
-        // Three do not fit: Play says so, and she is still invited.
+        // A large cast gets a warning and still keeps all the story and Setup invitations.
         await gallery('mine');
         await invite('hazel.png', 'Main character');
-        await setup.pressPlay(id);
-        const refusal = page.locator(ROOT).getByText(/^A kamige has room for two invited characters, counting anybody it brings itself\./);
-        await expect(refusal).toBeVisible({ timeout: 30000 });
-        await refusal.scrollIntoViewIfNeeded();
-        await show('kamige-1-refused');
-        await goToSetupStep(page, 'character', phone);
-        await expect(row('hazel.png').locator('input')).toBeChecked();
-        await tap(row('hazel.png').locator('.bk-cast-picker-option'));
-        await expect(row('hazel.png').locator('input')).not.toBeChecked();
         await setup.play(id);
-        await terms('2 characters (2 main from turn 1, 0 guests');
-
-        // Mira makes room for her, and does not come back.
+        await terms('3 characters (3 main from turn 1, 0 guests');
+        const warning = page.locator(`${ROOT} .bk-setup-large-cast-warn`);
+        await expect(warning).toBeVisible();
+        await expect(warning).toContainText(/^Large cast \(3 invited characters\)/);
+        await show('kamige-1-large-cast');
         await goToSetupStep(page, 'character', phone);
+        for (const key of ['mira.png', 'jade.png', 'hazel.png']) {
+            await expect(row(key).locator('input')).toBeChecked();
+        }
+
+        // Removing an included person and changing a role both survive another Play.
         await tap(row('mira.png').locator('.bk-cast-picker-option'));
         await expect(row('mira.png').locator('input')).not.toBeChecked();
-        await invite('hazel.png', 'Main character');
         await tap(row('jade.png').locator('.bk-cast-role-toggle'));
         await expect(row('jade.png').locator('.bk-cast-role-toggle')).toHaveText('Guest');
         for (let again = 0; again < 2; again += 1) {

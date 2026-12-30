@@ -244,7 +244,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,885 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,898 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -442,7 +442,16 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1885 KiB (1,930,223 B measured) so stage labels, notices and choices stay whole on small phones.
         // Then to 1885.875 KiB (1,931,039 B measured) so faces stay clear above an aside and Phantom labels keep their places.
         // Then to 1886.375 KiB (1,931,421 B measured) so Phantom Stage names clear the initials badge at large text.
-        expect(total).toBeLessThanOrEqual(1886.375 * KIB);
+        // Raised to 1898 KiB (1,943,500 B measured after trimming comments) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
+        expect(total).toBeLessThanOrEqual(1898 * KIB);
+    });
+
+    test('loads My party only when it opens from a kamige', () => {
+        const eager = new Set([...graphFiles('index.js'), ...graphFiles('views/table.js'), ...graphFiles('views/kamige-scene.js')]);
+        for (const file of ['views/kamige-party-chat.js', 'shared/party-chat-beats.js']) {
+            expect(eager.has(path.join(modeRoot, file))).toBe(false);
+        }
+        expect(fs.readFileSync(path.join(modeRoot, 'views', 'kamige-scene.js'), 'utf8')).toMatch(/import\('\.\/kamige-party-chat\.js'\)/);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
