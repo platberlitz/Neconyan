@@ -1,1 +1,0 @@
-After **Quick Image Gen** draws a picture in **Roleplay**, the next reply no longer stops with **Reply interrupted** and **This saved tool history needs a bound tool-capable connection.** Existing chats keep their picture and tool history and work again.
