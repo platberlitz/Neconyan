@@ -16,6 +16,9 @@ import { SlashCommandScope } from './slash-commands/SlashCommandScope.js';
 import { isFalseBoolean, convertValueType, isTrueBoolean } from './utils.js';
 import { booleanOperandToString, isNumericOperand, isNumericZero, readVariableValue } from './slash-commands/SlashCommandRuntimeUtils.js';
 import { areVariablesReadOnly } from './variable-read-only.js';
+import { uiText } from './ui-text.js';
+import { formatLocaleSlots } from './localization-format.js';
+import { t } from './i18n.js';
 
 /** @typedef {import('./slash-commands/SlashCommandParser.js').NamedArguments} NamedArguments */
 /** @typedef {import('./slash-commands/SlashCommand.js').UnnamedArguments} UnnamedArguments */
@@ -318,7 +321,7 @@ async function listVariablesCallback(args) {
  * @param {(string|SlashCommandClosure)[]} value
  */
 async function whileCallback(args, value) {
-    if (args.guard instanceof SlashCommandClosure) throw new Error('argument \'guard\' cannot be a closure for command /while');
+    if (args.guard instanceof SlashCommandClosure) throw new Error(uiText('argument \'guard\' cannot be a closure for command /while'));
     const isGuardOff = isFalseBoolean(args.guard?.toString());
     const iterations = isGuardOff ? Number.MAX_SAFE_INTEGER : MAX_LOOPS;
     /**@type {string|SlashCommandClosure} */
@@ -511,7 +514,7 @@ export function parseBooleanOperands(args) {
  */
 export function evalBoolean(rule, a, b) {
     if (a === undefined) {
-        throw new Error('Left operand is not provided');
+        throw new Error(uiText('Left operand is not provided'));
     }
 
     // If right-hand side was not provided, whe just check if the left side is truthy
@@ -529,7 +532,7 @@ export function evalBoolean(rule, a, b) {
                 return a ? resultOnTruthy : !resultOnTruthy;
             }
             default:
-                throw new Error(`Unknown boolean comparison rule for truthy check. If right operand is not provided, the rule must not provided or be 'not'. Provided: ${rule}`);
+                throw new Error(formatLocaleSlots(uiText('Unknown boolean comparison rule for truthy check. If right operand is not provided, the rule must not provided or be \'not\'. Provided: ${0}'), String(rule)));
         }
     }
 
@@ -564,7 +567,7 @@ export function evalBoolean(rule, a, b) {
                 console.debug(`Boolean comparison rule '${rule}' is not supported for type number. Falling back to string comparison.`);
                 break;
             default:
-                throw new Error(`Unknown boolean comparison rule for type number. Accepted: gt, gte, lt, lte, eq, neq. Provided: ${rule}`);
+                throw new Error(formatLocaleSlots(uiText('Unknown boolean comparison rule for type number. Accepted: gt, gte, lt, lte, eq, neq. Provided: ${0}'), rule));
         }
     }
 
@@ -584,7 +587,7 @@ export function evalBoolean(rule, a, b) {
         case 'neq':
             return aString !== bString;
         default:
-            throw new Error(`Unknown boolean comparison rule for type string. Accepted: in, nin, eq, neq. Provided: ${rule}`);
+            throw new Error(formatLocaleSlots(uiText('Unknown boolean comparison rule for type string. Accepted: in, nin, eq, neq. Provided: ${0}'), rule));
     }
 }
 
@@ -853,7 +856,7 @@ function letCallback(args, value) {
     if (!Array.isArray(value)) value = [value];
     if (args.key !== undefined) {
         const key = args.key;
-        if (typeof key != 'string') throw new Error('Key must be a string');
+        if (typeof key != 'string') throw new Error(uiText('Key must be a string'));
         if (args._hasUnnamedArgument) {
             const val = typeof value[0] == 'string' ? value.join(' ') : value[0];
             args._scope.letVariable(key, val);
@@ -912,7 +915,7 @@ function varCallback(args, value) {
  */
 function closureSerializeCallback(args, value) {
     if (!(value instanceof SlashCommandClosure)) {
-        throw new Error('unnamed argument must be a closure');
+        throw new Error(uiText('unnamed argument must be a closure'));
     }
     return value.rawText;
 }
@@ -934,7 +937,7 @@ export function registerVariableCommands() {
         name: 'listvar',
         callback: listVariablesCallback,
         aliases: ['listchatvar'],
-        helpString: 'List registered chat variables. Displays variables in a popup by default. Use the <code>return</code> argument to change the return type.',
+        helpString: t`List registered chat variables. Displays variables in a popup by default. Use the <code>return</code> argument to change the return type.`,
         returns: 'JSON list of local variables',
         namedArgumentList: [
             SlashCommandNamedArgument.fromProps({

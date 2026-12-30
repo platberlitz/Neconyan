@@ -2151,7 +2151,7 @@ async function callInternalStandaloneLLM(instruction, {
             const meta = await runSerializedTextAITask(() => callDirectMainChatRawRequest(prompt, { signal, prefill: resolvedPrefill }), signal);
             return returnMeta ? meta : meta.text;
         } else {
-            if (Array.isArray(prompt)) throw new Error("This connection cannot send an explicit Text AI message role. Use a supported raw request or a separate AI profile.");
+            if (Array.isArray(prompt)) throw new Error(uiText("This connection cannot send an explicit Text AI message role. Use a supported raw request or a separate AI profile."));
             requestMethod = "generateQuietPrompt";
             response = await runInternalQuietPromptRequest(instruction, { signal, quietName, requestLabel, prefill: resolvedPrefill });
         }
@@ -6176,7 +6176,7 @@ function ensureQuickImageGenReady(timeoutMs = 10000) {
     }
 
     return new Promise((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error("Quick Image Gen did not finish initializing.")), timeoutMs);
+        const timeout = setTimeout(() => reject(new Error(uiText("Quick Image Gen did not finish initializing."))), timeoutMs);
         quickImageGenInitializationPromise.then(
             value => {
                 clearTimeout(timeout);
@@ -7911,7 +7911,7 @@ async function genNovelAI(prompt, negative, s, signal, options = {}) {
             { const u = URL.createObjectURL(new Blob([pngData], { type: "image/png" })); blobUrls.add(u); return withEffectiveDimensions(u); }
         } else {
             log(`Invalid PNG signature after extraction: ${pngData[0]} ${pngData[1]} ${pngData[2]} ${pngData[3]}`);
-            throw new Error("Extracted data is not a valid PNG file.");
+            throw new Error(uiText("Extracted data is not a valid PNG file."));
         }
     }
 

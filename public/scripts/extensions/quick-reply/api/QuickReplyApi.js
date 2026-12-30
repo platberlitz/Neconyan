@@ -68,7 +68,7 @@ export class QuickReplyApi {
         if (qr) {
             return await qr.onExecute();
         } else {
-            throw new Error(`No quick reply at index "${idx}"`);
+            throw new Error(formatLocaleSlots(uiText('No quick reply at index "${0}"'), String(idx)));
         }
     }
 
@@ -83,7 +83,7 @@ export class QuickReplyApi {
     async executeQuickReply(setName, label, args = {}, options = {}) {
         const qr = this.getQrByLabel(setName, label);
         if (!qr) {
-            throw new Error(`No quick reply with label "${label}" in set "${setName}" found.`);
+            throw new Error(formatLocaleSlots(uiText('No quick reply with label "${0}" in set "${1}" found.'), String(label), String(setName)));
         }
         return await qr.execute(args, false, false, options);
     }

@@ -16,13 +16,13 @@ export function inspectCreatorKeys(book, text) {
 }
 
 export function acceptCreatorBulkLore(draft, proposal) {
-    if (draft.id !== proposal.draftId) throw new Error('This review belongs to another draft.');
+    if (draft.id !== proposal.draftId) throw new Error(uiText('This review belongs to another draft.'));
     const book = draft.books.find(item => item.id === proposal.bookId && !item.detached);
     if (!book || JSON.stringify(book.data) !== proposal.before) throw new Error(uiText('This book changed. Preview the operation again.'));
     return editCreatorDraft(draft, next => {
         const entries = next.books.find(item => item.id === book.id).data.entries;
         for (const change of proposal.changes) {
-            if (!Object.hasOwn(entries, change.uid) || !['content', 'disable'].includes(change.field)) throw new Error('Invalid reviewed entry change.');
+            if (!Object.hasOwn(entries, change.uid) || !['content', 'disable'].includes(change.field)) throw new Error(uiText('Invalid reviewed entry change.'));
             entries[change.uid][change.field] = change.after;
         }
     });

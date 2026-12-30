@@ -603,8 +603,18 @@ function hasExtensionHook(extensionName, hookName) {
  * @returns {string} Type of the extension (global, local, system, or empty string if not found)
  */
 export function getExtensionType(externalId) {
-    const id = Object.keys(extensionTypes).find(id => id === externalId || (id.startsWith('third-party') && id.endsWith(externalId)));
-    return id ? extensionTypes[id] : '';
+    if (typeof externalId !== 'string' || !externalId) {
+        return '';
+    }
+    if (Object.hasOwn(extensionTypes, externalId)) {
+        return extensionTypes[externalId];
+    }
+    const bareId = externalId.startsWith('/') ? externalId.slice(1) : externalId;
+    if (!bareId || bareId.includes('/')) {
+        return '';
+    }
+    const thirdPartyId = `third-party/${bareId}`;
+    return Object.hasOwn(extensionTypes, thirdPartyId) ? extensionTypes[thirdPartyId] : '';
 }
 
 function isExternalExtension(externalId) {
@@ -2077,7 +2087,7 @@ export async function deleteExtension(extensionName, shouldClean = false) {
             headers: getRequestHeaders(),
             body: JSON.stringify({
                 extensionName: apiExtensionName,
-                global: getExtensionType(extensionName) === 'global',
+                global: (getExtensionType(fullExtensionName) || getExtensionType(extensionName)) === 'global',
             }),
         });
         if (!response.ok) {

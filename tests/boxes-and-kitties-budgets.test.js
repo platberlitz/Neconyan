@@ -87,6 +87,27 @@ function rules(nodes, visit, media = '') {
     }
 }
 
+function mediaMatches(media, { width, height }) {
+    return media.split(/\s+and\s+/).every(part => {
+        const feature = part.trim();
+        const range = feature.match(/^\((width|height)\s*(<=|>=|<|>)\s*(\d+(?:\.\d+)?)px\)$/);
+        if (range) {
+            const value = range[1] === 'width' ? width : height;
+            const limit = Number(range[3]);
+            return range[2] === '<=' ? value <= limit
+                : range[2] === '<' ? value < limit
+                    : range[2] === '>=' ? value >= limit : value > limit;
+        }
+        const bound = feature.match(/^\((min|max)-(width|height):\s*(\d+(?:\.\d+)?)px\)$/);
+        if (bound) {
+            const value = bound[2] === 'width' ? width : height;
+            const limit = Number(bound[3]);
+            return bound[1] === 'min' ? value >= limit : value <= limit;
+        }
+        return false;
+    });
+}
+
 describe('Boxes & Kitties budgets', () => {
     test('keeps the lazy stylesheets within their individual budgets', () => {
         // Raised to 130.625 KiB (133,642 B measured) for the short desktop reader and phone pager.
@@ -106,7 +127,9 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 135.25 KiB (138,380 B measured) so speech is split beside the waiting card on small phones.
         // Then to 135.5 KiB (138,674 B measured) to show the choice lock without resizing the card.
         // Raised to 135.625 KiB (138,821 B measured) with character card conversion.
-        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(135.625 * KIB);
+        // Then to 139.5 KiB (142,758 B measured) so large text on an NVL desktop keeps its notice in a row above the story while the default font keeps the notice outside the reading page.
+        // Raised to 139.625 KiB (142,863 B measured) with both together.
+        expect(Buffer.byteLength(stylesheet)).toBeLessThanOrEqual(139.625 * KIB);
         // Raised 28 -> 33 -> 34.5 -> 35 KiB (35,589 B measured) for lazy prose controls UI, Workshop Global extra art cues card,
         // and the shared global Chatroom style row in Table Studio and Setup.
         // Raised 35 -> 35.25 KiB (36,061 B measured) for compact Hall save and delete controls.
@@ -129,7 +152,17 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 62.75 KiB (64,167 B measured) so the Folio notice starts below the wrapped title.
         // Raised to 62.875 KiB (64,343 B measured) so the folded ruling leaves the face clear.
         // Raised to 63 KiB (64,422 B measured) with the soft lower edge of raised figures.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(63 * KIB);
+        // Raised to 63.125 KiB (64,578 B measured) so a short phone's story keeps its room under a kamige's tight notice.
+        // Raised to 63.375 KiB (64,770 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
+        // Raised to 63.5 KiB (64,908 B measured) with the raised figures' soft lower edge and the sideways Tactical strip together, before the strip's room grew again.
+        // Raised to 63.625 KiB (65,073 B measured) so a sideways Tactical scene gives its strip to the words while the card shows.
+        // Then to 64 KiB (65,410 B measured) so a sideways notice stays readable in the story column.
+        // Then to 64.25 KiB (65,660 B measured) so a sideways tight notice keeps no margin and the strip gives way at large text.
+        // Then to 65.25 KiB (66,579 B measured) so a short desktop keeps the NVL story, its ruling and its pager inside the first screen.
+        // Then to 65.5 KiB (67,029 B measured) so that correction applies only to short, narrow desktops in pages flow, and the Folio notice rule reaches its column.
+        // Then to 66.75 KiB (68,173 B measured) so a short desktop gives the NVL page and ruling their room and scrolls the secondary controls below.
+        // Then to 70.125 KiB (71,573 B measured) so a tight sideways notice sits in its story column in pages flow, shares the shortest screens' control row, and keeps split ruling cards, dice and other parts compact there without changing refusal text size.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.125 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -156,7 +189,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 206.375 KiB', () => {
+    test('keeps the table view and its components under 208.75 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -194,7 +227,9 @@ describe('Boxes & Kitties budgets', () => {
             // Then to 205.875 KiB (210,752 B measured) to fit each choice continuation as it is displayed.
             // Then to 206.125 KiB (211,052 B measured) for the lock label on the original buttons.
             // Then to 206.375 KiB (211,285 B measured) so a swipe settles in the correct slot.
-            .toBeLessThanOrEqual(206.375 * KIB);
+            // Then to 208.375 KiB (213,508 B measured) so a strip that wrapped gives its rows to the words while the card shows.
+            // Then to 208.75 KiB (213,655 B measured) so the strip gives way at large text too.
+            .toBeLessThanOrEqual(208.75 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -212,7 +247,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together within 1,924.75 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together within 1,932.125 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -422,10 +457,22 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1876.375 KiB (1,921,295 B measured) to clear faces of overlapping Casebook tiles.
         // Then to 1877.125 KiB (1,922,119 B measured) so the writing view keeps names off faces.
         // Then to 1877.375 KiB (1,922,352 B measured) to settle the page after a swipe.
+        // Then to 1880.75 KiB (1,925,804 B measured) to keep short Tactical labels clear of the art.
+        // Then to 1881.375 KiB (1,926,428 B measured) to keep short Phantom cast names clear during writing.
+        // Then to 1882.5 KiB (1,927,540 B measured) to wrap blocked Tactical titles without moving the art.
+        // Then to 1884.375 KiB (1,929,763 B measured) so a strip that wrapped gives its rows to the words while the card shows.
+        // Then to 1884.75 KiB (1,929,910 B measured) so the strip gives way at large text too.
+        // Then to 1885 KiB (1,930,223 B measured) so stage labels, notices and choices stay whole on small phones.
+        // Raised to 1898 KiB (1,943,497 B measured after trimming two comment lines) with Kamige Maker parity, image prompts, the lazy My party conversation and the strip fix at large text.
+        // Raised to 1902.625 KiB (1,948,269 B measured) with the written cast, Workroom stories, choices-page faces and Character size.
+        // Raised to 1904.625 KiB (1,950,271 B measured) with both together.
+        // Raised to 1904.875 KiB (1,950,492 B measured) with the notice on a cramped open page.
+        // Stayed within 1904.875 KiB (1,950,520 B measured after trimming comment lines) with the final upstream fixes.
         // Raised to 1890.5 KiB (1,935,816 B measured) with Kamige Maker parity, image prompts and the lazy My party conversation.
         // Raised to 1897.5 KiB (1,942,978 B measured) with the written cast, Workroom stories, choices-page faces and Character size.
         // Raised to 1924.75 KiB (1,970,915 B measured) with character card conversion.
-        expect(total).toBeLessThanOrEqual(1924.75 * KIB);
+        // Raised to 1932.125 KiB (1,978,457 B measured) with both together.
+        expect(total).toBeLessThanOrEqual(1932.125 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {
@@ -746,5 +793,82 @@ describe('Boxes & Kitties budgets', () => {
             });
         }
         expect(problems).toEqual([]);
+    });
+
+    test('bounds the compact NVL layout to a short, narrow desktop in pages flow', () => {
+        const sheet = allStylesheets.find(entry => entry.name === 'neconyan-boxes-and-kitties-layouts.css');
+        const compact = [];
+        rules(sheet.ast.stylesheet.rules, (rule, media) => {
+            if ((rule.selectors ?? []).some(selector => selector.includes(':not([data-bk-mode=\'battle\'], [data-bk-flow=\'scroll\'])'))) {
+                compact.push({ media, selectors: rule.selectors });
+            }
+        });
+        expect(compact.length).toBeGreaterThanOrEqual(7);
+        const media = compact[0].media;
+        for (const entry of compact) {
+            expect(entry.media).toBe(media);
+            for (const selector of entry.selectors) {
+                expect(selector).toMatch(/^#bk-root\[data-bk-layout='nvl-overlay'\]:not\(\[data-bk-mode='battle'\], \[data-bk-flow='scroll'\]\) \.bk-table-view \.bk-left\b/);
+            }
+        }
+        expect(mediaMatches(media, { width: 800, height: 600 })).toBe(true);
+        expect(mediaMatches(media, { width: 1280, height: 900 })).toBe(false);
+        expect(mediaMatches(media, { width: 393, height: 852 })).toBe(false);
+        expect(mediaMatches(media, { width: 800, height: 520 })).toBe(false);
+    });
+
+    test('keeps the sideways Folio loose notice in the story column, apart from scroll and battle', () => {
+        const sheet = allStylesheets.find(entry => entry.name === 'neconyan-boxes-and-kitties-layouts.css');
+        const notices = [];
+        rules(sheet.ast.stylesheet.rules, (rule, media) => {
+            if ((rule.declarations ?? []).some(declaration => declaration.property === 'position' && declaration.value === 'static')
+                && rule.selectors.some(selector => selector.includes('.bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty)'))) {
+                notices.push({ media, selectors: rule.selectors });
+            }
+        });
+        expect(notices).toHaveLength(1);
+        expect(notices[0].media).toBe('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
+        expect(notices[0].selectors).toEqual([
+            '#bk-root:not([data-bk-flow=\'scroll\'], [data-bk-mode=\'battle\']) [data-bk-small-pages][data-bk-tab=\'story\'] .bk-manuscript > .bk-table-notice:not([data-bk-tight]):not(:empty)',
+        ]);
+    });
+
+    test('attaches the sideways notice, control row and split ruling rules to pages flow on the root itself', () => {
+        const sheet = allStylesheets.find(entry => entry.name === 'neconyan-boxes-and-kitties-layouts.css');
+        const flowRules = [];
+        const refusal = [];
+        const ruling = [];
+        rules(sheet.ast.stylesheet.rules, (rule, media) => {
+            const selectors = rule.selectors ?? [];
+            for (const selector of selectors) {
+                if (!selector.includes('[data-bk-flow=\'pages\']')) continue;
+                if (!/bk-table-notice\[data-bk-tight|bk-left:has\(> \.bk-manuscript > \.bk-table-notice\[data-bk-tight|\.bk-press-refused|\.bk-ruling-more/.test(selector)) continue;
+                flowRules.push({ media, selector });
+                expect(selector).toMatch(/^#bk-root(?:#bk-root)?\[data-bk-flow='pages'\]:not\(\[data-bk-mode='battle'\]\) /);
+            }
+            if (selectors.some(selector => selector.includes('.bk-press-refused')) && media === '(max-height: 430px)') {
+                refusal.push(rule);
+            }
+            if (selectors.some(selector => selector.includes('.bk-ruling-more'))) {
+                ruling.push({ media, selectors, declarations: (rule.declarations ?? []).filter(declaration => declaration.type === 'declaration') });
+            }
+        });
+        expect(flowRules).toHaveLength(9);
+        expect(layoutsStylesheet).not.toMatch(/ \[data-bk-flow='pages'\]/);
+        expect(refusal).toHaveLength(1);
+        expect((refusal[0].declarations ?? []).filter(declaration => declaration.type === 'declaration').map(declaration => [declaration.property, declaration.value]))
+            .toEqual([['padding', '.25rem .5rem']]);
+        expect(ruling).toHaveLength(4);
+        for (const entry of ruling) {
+            expect(entry.media).toBe('(max-height: 540px) and (orientation: landscape) and (pointer: coarse)');
+            expect(entry.selectors).toHaveLength(1);
+        }
+        expect(ruling.map(({ declarations }) => declarations.map(({ property, value }) => [property, value]))).toEqual([
+            [['padding-bottom', '0']],
+            [['padding-top', '0']],
+            [['padding', '.125rem .375rem'], ['gap', '.25rem .5rem']],
+            [['--bk-dt-size', '1.75rem']],
+        ]);
+        expect(layoutsStylesheet.match(/\.bk-press-refused \{ padding: \.25rem \.5rem; font-size: \.8125rem; line-height: 1\.25; \}/g)).toHaveLength(1);
     });
 });

@@ -18,9 +18,9 @@ export function t(strings, ...values) {
     return strings.reduce((text, part, index) => text + part + (index < values.length ? values[index] : ''), '');
 }
 
-/** Neconyan's translate(): one whole caption, by its own text or by a scoped key. */
-export function translate(text, key = null) {
-    return hostFunction('translate')?.(text, key) ?? text;
+/** Neconyan's translate(): one whole caption, by its own text or by a scoped key. The options go to Neconyan as they are. */
+export function translate(text, key = null, options = undefined) {
+    return hostFunction('translate')?.(text, key, options) ?? text;
 }
 
 /** A color-vision mode such as 'protanopia', by the name it has in the settings. */

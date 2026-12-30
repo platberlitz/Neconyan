@@ -2,7 +2,7 @@
  * Pawthfinder Settings UI - Idiot-proof settings panel for Pawthfinder
  */
 
-import { getCurrentLocale, translate } from '../../i18n.js';
+import { getCurrentLocale, localizeMessage, translate } from '../../i18n.js';
 import { formatInterfaceCount, formatLocaleSlots } from '../../localization-format.js';
 import { shownError } from '../../shown-error.js';
 import { uiText } from '../../ui-text.js';
@@ -716,7 +716,7 @@ async function updateModelKeyStatus(key) {
         const response = await fetch('/api/in-chat-agents/pathfinder/key', { method: 'POST', headers: getRequestHeaders(),
             body: JSON.stringify({ agentId: agent.id, endpoint, ...(key !== undefined ? { key } : {}) }) });
         const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'Could not save API key.');
+        if (!response.ok) throw new Error(result.error || uiText('Could not save API key.'));
         if (settingsEl !== panel || currentAgent !== agent || agent.settings.modelEndpoint !== endpoint) return;
         status.text(result.hasKey ? 'API key saved.' : 'No API key saved for this endpoint.');
         if (key !== undefined) panel.find('#pf--model-key').val('');
@@ -804,7 +804,7 @@ function getSummaryEditorDraft() {
 function assertSummarySource(expected) {
     const current = getSummaryMemoryState();
     if (['bookName', 'uid', 'title', 'content'].some(key => expected[key] !== current[key])) {
-        throw new Error('The summary or its linked entry changed while the user was editing. Saves are blocked to prevent overwriting.');
+        throw new Error(uiText('The summary or its linked entry changed while the user was editing. Saves are blocked to prevent overwriting.'));
     }
     return current;
 }
@@ -850,7 +850,7 @@ function parseGeneratedSummary(rawSummary) {
     if (parsed !== null) {
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)
             || ['title', 'content', 'significance', 'arc'].some(key => parsed[key] !== undefined && typeof parsed[key] !== 'string')) {
-            throw new Error('The model returned invalid summary fields. Request a new summary.');
+            throw new Error(uiText('The model returned invalid summary fields. Request a new summary.'));
         }
         return {
             title: String(parsed.title || 'Recent scene summary').trim(),
@@ -878,7 +878,7 @@ async function createManualSummaryMemory() {
     if (!targetBook) throw new Error('No Pawthfinder-enabled lorebooks available for writing.');
     const recentChat = getRecentChatForSummary();
     if (!recentChat) {
-        throw new Error('No recent chat messages are available to summarize.');
+        throw new Error(uiText('No recent chat messages are available to summarize.'));
     }
 
     const prompt = `Summarize the recent roleplay/chat into durable Pawthfinder memory.
@@ -918,7 +918,7 @@ ${recentChat}`;
         checkCurrent();
         controller.signal.throwIfAborted();
         const summary = parseGeneratedSummary(rawSummary);
-        if (!summary.content) throw new Error('The helper model returned an empty summary.');
+        if (!summary.content) throw new Error(uiText('The helper model returned an empty summary.'));
 
         return await createSummaryMemoryEntry({ ...summary, book: targetBook }, { signal: controller.signal, isCurrent });
     } finally {
@@ -1297,7 +1297,7 @@ async function refreshServerRetrievalLog() {
         });
         const result = await response.json();
         if (!current()) return;
-        if (!response.ok) throw new Error(result.error || 'Could not read server retrieval activity.');
+        if (!response.ok) throw new Error(result.error || uiText('Could not read server retrieval activity.'));
         setServerActivity(result.activity ?? null);
         renderRetrievalLog();
     } catch (error) {
@@ -1387,7 +1387,7 @@ function formatStageLine(stage) {
     const extras = [];
 
     if (stage.reason) extras.push(stage.reason);
-    if (stage.error) extras.push(formatLocaleSlots(translate('Error: ${0}', 'scoped.pathfinder.log_error'), stage.error));
+    if (stage.error) extras.push(formatLocaleSlots(translate('Error: ${0}', 'scoped.pathfinder.log_error'), localizeMessage(stage.error)));
     if (stage.reasoning) extras.push(formatLocaleSlots(translate('Reasoning: ${0}', 'scoped.pathfinder.log_reasoning'), compactText(stage.reasoning, 180)));
     if (stage.scores) extras.push(formatLocaleSlots(translate('Decision scores (threshold ${0}): ${1}', 'scoped.pathfinder.log_scores'), stage.threshold, stage.scores.map(item => `${item.id}: ${item.score}`).join(', ')));
 
@@ -1460,7 +1460,12 @@ function formatRetrievalDetail(item, { detailed = false } = {}) {
     }
 
     if (metadata.error) {
-        lines.push('', '  ' + formatLocaleSlots(translate('Error: ${0}', 'scoped.pathfinder.log_error'), metadata.error));
+        // The pipeline puts the stage number in front of the reason; only the reason can be matched as a message.
+        const stage = String(metadata.error).match(/^Stage (\d+) failed: ([\s\S]*)$/);
+        const shown = stage
+            ? formatLocaleSlots(translate('Stage ${0} failed: ${1}'), stage[1], localizeMessage(stage[2]))
+            : localizeMessage(metadata.error);
+        lines.push('', '  ' + formatLocaleSlots(translate('Error: ${0}', 'scoped.pathfinder.log_error'), shown));
     }
 
     return lines.join('\n');
@@ -1481,7 +1486,7 @@ function formatPipelineSummary(items) {
     const lines = [translate('Recent pipeline activity:', 'scoped.pathfinder.log_pipeline_head')];
     if (latestStart) lines.push('  ' + formatInterfaceCount('pathfinder_started', Number(latestStart.stageCount) || 0, { translate, getCurrentLocale }, latestStart.pipelineName, formatTime(latestStart.timestamp)));
     if (latestComplete) lines.push('  ' + formatLocaleSlots(translate('Pipeline finished. Entries: ${0}. Stage results: ${1}.', 'scoped.pathfinder.log_finished'), latestComplete.totalEntries ?? 0, latestComplete.stageResults ?? 0));
-    if (latestError) lines.push('  ' + formatLocaleSlots(translate('Last error: ${0}: ${1}', 'scoped.pathfinder.log_last_error'), latestError.stageName || latestError.pipelineName, latestError.error));
+    if (latestError) lines.push('  ' + formatLocaleSlots(translate('Last error: ${0}: ${1}', 'scoped.pathfinder.log_last_error'), latestError.stageName || latestError.pipelineName, localizeMessage(latestError.error)));
     if (!latestComplete && !latestError) lines.push('  ' + formatLocaleSlots(translate('Progress: ${0}/${1} stages completed.', 'scoped.pathfinder.log_progress'), completedStages, startedStages || '?'));
 
     return lines.join('\n');
@@ -1719,7 +1724,7 @@ function updateAgentSettings(keys = []) {
 
     const run = saveAgent(agentId, { update: agent => {
         if (settingsSession !== session || session.contextRevision !== contextRevision) return null;
-        if (!agent) throw new Error('Pawthfinder agent is not available. Reload In-Chat Agents or restore the bundled Pawthfinder template.');
+        if (!agent) throw new Error(uiText('Pawthfinder agent is not available. Reload In-Chat Agents or restore the bundled Pawthfinder template.'));
         agent.settings = { ...agent.settings, ...changes };
         applyBookEdits(agent.settings, session, permissionEdits);
         if (changes.toolStates) {

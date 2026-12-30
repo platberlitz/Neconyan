@@ -36,6 +36,7 @@ import { isAgentWorkPending } from '../in-chat-agents/agent-work-state.js';
 import { t } from '../../i18n.js';
 import { renderTemplateAsync } from '../../templates.js';
 import { mountVectorWorkspace } from './workspace.js';
+import { uiText } from '../../ui-text.js';
 
 /**
  * @typedef {object} HashedMessage
@@ -256,12 +257,12 @@ async function rearrangeChat(chat, _contextSize, _abort, type) {
     const viewers = hasRestrictedGroupHistory() ? getGroupPromptViewers() : null;
     const before = JSON.stringify(chat);
     const result = await runVectorWork('prompt', viewers ? { viewers } : {}, { automatic: true });
-    if (JSON.stringify(chat) !== before) throw new Error('The prompt changed while vector work was running. Its saved result has been kept.');
+    if (JSON.stringify(chat) !== before) throw new Error(uiText('The prompt changed while vector work was running. Its saved result has been kept.'));
     const projection = result.projection;
     const find = target => chat.find(row => row.name === target.name && row.mes === target.original);
     const removals = projection.removed.map(find);
     const files = projection.files.map(item => ({ row: find(item), item }));
-    if (removals.some(row => !row) || files.some(item => !item.row)) throw new Error('A saved vector target is no longer in this prompt.');
+    if (removals.some(row => !row) || files.some(item => !item.row)) throw new Error(uiText('A saved vector target is no longer in this prompt.'));
     setExtensionPrompt(EXTENSION_PROMPT_TAG, '', settings.position, settings.depth, settings.include_wi);
     setExtensionPrompt(EXTENSION_PROMPT_TAG_DB, '', settings.file_position_db, settings.file_depth_db, settings.include_wi, settings.file_depth_role_db);
     for (const extension of projection.extensions) setExtensionPrompt(extension.key, extension.value, extension.position, extension.depth, extension.scan, extension.role);

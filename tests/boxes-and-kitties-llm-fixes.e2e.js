@@ -1,4 +1,4 @@
-/* global document, requestAnimationFrame */
+/* global document, getComputedStyle, requestAnimationFrame */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
@@ -276,11 +276,65 @@ for (const device of ['phone', 'desktop']) {
             await expect(dismiss).toBeInViewport({ ratio: 1 });
             await expect(notice.getByRole('button', { name: 'Retry' })).toHaveCount(0);
             await shot(page, `action-check-${device}`);
-            await dismiss.focus();
             await settleCssTransitions(page);
             const withNotice = await pager.boundingBox();
+            // A notice that would cover a face takes the story's room instead of lying over the scene.
+            const inStory = await notice.evaluate(card => Boolean(card.closest('.bk-manuscript')));
+            const hostRoom = inStory ? await notice.evaluate(card => card.parentElement.getBoundingClientRect().height + (parseFloat(getComputedStyle(card.parentElement).marginBottom) || 0)) : 0;
             const active = pager.locator('.bk-page[data-bk-active="true"]');
-            const reading = await active.textContent();
+            const pageWords = () => pager.evaluate(root => {
+                const page = node => {
+                    const out = [];
+                    // Story words only: the ruling and controls can share the page without changing what is being read.
+                    for (const line of node.querySelectorAll('.bk-bubble:not([data-bk-context]) .bk-bubble-text')) {
+                        const walker = document.createTreeWalker(line, 4 /* NodeFilter.SHOW_TEXT */, {
+                            acceptNode(text) {
+                                const holder = text.parentElement;
+                                if (!holder || holder.closest('[hidden], .bk-bubble-part, .bk-sr-only')) return 2 /* NodeFilter.FILTER_REJECT */;
+                                // A hidden page is only off screen; hidden words inside this page are not read.
+                                const hidden = holder.closest('[aria-hidden="true"]');
+                                if (hidden && hidden !== line.closest('.bk-page')) return 2 /* NodeFilter.FILTER_REJECT */;
+                                return 1 /* NodeFilter.FILTER_ACCEPT */;
+                            },
+                        });
+                        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+                            for (const word of (text.nodeValue || '').trim().split(/\s+/)) if (word) out.push(word);
+                        }
+                    }
+                    return out;
+                };
+                const pages = [...root.querySelectorAll('.bk-page:not(.bk-page--choices)')];
+                const current = root.querySelector('.bk-page[data-bk-active="true"]');
+                const split = pages.map(page);
+                const index = pages.indexOf(current);
+                const activeStart = index < 0 ? -1 : split.slice(0, index).reduce((sum, list) => sum + list.length, 0);
+                return {
+                    pageCount: pages.length,
+                    activeIndex: Number(current?.dataset.bkPageIndex),
+                    activeStart,
+                    active: index < 0 ? (current ? page(current) : []) : split[index],
+                    all: split.flat(),
+                };
+            });
+            const beforeWords = await pageWords();
+            // The unconstrained pager lies under the same page without its notice. Take it out and put it back in one layout pass before anything is clicked.
+            const natural = inStory ? await page.evaluate(() => {
+                const card = document.querySelector('#bk-root .bk-table-notice .bk-storyteller-notice');
+                const host = card?.parentElement;
+                const story = document.querySelector('#bk-root .bk-story-pager');
+                if (!host || !story) return null;
+                const parent = host.parentElement;
+                const next = host.nextSibling;
+                host.remove();
+                try {
+                    const { x, y, width, height } = story.getBoundingClientRect();
+                    return { x, y, width, height };
+                } finally {
+                    parent.insertBefore(host, next);
+                }
+            }) : null;
+            await expect(notice).toBeVisible();
+            await dismiss.focus();
             const trace = await dismiss.evaluateHandle(button => {
                 const story = button.closest('.bk-table-view').querySelector('.bk-story-pager');
                 const result = { frames: [], done: false };
@@ -305,8 +359,36 @@ for (const device of ['phone', 'desktop']) {
             expect(frames.length).toBeGreaterThan(1);
             expect(frames.every(frame => JSON.stringify(frame) === JSON.stringify(frames.at(-1))),
                 `Dismiss settles in one frame: ${JSON.stringify(frames)}`).toBe(true);
-            expect(await pager.boundingBox()).toEqual(withNotice);
-            await expect(active).toHaveText(reading.trim());
+            const after = await pager.boundingBox();
+            if (inStory) {
+                // Dismissing it restores the pager's own unconstrained size on the same page at once, without moving the words.
+                expect(natural, 'the notice is in the story column').not.toBeNull();
+                expect(natural.height, `the notice took room from the pager: ${JSON.stringify({ before: withNotice, room: hostRoom, natural })}`).toBeGreaterThan(withNotice.height + 1);
+                expect(natural.y).toBeLessThan(withNotice.y - 1);
+                expect(withNotice.y - natural.y).toBeLessThanOrEqual(hostRoom + 1);
+                expect(Math.abs((natural.y + natural.height) - (withNotice.y + withNotice.height)), 'the unconstrained pager keeps the same bottom edge').toBeLessThanOrEqual(1);
+                expect(Math.abs(after.x - natural.x), `the dismissed pager keeps its place: ${JSON.stringify({ natural, after })}`).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.y - natural.y), `the dismissed pager has no gap above it: ${JSON.stringify({ natural, after })}`).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.width - natural.width)).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.height - natural.height), `the dismissed pager reaches its natural height: ${JSON.stringify({ natural, after })}`).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.x - withNotice.x)).toBeLessThanOrEqual(1);
+                expect(Math.abs(after.width - withNotice.width)).toBeLessThanOrEqual(1);
+            } else expect(after).toEqual(withNotice);
+            await expect(active).toBeVisible();
+            const afterWords = await pageWords();
+            expect(beforeWords.all.length, 'the story holds its words').toBeGreaterThan(0);
+            expect(beforeWords.active.length, 'the reading page holds story words').toBeGreaterThan(0);
+            expect(beforeWords.activeStart, 'the reading page is one of the story pages').toBeGreaterThanOrEqual(0);
+            expect(afterWords.all, 'dismissing keeps every story word once and in order').toEqual(beforeWords.all);
+            expect(afterWords.activeStart, 'the active page still starts at the same words').toBe(beforeWords.activeStart);
+            if (!inStory) {
+                expect(afterWords.active, 'dismissing an overlay notice leaves the reading words exact and whole').toEqual(beforeWords.active);
+            } else {
+                expect(afterWords.active.slice(0, beforeWords.active.length), 'the reading words stay uninterrupted and in order').toEqual(beforeWords.active);
+                const added = afterWords.active.slice(beforeWords.active.length);
+                const next = afterWords.all.slice(beforeWords.activeStart + beforeWords.active.length, beforeWords.activeStart + afterWords.active.length);
+                expect(added, 'words added to the page are exactly the next words of the turn').toEqual(next);
+            }
             await goToChoicesPage(page, phone);
             await waitForChoices(page);
             await expect(notice).toHaveCount(0);

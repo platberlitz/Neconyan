@@ -10,6 +10,8 @@ import { getActivePathfinderCardScope, getPathfinderTreeView } from '../runtime-
 import { createPathfinderEntryFilter } from '../runtime-view.js';
 import { logPipelineStageStart, logPipelineStageComplete, logPipelineError } from '../activity-feed.js';
 import { isAbortLikeError } from '../../../../util/abort-error.js';
+import { uiText } from '../../../../ui-text.js';
+import { formatLocaleSlots } from '../../../../localization-format.js';
 
 const PATHFINDER_LOG_PREFIX = '[Pawthfinder]';
 const DEFAULT_PIPELINE_MAX_TOKENS = 64000;
@@ -213,7 +215,7 @@ export async function loadRetrievalEntries(bookName, signal = null, scope = getA
     if (!canReadBook(bookName)) return [];
     // A failed read must not become a cacheable empty selection.
     if (!data?.entries || typeof data.entries !== 'object' || Array.isArray(data.entries)) {
-        throw new Error(`Lorebook "${bookName}" has no entries while fetching all content.`);
+        throw new Error(formatLocaleSlots(uiText('Lorebook "${0}" has no entries while fetching all content.'), bookName));
     }
     return Object.values(data.entries)
         .filter(createPathfinderEntryFilter(bookName, scope))
@@ -389,14 +391,14 @@ function parseOutput(response, format, entriesByName) {
             json = JSON.parse(source);
         } catch {
             if (source.startsWith('{') || source.startsWith('[') || trimmed.startsWith('```')) {
-                throw new Error('The retrieval reply contains incomplete or invalid JSON.');
+                throw new Error(uiText('The retrieval reply contains incomplete or invalid JSON.'));
             }
         }
         if (json !== undefined) {
             const entries = Array.isArray(json) ? json : json?.candidates ?? json?.selected;
             if (!Array.isArray(entries) || entries.some(name => typeof name !== 'string')
                 || (json?.reasoning !== undefined && typeof json.reasoning !== 'string')) {
-                throw new Error('The retrieval reply must contain an array of entry names.');
+                throw new Error(uiText('The retrieval reply must contain an array of entry names.'));
             }
             return { entries: [...new Set(entries.map(name => resolveEntryName(name, entriesByName)).filter(Boolean))], reasoning: json.reasoning ?? '' };
         }
@@ -408,6 +410,6 @@ function parseOutput(response, format, entriesByName) {
         .map(line => resolveEntryName(line, entriesByName))
         .filter(Boolean);
 
-    if (!lines.length) throw new Error('The retrieval reply did not contain a valid entry selection.');
+    if (!lines.length) throw new Error(uiText('The retrieval reply did not contain a valid entry selection.'));
     return { entries: [...new Set(lines)] };
 }

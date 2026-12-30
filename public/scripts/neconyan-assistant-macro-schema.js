@@ -1,3 +1,6 @@
+import { uiText } from './ui-text.js';
+import { formatLocaleSlots } from './localization-format.js';
+
 /** Shared with native assistant jobs. Keep this module free of browser imports. */
 const identifier = /^[a-zA-Z][\w-]*$/;
 const argumentSchema = {
@@ -37,23 +40,23 @@ function text(value, field, max, fallback) {
 }
 
 export function normaliseBrowserMacroDraft(input) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('A macro definition is required.');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(uiText('A macro definition is required.'));
     const name = text(input.name, 'Name', 128).trim();
-    if (!identifier.test(name) || name.toLowerCase().startsWith('me-')) throw new Error('Choose a name starting with a letter, using letters, numbers, underscores or hyphens. The me- prefix is reserved.');
+    if (!identifier.test(name) || name.toLowerCase().startsWith('me-')) throw new Error(uiText('Choose a name starting with a letter, using letters, numbers, underscores or hyphens. The me- prefix is reserved.'));
     const template = text(input.template, 'Template', 20000);
-    if (!template.trim()) throw new Error('The template cannot be empty.');
-    if (input.args !== undefined && (!Array.isArray(input.args) || input.args.length > 20)) throw new Error('Use at most 20 arguments.');
+    if (!template.trim()) throw new Error(uiText('The template cannot be empty.'));
+    if (input.args !== undefined && (!Array.isArray(input.args) || input.args.length > 20)) throw new Error(uiText('Use at most 20 arguments.'));
     const names = new Set();
     let optionalSeen = false;
     const args = (input.args ?? []).map(arg => {
-        if (!arg || typeof arg !== 'object' || Array.isArray(arg)) throw new Error('Each argument must be an object.');
+        if (!arg || typeof arg !== 'object' || Array.isArray(arg)) throw new Error(uiText('Each argument must be an object.'));
         const argName = text(arg.name, 'Argument name', 128).trim();
         const lower = argName.toLowerCase();
-        if (!identifier.test(argName) || names.has(lower) || ['char', 'user', 'model'].includes(lower)) throw new Error(`Choose a unique argument name other than char, user or model: ${argName}`);
+        if (!identifier.test(argName) || names.has(lower) || ['char', 'user', 'model'].includes(lower)) throw new Error(formatLocaleSlots(uiText('Choose a unique argument name other than char, user or model: ${0}'), argName));
         names.add(lower);
-        if (arg.optional !== undefined && typeof arg.optional !== 'boolean') throw new Error('Argument optional must be true or false.');
+        if (arg.optional !== undefined && typeof arg.optional !== 'boolean') throw new Error(uiText('Argument optional must be true or false.'));
         const optional = arg.optional === true;
-        if (optionalSeen && !optional) throw new Error('Optional arguments must follow required arguments.');
+        if (optionalSeen && !optional) throw new Error(uiText('Optional arguments must follow required arguments.'));
         optionalSeen ||= optional;
         return {
             name: argName,

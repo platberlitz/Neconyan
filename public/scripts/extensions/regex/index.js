@@ -17,6 +17,7 @@ import { getPresetManager } from '../../preset-manager.js';
 import { holdScrollPlace } from '../../scroll-place.js';
 import { countRegexMatches, filterRegexScriptRows, setupRegexEditorHelpers } from './helpers.js';
 import { CURRENT_CONNECTION_ID, listRegexDraftProfiles, requestRegexDraft, resolveRegexDraftProfileId, trimRegexDraftSample } from './ai-draft.js';
+import { uiText } from '../../ui-text.js';
 
 // Re-exports for legacy extensions
 export { getRegexScripts };
@@ -1311,7 +1312,7 @@ export function executeRegexScriptForDebugging(script, text) {
 
     try {
         originalRegex = regexFromString(script.findRegex);
-        if (!originalRegex) throw new Error('Invalid regex string');
+        if (!originalRegex) throw new Error(uiText('Invalid regex string'));
     } catch (e) {
         err = t`Compile error: ${shownError(e)}`;
         return { output: text, highlightedOutput: escapeHtml(text), error: err, charsCaptured: 0, charsAdded: 0, charsRemoved: 0 };
@@ -1626,7 +1627,7 @@ async function onRegexDebuggerOpenClick() {
 
     debuggerHtml.find('#regex_debugger_expand_steps').on('click', function () {
         const popupContainer = $('<div class="expanded-regex-container"></div>');
-        const navPanel = $('<div class="expanded-regex-nav"><h4>Steps</h4></div>');
+        const navPanel = $(`<div class="expanded-regex-nav"><h4>${escapeHtml(translate('Steps', 'scoped.regex_debugger.steps', { fallbackKey: 'Steps' }))}</h4></div>`);
         const contentPanel = $('<div class="expanded-regex-content"></div>');
 
         const content = $('#regex_debugger_steps_output').clone().html();
@@ -1790,7 +1791,7 @@ function runRegexCallback(args, value) {
  * @returns {Promise<string>} The name of the script
  */
 async function toggleRegexCallback(args, scriptName) {
-    if (typeof scriptName !== 'string') throw new Error('Script name must be a string.');
+    if (typeof scriptName !== 'string') throw new Error(uiText('Script name must be a string.'));
 
     const quiet = isTrueBoolean(args?.quiet);
     const action = isTrueBoolean(args?.state) ? 'enable' :

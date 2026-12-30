@@ -6,6 +6,7 @@ import { getCurrentLocale, t, translate } from './i18n.js';
 import { confirmDelete } from './litterbox-policy.js';
 import { formatInterfaceCount, formatLocaleSlots } from './localization-format.js';
 import { uiText } from './ui-text.js';
+import { shownError } from './shown-error.js';
 import { getCurrentUserHandle } from './user.js';
 
 import { isIOSWebKitPlatform } from './mobile-send-button.js';
@@ -815,7 +816,7 @@ function createNeconyanHomeModes() {
         const badge = button.querySelector('.neconyan-home-mode-badge');
         if (badge) {
             badge.id = `${idBase}-${mode.id}-new`;
-            badge.textContent = t`New`;
+            badge.textContent = translate('New', 'scoped.home.new_badge', { fallbackKey: 'New' });
             button.setAttribute('aria-describedby', badge.id);
         }
         grid.appendChild(button);
@@ -1531,7 +1532,9 @@ async function activateInstalledAssistant(assistantId, result, origin) {
             try {
                 if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('Shortcut recovery failed.');
             } catch {
-                error.message += ' The previous shortcut could not be saved; retry before reloading.';
+                const note = uiText('The previous shortcut could not be saved; retry before reloading.');
+                error.messageParts = [...(error.messageParts ?? [error.message]), note];
+                error.message += ` ${note}`;
             }
         }
         throw error;
@@ -1571,7 +1574,7 @@ function seedBundledAssistants() {
             accountStorage.setItem(assistantSeedKey, 'done');
             if (await saveSettings(0, { returnResult: true }) !== true) {
                 accountStorage.setItem(assistantSeedKey, 'ask');
-                throw new Error('The assistants were installed, but that could not be saved.');
+                throw new Error(uiText('The assistants were installed, but that could not be saved.'));
             }
             assistantCatalogPromise = null;
             await getCharacters();
@@ -1595,7 +1598,7 @@ function seedBundledAssistants() {
 
 /** Open a bundled assistant through the same guarded installation path as the Home picker. */
 export async function openBundledAssistant(assistantId, { isCurrent = () => true } = {}) {
-    if (!/^(miso|taro|nori)-(male|female|neutral)$/.test(assistantId)) throw new Error('Choose Miso, Taro or Nori.');
+    if (!/^(miso|taro|nori)-(male|female|neutral)$/.test(assistantId)) throw new Error(uiText('Choose Miso, Taro or Nori.'));
     if (assistantSelectionPending) throw new Error(uiText('An assistant is still opening. Try again in a moment.'));
     const origin = { account: getCurrentUserHandle(), generation: getChatGeneration(), isCurrent };
     assertAssistantOpeningCurrent(origin);
@@ -1655,7 +1658,7 @@ async function updateSelectedAssistant(root, button) {
         await activateInstalledAssistant(assistantId, result, origin);
     } catch (error) {
         console.error('Neconyan assistant update failed:', error);
-        setAssistantPickerStatus(root, error instanceof Error ? error.message : 'The assistant update could not be installed. Try again.', true);
+        setAssistantPickerStatus(root, error instanceof Error ? shownError(error) : 'The assistant update could not be installed. Try again.', true);
     } finally {
         assistantSelectionPending = false;
         setAssistantPickerBusy(root, false);
@@ -1677,12 +1680,13 @@ async function openSelectedAssistant(root, row) {
 
     const assistantId = selected.value;
     setAssistantPickerBusy(root, true);
-    setAssistantPickerStatus(root, `Preparing ${row.dataset.assistantName || 'your assistant'}...`);
+    const assistantName = row.dataset.assistantName;
+    setAssistantPickerStatus(root, assistantName ? `Preparing ${assistantName}...` : 'Preparing your assistant...');
     try {
         await openBundledAssistant(assistantId);
     } catch (error) {
         console.error('Neconyan assistant selection failed:', error);
-        setAssistantPickerStatus(root, error instanceof Error ? error.message : 'The assistant could not be opened. Try again.', true);
+        setAssistantPickerStatus(root, error instanceof Error ? shownError(error) : 'The assistant could not be opened. Try again.', true);
     } finally {
         assistantSelectionPending = false;
         setAssistantPickerBusy(root, false);
@@ -1815,9 +1819,10 @@ async function activateInstalledHomeCharacter(result, origin) {
                 if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('Expression override recovery failed.');
             } catch {
                 // The failure may be a string or a plain object rather than an Error; keep its text either way.
-                const note = 'Expression settings could not be restored; retry before reloading.';
+                const note = uiText('Expression settings could not be restored; retry before reloading.');
                 const reason = error instanceof Error ? error.message : typeof error === 'string' ? error : error?.message;
                 failure = error instanceof Error ? error : new Error();
+                failure.messageParts = [...(error?.messageParts ?? [reason]), note].filter(part => typeof part === 'string' && part);
                 failure.message = [reason, note].filter(part => typeof part === 'string' && part).join(' ');
             }
         }
@@ -1828,7 +1833,7 @@ async function activateInstalledHomeCharacter(result, origin) {
 /** Open a bundled non-assistant Home roleplay character lazily on demand. */
 export async function openBundledHomeCharacter(characterId, { preferredAvatar = '', isCurrent = () => true } = {}) {
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(characterId || ''))) {
-        throw new Error('Choose a valid Home character.');
+        throw new Error(uiText('Choose a valid Home character.'));
     }
     if (homeCharacterSelectionPending || assistantSelectionPending) {
         throw new Error(uiText('A character is still opening. Try again in a moment.'));
@@ -1882,7 +1887,7 @@ async function openSelectedHomeCharacter(root, card) {
         await openBundledHomeCharacter(characterId, { preferredAvatar });
     } catch (error) {
         console.error('Neconyan home character open failed:', error);
-        setHomeCharacterPickerStatus(root, error instanceof Error ? error.message : t`The character could not be opened. Try again.`, true);
+        setHomeCharacterPickerStatus(root, error instanceof Error ? shownError(error) : t`The character could not be opened. Try again.`, true);
     } finally {
         homeCharacterSelectionPending = false;
         setHomeCharacterPickerBusy(root, false);

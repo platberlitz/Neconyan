@@ -128,6 +128,12 @@ export function createUiThemePicker(host, { onSelect, translate = text => text }
         if (text !== undefined) node.textContent = text;
         return node;
     };
+    // Plain "Light" is also a strength ("not strong"). The key in data-i18n keeps the page from looking that word up again.
+    const lightElement = (tag, className) => {
+        const node = element(tag, className, translate('Light', 'scoped.theme_tone.light'));
+        node.dataset.i18n = 'scoped.theme_tone.light';
+        return node;
+    };
     const current = element('div', 'nn-ui-theme-current');
     current.append(element('span', '', translate('Selected theme')));
     const currentName = element('strong', '');
@@ -156,8 +162,9 @@ export function createUiThemePicker(host, { onSelect, translate = text => text }
     let signature = '';
     let tone = 'all';
     let filterTimer = 0;
-    const filterButtons = ['all', 'dark', 'light'].map((value, index) => {
-        const button = element('button', 'nn-ui-theme-filter', translate(['All', 'Dark', 'Light'][index]));
+    const filterButtons = ['all', 'dark', 'light'].map(value => {
+        const button = value === 'light' ? lightElement('button', 'nn-ui-theme-filter')
+            : element('button', 'nn-ui-theme-filter', translate(value === 'all' ? 'All' : 'Dark'));
         button.type = 'button';
         button.dataset.tone = value;
         button.addEventListener('click', () => {
@@ -261,7 +268,7 @@ export function createUiThemePicker(host, { onSelect, translate = text => text }
                     const name = element('span', 'nn-ui-theme-name', caption);
                     if (theme.name === 'Sage' || !BUNDLED_THEME_NAMES.has(theme.name)) name.setAttribute('data-i18n-ignore', '');
                     const meta = element('span', 'nn-ui-theme-meta');
-                    meta.append(element('span', '', translate(preview.tone === 'light' ? 'Light' : 'Dark')));
+                    meta.append(preview.tone === 'light' ? lightElement('span', '') : element('span', '', translate('Dark')));
                     const check = element('span', 'nn-ui-theme-check', '✓');
                     check.setAttribute('aria-hidden', 'true');
                     meta.append(check);

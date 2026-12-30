@@ -7,7 +7,7 @@ const BOTTOM_BAR_VISIBILITY_KEY = 'sb-bottom-chat-bar-visible';
 const COMMAND_NAME = 'nnterm';
 const LEGACY_COMMAND_NAME = 'sbterm';
 const HOME_COMMAND_NAME = 'home';
-const hostTranslate = (text, key) => globalThis.SillyTavern?.getContext?.()?.translate?.(text, key) ?? text;
+const hostTranslate = (text, key, options) => globalThis.SillyTavern?.getContext?.()?.translate?.(text, key, options) ?? text;
 const CAT_ART = `<svg class="sbterm-kitty" viewBox="0 0 32 28" width="32" height="28" aria-hidden="true" focusable="false" shape-rendering="crispEdges">
     <path class="sbterm-kitty-outline" d="M4 2h4v2h2v2h12V4h2V2h4v12h2v8h-2v2h-4v2H8v-2H4v-2H2v-8h2Z"/>
     <path class="sbterm-kitty-face" d="M6 6h2v2h4v2h8V8h4V6h2v10h2v4h-2v2h-4v2H10v-2H6v-2H4v-4h2Z"/>
@@ -529,7 +529,7 @@ function ensureStatusline() {
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     status.setAttribute('aria-atomic', 'true');
-    const details = el('button', 'sbterm-status-details', 'more');
+    const details = el('button', 'sbterm-status-details', hostTranslate('more', 'scoped.terminal.more', { fallbackKey: 'more' }));
     details.id = STATUS_DETAILS_ID;
     details.type = 'button';
     details.setAttribute('aria-label', hostTranslate('Show full terminal status'));
@@ -744,7 +744,7 @@ async function renderStatusline() {
     const details = document.getElementById(STATUS_DETAILS_ID);
     if (details) {
         const disconnected = runState === 'disconnected';
-        const label = disconnected ? 'connect' : 'more';
+        const label = disconnected ? 'connect' : hostTranslate('more', 'scoped.terminal.more', { fallbackKey: 'more' });
         const action = disconnected ? 'connect' : 'status';
         const description = hostTranslate(disconnected ? 'Open API connection settings' : 'Show full terminal status');
         if (details.textContent !== label) details.textContent = label;

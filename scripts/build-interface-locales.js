@@ -153,11 +153,38 @@ function collectUiText(node) {
 
 // translate('English', 'scoped.key') names its English text through the scoped key alone. That text is not also an exact caption,
 // because an exact key can reach the matching dictionary and would then change the same words anywhere on the page.
-const isScopedTranslate = node => node.type === 'CallExpression' && node.callee.name === 'translate' && node.arguments[0]?.type === 'Literal'
+// An extension may reach the same lookup as hostTranslate(...) or context.translate(...); those are read only with a scoped key.
+const isScopedTranslate = node => node.type === 'CallExpression'
+    && (['translate', 'hostTranslate'].includes(node.callee.name) || node.callee.property?.name === 'translate') && node.arguments[0]?.type === 'Literal'
     && node.arguments[1]?.type === 'Literal' && typeof node.arguments[1].value === 'string' && node.arguments[1].value.startsWith(scopedPrefix);
 
-function regexThemeStyleSource(filename) {
+// The help page and the autocomplete look up what a slash command returns and what its arguments and choices mean.
+// Position of the description in the arguments of each constructor.
+const commandHelpArguments = new Map([['SlashCommandArgument', 0], ['SlashCommandNamedArgument', 1], ['SlashCommandEnumValue', 1]]);
+function collectCommandHelp(node) {
+    const texts = [];
+    if (node.type === 'NewExpression' && commandHelpArguments.has(calleeName(node.callee))) {
+        texts.push(literalText(node.arguments[commandHelpArguments.get(calleeName(node.callee))]));
+    }
+    if (node.type === 'CallExpression' && node.callee.property?.name === 'fromProps' && calleeName(node.callee.object) === 'SlashCommand') {
+        for (const property of node.arguments[0]?.properties ?? []) {
+            if ((property.key?.name ?? property.key?.value) === 'returns') texts.push(literalText(property.value));
+        }
+    }
+    for (const text of texts.map(value => value?.trim())) {
+        // A bare word is a type or a value, and as an entry it would answer for the same word elsewhere.
+        // Braces and angle brackets are part of the help here, so this does not go through addCaption.
+        if (text?.includes(' ') && /[a-zA-Z]{2,}/.test(text) && text !== 'true | false') add(text);
+    }
+}
+
+function sourceLabel(filename) {
     const relative = path.relative(root, filename).split(path.sep).join('/');
+    if (relative.startsWith('scripts/extensions/third-party/Neconyan-Story-Mode/')) return 'story-mode';
+    return regexThemeStyleSource(relative);
+}
+
+function regexThemeStyleSource(relative) {
     const prefix = 'scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/';
     if (!relative.startsWith(prefix)) return null;
     const source = relative.slice(prefix.length);
@@ -167,7 +194,7 @@ function regexThemeStyleSource(filename) {
 
 function isRegexStyleValue(source, node, grand) {
     if (source === 'chatroom' && node.type === 'VariableDeclarator') return ['GEORGIA', 'IMPACT'].includes(node.id.name);
-    if (!source || node.type !== 'Property') return false;
+    if (!['theme', 'chatroom'].includes(source) || node.type !== 'Property') return false;
     const key = node.key.name ?? node.key.value;
     if (source === 'chatroom') return key === 'font-family';
     if (grand?.type !== 'Property') return false;
@@ -181,6 +208,7 @@ function walkAst(node, source, quiet = false, parent = null, grand = null) {
     // What a callback does is ordinary code, also when the call that takes it is code-only.
     if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression') quiet = false;
     collectUiText(node);
+    if (source !== 'story-mode') collectCommandHelp(node);
     if (!quiet && node.type === 'Literal' && sentenceText(node.value)) addCaption(node.value);
     if (!quiet && node.type === 'BinaryExpression' && sentenceText(literalText(node))) addCaption(literalText(node));
     if (!quiet && node.type === 'TemplateLiteral' && sentenceText(node.quasis[0].value.cooked) && !node.quasis.some(q => /[<>]/.test(q.value.cooked ?? ''))) {
@@ -206,6 +234,7 @@ function walkAst(node, source, quiet = false, parent = null, grand = null) {
     if (!styleValue && node.type === 'Property' && /^(body|\w+Body)$/.test(node.key.name || node.key.value)) literalText(node.value)?.split('\n').forEach(line => addCaption(line, { allowMacros: true }));
     if (node.type === 'AssignmentExpression' && [...captionProperties, 'ariaLabel'].includes(node.left.property?.name)) addCaption(literalText(node.right));
     if (node.type === 'CallExpression' && ['translate'].includes(node.callee.name) && node.arguments[0]?.type === 'Literal') add(node.arguments[1]?.value || node.arguments[0].value, node.arguments[0].value);
+    else if (isScopedTranslate(node)) add(node.arguments[1].value, node.arguments[0].value);
     if (node.type === 'CallExpression' && node.callee.object?.name === 'toastr' && ['success', 'info', 'warning', 'error'].includes(node.callee.property?.name)) {
         node.arguments.slice(0, 2).forEach(argument => addCaption(literalText(argument)));
     }
@@ -239,7 +268,7 @@ function visit(directory) {
         if (modelOnlyFiles.test(filename)) continue;
         const text = fs.readFileSync(filename, 'utf8');
         if (filename.endsWith('.js')) {
-            try { walkAst(parse(text, { ecmaVersion: 'latest', sourceType: 'module' }), regexThemeStyleSource(filename)); } catch { /* Vendor scripts may not be modules. */ }
+            try { walkAst(parse(text, { ecmaVersion: 'latest', sourceType: 'module' }), sourceLabel(filename)); } catch { /* Vendor scripts may not be modules. */ }
             continue;
         }
         collectHtml(load(text));

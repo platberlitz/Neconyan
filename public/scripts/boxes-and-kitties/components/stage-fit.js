@@ -95,6 +95,25 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         .map(node => node.getBoundingClientRect())
         .map(({ left, right, top, bottom }) => ({ left, right, top, bottom, chin: bottom }));
 
+    const nearestClear = (box, room, obstacles) => {
+        const ys = [box.top, room.top, room.bottom - box.height, ...obstacles.flatMap(block => [block.top - box.height - 1, block.bottom + 1])];
+        let best;
+        for (const top of ys) {
+            const bottom = top + box.height;
+            const dy = Math.abs(top - box.top);
+            if (top < room.top || bottom > room.bottom || (best && dy >= best.distance)) continue;
+            const across = obstacles.filter(block => top < block.bottom && bottom > block.top);
+            const xs = [box.left, room.left, room.right - box.width, ...across.flatMap(block => [block.left - box.width - 1, block.right + 1])];
+            for (const left of xs) {
+                const right = left + box.width;
+                const distance = dy + Math.abs(left - box.left);
+                if (left < room.left || right > room.right || (best && distance >= best.distance)) continue;
+                if (!across.some(block => left < block.right && right > block.left)) best = { left, right, top, bottom, distance };
+            }
+        }
+        return best;
+    };
+
     /** In a cramped Casebook, move only the tiles that sit over a face. */
     const clearPartyFaces = (faces, active) => {
         const tiles = [...partyPips?.children ?? []];
@@ -111,21 +130,89 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             else obstacles.push(box);
         }
         for (const { tile, box } of displaced) {
-            const xs = [box.left, room.left, room.right - box.width, ...obstacles.flatMap(block => [block.left - box.width - 1, block.right + 1])];
-            const ys = [box.top, room.top, room.bottom - box.height, ...obstacles.flatMap(block => [block.top - box.height - 1, block.bottom + 1])];
-            let best;
-            for (const top of ys) for (const left of xs) {
-                const spot = { left, top, right: left + box.width, bottom: top + box.height };
-                if (left < room.left || top < room.top || spot.right > room.right || spot.bottom > room.bottom) continue;
-                const distance = Math.abs(top - box.top) + Math.abs(left - box.left);
-                if ((!best || distance < best.distance) && !obstacles.some(block => meet(spot, block))) best = { ...spot, distance };
-            }
+            const best = nearestClear(box, room, obstacles);
             if (best) tile.style.translate = `${best.left - box.left}px ${best.top - box.top}px`;
             obstacles.push(best ?? box);
         }
     };
 
-    /** The notice reserves room for the lowest face in its normal position, before the choices raise it. */
+    const headings = [...plateEl?.querySelectorAll('.bk-scene-title, .bk-scene-location') ?? []];
+    const labelTranslations = new Set();
+    const wrappedHeadings = new Set();
+    const unwrap = node => {
+        for (const property of ['block-size', 'inline-size', 'overflow-wrap']) node.style.removeProperty(property);
+    };
+    const resetLabels = () => {
+        for (const label of labelTranslations) label.style.removeProperty('translate');
+        for (const heading of wrappedHeadings) unwrap(heading);
+        labelTranslations.clear();
+        wrappedHeadings.clear();
+    };
+
+    /** Wrap a blocked heading without adding height to its original grid row. */
+    const wrapHeading = (node, range, room, occupied) => {
+        node.style.blockSize = `${node.getBoundingClientRect().height}px`;
+        node.style.overflowWrap = 'normal';
+        node.style.inlineSize = 'min-content';
+        const box = range.getBoundingClientRect();
+        const spot = nearestClear(box, room, occupied);
+        if (spot) wrappedHeadings.add(node);
+        else unwrap(node);
+        return { box, spot };
+    };
+
+    /** Move only covered labels around the painted art, keeping its size and layer. */
+    const clearPaintedLabels = (writing, bleed = false) => {
+        const visible = node => shown(node) && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0;
+        const art = [...stage.querySelectorAll('.bk-crest, .bk-stage-crest')].filter(visible).map(node => node.getBoundingClientRect());
+        for (const slot of slots.filter(visible)) {
+            const img = slot.querySelector('img');
+            if (!img || !ready(img) || !visible(img)) continue;
+            const box = img.getBoundingClientRect();
+            const rows = slot.dataset.bkCutout === 'true' && readImageBounds(img, img.src).rows;
+            if (!rows) {
+                art.push(box);
+                continue;
+            }
+            for (const [i, span] of rows.entries()) if (span) art.push({
+                left: box.left + span[0] * box.width, right: box.left + span[1] * box.width,
+                top: box.top + i * box.height / rows.length, bottom: box.top + (i + 1) * box.height / rows.length,
+            });
+        }
+        if (!art.length) return false;
+
+        const plate = stage.querySelector('.bk-plate').getBoundingClientRect();
+        const story = (writing || bleed) && stage.parentElement?.querySelector('.bk-manuscript')?.getBoundingClientRect();
+        const room = {
+            left: plate.left, right: plate.right, top: plate.top,
+            bottom: story && story.top > plate.top ? Math.min(plate.bottom, story.top) : plate.bottom,
+        };
+        if (writing) art.push(...titleLines());
+        const labels = [...(writing ? [] : headings), ...namesEl?.children ?? []].filter(visible).map(node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            const box = headings.includes(node) ? range.getBoundingClientRect() : node.getBoundingClientRect();
+            return { node, range, box };
+        }).filter(({ box }) => box.width && box.height);
+        const clear = ({ box }) => box.left >= room.left && box.right <= room.right
+            && box.top >= room.top && box.bottom <= room.bottom && !art.some(block => meet(box, block));
+        const occupied = [...art, ...labels.filter(clear).map(({ box }) => box)];
+        for (const { node, range, box } of labels.filter(label => !clear(label))) {
+            let source = box;
+            let spot = nearestClear(box, room, occupied);
+            if (!spot && !writing && headings.includes(node)) {
+                ({ box: source, spot } = wrapHeading(node, range, room, occupied));
+            }
+            if (spot) {
+                node.style.translate = `${spot.left - source.left}px ${spot.top - source.top}px`;
+                labelTranslations.add(node);
+            }
+            occupied.push(spot ?? box);
+        }
+        return true;
+    };
+
+    /** Where the faces end, for a notice above the story: the lowest one, in its normal position before the choices raise it. */
     const markFaces = (jobs, phone, layout) => {
         const style = stage.parentElement?.style;
         if (!style) return;
@@ -290,6 +377,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         });
         const phone = Boolean(phoneQuery?.matches);
         const layout = root?.dataset.bkLayout || '';
+        resetLabels();
         bringNamesHome();
         const kamige = root?.dataset.bkKind === 'kamige';
         const narrowPortrait = shortPortrait?.matches
@@ -336,7 +424,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         };
         let shade = 0;
         let fits = fitPair(jobs);
-        // An enlarged pair whose eyes would reach into the choices stands at its usual size on that page.
+        // An enlarged pair whose eyes reach the choices stands at its usual size there.
         if (grow > 1 && duo && fits.some((fit, i) => {
             const { over, face, lift } = fit ? facing(fit, jobs[i]) : {};
             return lift && face.top - lift + 0.75 * face.height > over.top;
@@ -350,7 +438,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const d = slot.dataset;
             const { at, over, face, lift } = facing(fit, jobs[i]);
             jobs[i].lift = lift;
-            // Eyes end three quarters of the way down a face; where they still reach into the box, its shading starts below them.
+            // The box's shading starts below eyes (three quarters down the face) that reach into it.
             if (!phone && layout === 'standing-stage' && lift && face.top - lift + face.height > over.top) shade = Math.max(shade, Math.ceil(face.top - lift + 0.75 * face.height - over.top));
             // The pair's shared head size changes only when a partner comes, goes or differs.
             const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, jobs[i].grow, Math.round(stageW), Math.round(stageH), url, speaker, plate && Object.values(plate).map(Math.round), lift].join('|');
@@ -377,7 +465,11 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         if (shade) story?.style.setProperty('--bk-shade', `${shade}px`);
         else story?.style.removeProperty('--bk-shade');
         for (const slot of slots) if (slot.dataset.bkInitials && shown(slot)) placeInitials(slot, { layout, phone, duo, bias });
-        clearNames(jobs, narrowPortrait && kamige && table?.dataset.bkPhase === 'narrating');
+        const shortTactical = narrowPortrait && kamige && layout === 'tactical-minimal' && root?.dataset.bkMode !== 'battle';
+        const writing = narrowPortrait && kamige && table?.dataset.bkPhase === 'narrating';
+        const phantomWriting = writing && layout === 'phantom-stage';
+        const phantomPhone = phone && layout === 'phantom-stage' && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
+        if ((!shortTactical && !phantomWriting && !phantomPhone) || !clearPaintedLabels(phantomWriting, phantomPhone)) clearNames(jobs, writing);
         const moveTiles = narrowPortrait && layout === 'casebook-column';
         clearPartyFaces(moveTiles ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [], moveTiles);
         markFaces(jobs, phone, layout);
@@ -397,7 +489,17 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     if (table) looks?.observe(table, { attributes: true, attributeFilter: ['data-bk-phase', 'data-bk-page-kind'] });
     const swaps = typeof MutationObserver === 'function' ? new MutationObserver(() => measure()) : null;
     for (const slot of slots) swaps?.observe(slot, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'data-bk-speaker', 'data-bk-solo'] });
-    for (const img of imgs) img.addEventListener('load', measure);
+    const finishFit = event => {
+        const layout = root?.dataset.bkLayout;
+        const phantomPagedPhone = layout === 'phantom-stage' && phoneQuery?.matches
+            && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
+        if (shortPortrait?.matches && (layout === 'tactical-minimal' || phantomPagedPhone)
+            && /^(top|left|width|height|scale)$/.test(event.propertyName)) schedule();
+    };
+    for (const img of imgs) {
+        img.addEventListener('load', measure);
+        img.addEventListener('transitionend', finishFit);
+    }
     measure();
     return Object.freeze({
         refit: schedule,
@@ -405,11 +507,13 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             if (frame) cancelAnimationFrame(frame);
             frame = 0;
             observer?.disconnect();
+            resetLabels();
             boxes?.disconnect();
             looks?.disconnect();
             swaps?.disconnect();
             for (const img of imgs) {
                 img.removeEventListener('load', measure);
+                img.removeEventListener('transitionend', finishFit);
             }
         },
     });

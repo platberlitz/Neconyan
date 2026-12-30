@@ -1,4 +1,7 @@
-import { describe, expect, test } from '@jest/globals';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+import { afterEach, describe, expect, test } from '@jest/globals';
 import {
     MODE_FILTERS,
     familyCounts,
@@ -8,10 +11,14 @@ import {
     isAnimatedEntry,
     matchesQuery,
     modeCounts,
+    modeLabel,
+    modeLabelKey,
     randomSlug,
     stepSlug,
 } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/browse.js';
 import { FAMILIES, THEMES } from '../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/themes/index.js';
+import { formatLocaleSlots } from '../public/scripts/localization-format.js';
+import { installPage } from './localized-page-helpers.js';
 
 const families = [{ id: 'original', label: 'Original' }, ...FAMILIES];
 const entries = [
@@ -104,5 +111,107 @@ describe('Regex Agent Themes browse helpers', () => {
         expect(hasActiveFilters({ family: 'cute', mode: 'all', query: '' })).toBe(true);
         expect(hasActiveFilters({ family: 'all', mode: 'animated', query: '' })).toBe(true);
         expect(hasActiveFilters({ family: 'all', mode: 'all', query: 'moss' })).toBe(true);
+    });
+});
+
+describe('the colour mode captions of the gallery', () => {
+    let page;
+    afterEach(() => page.remove());
+
+    const german = {
+        dictionary: {
+            All: 'Alle', Dark: 'Dunkel', Light: 'Leicht', Animated: 'Animiert', Original: 'Urfassung', Custom: 'Eigene',
+            'Cute & Soft': 'Süß & sanft', 'Themes: ${0}': 'Themen: ${0}',
+            '${0} of ${1}': '${0} von ${1}', 'Not in this filter, ${0} shown': 'Nicht in diesem Filter, ${0} angezeigt',
+        },
+        scoped: { 'scoped.theme_tone.light': 'Hell' },
+    };
+    const source = readFileSync(new URL('../public/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/ui.js', import.meta.url), 'utf8');
+    const functionSource = name => source.match(new RegExp(`^function ${name}\\([\\s\\S]*?^}$`, 'm'))[0];
+    const cute = mode => entries.find(entry => entry.family === 'cute' && entry.mode === mode && !isAnimatedEntry(entry));
+    const light = cute('light');
+    const dark = cute('dark');
+    const animated = { ...light, motion: 'drift' };
+    const animatedFamily = { ...animated, family: 'animated', familyLabel: 'Animated' };
+    // A person's own theme, named like an app caption.
+    const own = { slug: 'own', name: 'Dark', family: 'custom', familyLabel: 'Custom', mode: 'light' };
+
+    /** The real gallery parts from ui.js, after the page's own translation pass. */
+    function gallery(tables, { loaded = true, shown = [light, dark], ordered = entries } = {}) {
+        page = installPage(tables);
+        const translate = loaded ? page.translate : text => text;
+        const settings = { theme: 'stock', customThemes: {}, options: {} };
+        const context = vm.createContext({
+            document: page.document, translate, getContext: () => ({ translate }), formatLocaleSlots,
+            t: (strings, ...values) => formatLocaleSlots(translate(strings.reduce((text, part, index) => `${text}\${${index - 1}}${part}`)), ...values),
+            MODE_FILTERS, familyCounts, isAnimatedEntry, modeCounts, modeLabel, modeLabelKey, randomSlug, stepSlug,
+            uiState: { family: 'all', mode: 'all', query: '' }, PREVIEW_KEYS: {}, ARCHETYPE_LABELS: {},
+            browseSearchInput: () => page.document.createElement('input'), mountPreview() {}, scheduleThumbnail() {},
+        });
+        const names = ['el', 'button', 'modeCaption', 'themeApplyLabel', 'select', 'staticDisable', 'renderBrowseFilters', 'renderPreviewStage', 'renderThemeCard'];
+        vm.runInContext(names.map(functionSource).join('\n'), context);
+
+        const root = page.document.createElement('div');
+        root.append(
+            context.renderBrowseFilters(settings, entries, families, page.document.createElement('div')),
+            ...shown.flatMap(entry => [context.renderPreviewStage(settings, entry, ordered), context.renderThemeCard(settings, entry)]),
+        );
+        page.localize(root);
+        const chips = root.all(node => node.className.includes('rat-chip') && node.tagName === 'BUTTON');
+        return {
+            chips: chips.map(node => node.childNodes.at(-2).textContent),
+            chipNames: chips.map(node => node.getAttribute('aria-label')),
+            cards: root.all(node => node.className === 'rat-card-mode').map(node => node.textContent),
+            details: root.all(node => node.className === 'rat-stage-meta').map(node => node.textContent),
+            titles: root.all(node => node.getAttribute('id') === 'rat_selected_theme_name').map(node => node.textContent),
+            positions: root.all(node => node.className === 'rat-stage-position').map(node => node.textContent),
+        };
+    }
+
+    const counts = modeCounts(entries);
+
+    test('the filter says bright, not "not strong", on screen and to a screen reader', () => {
+        const { chips, chipNames } = gallery(german);
+        expect(chips.slice(0, 4)).toEqual(['Alle', 'Dunkel', 'Hell', 'Animiert']);
+        expect(chipNames.slice(1, 3)).toEqual([`Dunkel. Themen: ${counts.get('dark')}`, `Hell. Themen: ${counts.get('light')}`]);
+    });
+
+    test('a card says bright, not "not strong"', () => {
+        expect(gallery(german).cards).toEqual(['Hell', 'Dunkel']);
+    });
+
+    const allKinds = [light, dark, animated, animatedFamily, entries[0], own];
+
+    test('the line under the preview title is translated part by part, and a person\'s theme name is not', () => {
+        const { details, titles } = gallery(german, { shown: allKinds });
+        expect(details).toEqual([
+            'Hell · Süß & sanft', 'Dunkel · Süß & sanft', 'Hell · Süß & sanft · Animiert', 'Hell · Animiert', 'Urfassung', 'Hell · Eigene',
+        ]);
+        expect(titles.at(-1)).toBe('Dark');
+    });
+
+    test('the place in the list is translated, inside and outside the filter', () => {
+        expect(gallery(german, { shown: [light, dark], ordered: [light, animatedFamily] }).positions)
+            .toEqual(['1 von 2', 'Nicht in diesem Filter, 2 angezeigt']);
+    });
+
+    test('the filter and a card also say bright when the gallery was built before the language loaded', () => {
+        const { chips, cards } = gallery(german, { loaded: false });
+        expect(chips[2]).toBe('Hell');
+        expect(cards).toEqual(['Hell', 'Dunkel']);
+    });
+
+    test('the English stays, and search still finds the English word only', () => {
+        const { chips, chipNames, cards } = gallery({ dictionary: {}, scoped: {} });
+        const { details, positions } = gallery({ dictionary: {}, scoped: {} }, { shown: allKinds, ordered: [light, animatedFamily] });
+        expect(chips).toEqual(['All', 'Dark', 'Light', 'Animated', 'Adaptive']);
+        expect(chipNames[2]).toBe(`Light. Themes: ${counts.get('light')}`);
+        expect(cards).toEqual(['Light', 'Dark']);
+        expect(details).toEqual([
+            'Light · Cute & Soft', 'Dark · Cute & Soft', 'Light · Cute & Soft · Animated', 'Light · Animated', 'Original', 'Light · Custom',
+        ]);
+        expect(positions.slice(0, 2)).toEqual(['1 of 2', 'Not in this filter, 2 shown']);
+        expect(matchesQuery(light, 'light')).toBe(true);
+        expect(matchesQuery(light, 'hell')).toBe(false);
     });
 });

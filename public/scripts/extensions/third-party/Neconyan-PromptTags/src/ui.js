@@ -1351,7 +1351,7 @@ export function renderSettings() {
         presetSelect.dataset.promptTagsDisabled = String(!presetAvailable);
         presetSelect.title = presetAvailable
             ? t`Applies while “${getCurrentPresetName()}” is equipped.`
-            : 'Preset bindings apply to Chat Completion presets.';
+            : t`Preset bindings apply to Chat Completion presets.`;
 
         setScopeNote(chatScopeNote, 'chat', chatState, resolved, !!ctx.chatMetadata);
         setScopeNote(characterScopeNote, 'character', characterState, resolved, !!character);

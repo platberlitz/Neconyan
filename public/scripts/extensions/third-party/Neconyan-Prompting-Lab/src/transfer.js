@@ -101,22 +101,43 @@ function plainObject(value) {
     return Boolean(value && typeof value === 'object' && !Array.isArray(value));
 }
 
-function requireEntityId(value, label) {
+// Whole sentences for each kind of record, so every one of them can be translated.
+const SUITE_MESSAGES = Object.freeze({
+    damaged: uiText('The suite in that file is missing or damaged.'),
+    noId: uiText('Every suite in that file needs an identifier.'),
+});
+const CASE_MESSAGES = Object.freeze({
+    damaged: uiText('The test case ${0} in that file is missing or damaged.'),
+    noId: uiText('Test case ${0} in that file needs an identifier.'),
+    duplicate: uiText('That file contains two test cases with the identifier "${0}".'),
+});
+const RUN_MESSAGES = Object.freeze({
+    damaged: uiText('The baseline run ${0} in that file is missing or damaged.'),
+    noId: uiText('Baseline run ${0} in that file needs an identifier.'),
+    duplicate: uiText('That file contains two baseline runs with the identifier "${0}".'),
+});
+const DRAFT_MESSAGES = Object.freeze({
+    damaged: uiText('The preset draft ${0} in that file is missing or damaged.'),
+    noId: uiText('Preset draft ${0} in that file needs an identifier.'),
+    duplicate: uiText('That file contains two preset drafts with the identifier "${0}".'),
+});
+
+function requireEntityId(value, messages, number) {
     if (!plainObject(value)) {
-        throw new Error(`The ${label} in that file is missing or damaged.`);
+        throw new Error(formatLocaleSlots(messages.damaged, number));
     }
     if (typeof value.id !== 'string' || !value.id.trim()) {
-        throw new Error(`Every ${label} in that file needs an identifier.`);
+        throw new Error(formatLocaleSlots(messages.noId, number));
     }
     return value.id;
 }
 
-function collectUniqueIds(values, label) {
+function collectUniqueIds(values, messages) {
     const ids = new Set();
     values.forEach((value, index) => {
-        const id = requireEntityId(value, `${label} ${index + 1}`);
+        const id = requireEntityId(value, messages, index + 1);
         if (ids.has(id)) {
-            throw new Error(`That file contains two ${label}s with the identifier "${id}".`);
+            throw new Error(formatLocaleSlots(messages.duplicate, id));
         }
         ids.add(id);
     });
@@ -124,57 +145,59 @@ function collectUniqueIds(values, label) {
 }
 
 function importCase(value, index, regex) {
-    const id = requireEntityId(value, `test case ${index + 1}`);
+    const id = requireEntityId(value, CASE_MESSAGES, index + 1);
     if (!Array.isArray(value.assertions)) {
-        throw new Error(`Test case "${id}" has a damaged assertion list.`);
+        throw new Error(formatLocaleSlots(uiText('Test case "${0}" has a damaged assertion list.'), id));
     }
     for (const assertion of value.assertions) {
         if (!plainObject(assertion)) {
-            throw new Error(`Test case "${id}" contains an invalid assertion.`);
+            throw new Error(formatLocaleSlots(uiText('Test case "${0}" contains an invalid assertion.'), id));
         }
         const normalized = normalizeAssertion(assertion);
         const problems = validateAssertion(assertion, regex);
         if (!normalized || problems.length || Object.entries(normalized).some(([key, item]) => (
             !Object.hasOwn(assertion, key) || !Object.is(assertion[key], item)
         ))) {
-            throw new Error(`Test case "${id}" contains an invalid assertion${problems.length ? `: ${problems.join(' ')}` : '.'}`);
+            throw new Error(problems.length
+                ? formatLocaleSlots(uiText('Test case "${0}" contains an invalid assertion: ${1}'), id, problems.join(' '))
+                : formatLocaleSlots(uiText('Test case "${0}" contains an invalid assertion.'), id));
         }
     }
     const migrated = migrateCase(value);
     if (!migrated) {
-        throw new Error(`Test case "${id}" was made by a newer version of Prompting Lab.`);
+        throw new Error(formatLocaleSlots(uiText('Test case "${0}" was made by a newer version of Prompting Lab.'), id));
     }
     const problems = validateCase(migrated, regex);
     if (problems.length) {
-        throw new Error(`Test case "${id}" is invalid: ${problems.join(' ')}`);
+        throw new Error(formatLocaleSlots(uiText('Test case "${0}" is invalid: ${1}'), id, problems.join(' ')));
     }
     return migrated;
 }
 
 function importRun(value, index) {
-    const id = requireEntityId(value, `baseline run ${index + 1}`);
+    const id = requireEntityId(value, RUN_MESSAGES, index + 1);
     if (typeof value.caseId !== 'string' || !value.caseId.trim()) {
-        throw new Error(`Baseline run "${id}" does not identify its test case.`);
+        throw new Error(formatLocaleSlots(uiText('Baseline run "${0}" does not identify its test case.'), id));
     }
     const migrated = migrateRun(value);
     if (!migrated) {
-        throw new Error(`Baseline run "${id}" was made by a newer version of Prompting Lab.`);
+        throw new Error(formatLocaleSlots(uiText('Baseline run "${0}" was made by a newer version of Prompting Lab.'), id));
     }
     return migrated;
 }
 
 function importDraft(value, index) {
-    const id = requireEntityId(value, `preset draft ${index + 1}`);
+    const id = requireEntityId(value, DRAFT_MESSAGES, index + 1);
     if (typeof value.name !== 'string' || !value.name.trim() || !plainObject(value.payload)) {
-        throw new Error(`Preset draft "${id}" is invalid.`);
+        throw new Error(formatLocaleSlots(uiText('Preset draft "${0}" is invalid.'), id));
     }
     const migrated = migrateDraft(value);
     if (!migrated) {
-        throw new Error(`Preset draft "${id}" was made by a newer version of Prompting Lab.`);
+        throw new Error(formatLocaleSlots(uiText('Preset draft "${0}" was made by a newer version of Prompting Lab.'), id));
     }
     const problems = validateDraft(migrated);
     if (problems.length) {
-        throw new Error(`Preset draft "${id}" is invalid: ${problems.join(' ')}`);
+        throw new Error(formatLocaleSlots(uiText('Preset draft "${0}" is invalid: ${1}'), id, problems.join(' ')));
     }
     return migrated;
 }
@@ -230,25 +253,25 @@ export function parseImport(text, { regex } = {}) {
     }
     if (payload.kind === KIND.SUITE && payload.baselineRuns !== undefined
         && (!Array.isArray(payload.baselineRuns) || payload.baselineRuns.length)) {
-        throw new Error('That suite-only file unexpectedly contains baseline runs.');
+        throw new Error(uiText('That suite-only file unexpectedly contains baseline runs.'));
     }
-    requireEntityId(payload.suite, 'suite');
+    requireEntityId(payload.suite, SUITE_MESSAGES);
     if (!Array.isArray(payload.suite.caseIds) || !plainObject(payload.suite.baselines)) {
-        throw new Error('The suite in that file has damaged membership data.');
+        throw new Error(uiText('The suite in that file has damaged membership data.'));
     }
     const suiteCaseIds = new Set();
     for (const id of payload.suite.caseIds) {
         if (typeof id !== 'string' || !id.trim()) {
-            throw new Error('The suite in that file contains an invalid test case identifier.');
+            throw new Error(uiText('The suite in that file contains an invalid test case identifier.'));
         }
         if (suiteCaseIds.has(id)) {
-            throw new Error(`The suite in that file lists test case "${id}" more than once.`);
+            throw new Error(formatLocaleSlots(uiText('The suite in that file lists test case "${0}" more than once.'), id));
         }
         suiteCaseIds.add(id);
     }
-    const caseIds = collectUniqueIds(payload.cases, 'test case');
+    const caseIds = collectUniqueIds(payload.cases, CASE_MESSAGES);
     if (caseIds.size !== suiteCaseIds.size || [...caseIds].some(id => !suiteCaseIds.has(id))) {
-        throw new Error('Every test case in that file must belong to the imported suite, with no missing cases.');
+        throw new Error(uiText('Every test case in that file must belong to the imported suite, with no missing cases.'));
     }
     const suite = migrateSuite(payload.suite);
     if (!suite) {
@@ -256,37 +279,37 @@ export function parseImport(text, { regex } = {}) {
     }
     const cases = payload.cases.map((value, index) => importCase(value, index, regex));
     const rawRuns = Array.isArray(payload.baselineRuns) ? payload.baselineRuns : [];
-    collectUniqueIds(rawRuns, 'baseline run');
+    collectUniqueIds(rawRuns, RUN_MESSAGES);
     const baselineRuns = rawRuns.map(importRun);
     const rawPresets = payload.presets ?? [];
-    collectUniqueIds(rawPresets, 'preset draft');
+    collectUniqueIds(rawPresets, DRAFT_MESSAGES);
     const presets = rawPresets.map(importDraft);
 
     const baselineIds = new Set();
     const baselineCases = new Map();
     for (const [caseId, runId] of Object.entries(payload.suite.baselines)) {
         if (!suiteCaseIds.has(caseId) || typeof runId !== 'string' || !runId.trim()) {
-            throw new Error('The suite in that file contains an invalid baseline pointer.');
+            throw new Error(uiText('The suite in that file contains an invalid baseline pointer.'));
         }
         if (baselineIds.has(runId)) {
-            throw new Error(`Baseline run "${runId}" is assigned more than once.`);
+            throw new Error(formatLocaleSlots(uiText('Baseline run "${0}" is assigned more than once.'), runId));
         }
         baselineIds.add(runId);
         baselineCases.set(runId, caseId);
     }
     if (payload.kind === KIND.SUITE && baselineIds.size) {
-        throw new Error('That suite-only file unexpectedly contains baseline pointers.');
+        throw new Error(uiText('That suite-only file unexpectedly contains baseline pointers.'));
     }
     if (payload.kind === KIND.SUITE_WITH_BASELINES && (!baselineRuns.length || !baselineIds.size)) {
-        throw new Error('That baseline export does not contain complete baseline data.');
+        throw new Error(uiText('That baseline export does not contain complete baseline data.'));
     }
     const runIds = new Set(baselineRuns.map(run => run.id));
     if (runIds.size !== baselineIds.size || [...runIds].some(id => !baselineIds.has(id))) {
-        throw new Error('Every baseline run in that file must be referenced by the suite, with no missing runs.');
+        throw new Error(uiText('Every baseline run in that file must be referenced by the suite, with no missing runs.'));
     }
     for (const run of baselineRuns) {
         if (!suiteCaseIds.has(run.caseId) || baselineCases.get(run.id) !== run.caseId) {
-            throw new Error(`Baseline run "${run.id}" does not belong to its suite baseline.`);
+            throw new Error(formatLocaleSlots(uiText('Baseline run "${0}" does not belong to its suite baseline.'), run.id));
         }
     }
 

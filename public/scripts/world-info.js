@@ -965,14 +965,14 @@ let cardEntryExclusionSaveChain = Promise.resolve();
 export function updateCardEntryExclusions(mutator) {
     const owner = world_info;
     const operation = cardEntryExclusionSaveChain.then(async () => {
-        if (owner !== world_info) throw new Error('The active settings changed. Try again.');
+        if (owner !== world_info) throw new Error(uiText('The active settings changed. Try again.'));
         const previous = structuredClone(owner[CARD_ENTRY_EXCLUSIONS_KEY]);
         const current = getCardEntryExclusionStore();
         const next = normalizeCardEntryExclusions(typeof mutator === 'function' ? mutator(current) : mutator);
         if (JSON.stringify(next) === JSON.stringify(current)) return current;
         owner[CARD_ENTRY_EXCLUSIONS_KEY] = next;
         try {
-            if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('Excluded entries could not be saved.');
+            if (await saveSettings(0, { returnResult: true }) !== true) throw new Error(uiText('Excluded entries could not be saved.'));
             if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('neconyan:card-exclusions-updated'));
             return getCardEntryExclusionStore();
         } catch (error) {
@@ -1079,7 +1079,7 @@ export function selectWorldInfoEntry(uid, { scrollList = false } = {}) {
 export function updateNeconyanLorebookFolders(mutator, { retainOnFailure = false } = {}) {
     const owner = world_info;
     const operation = neconyanLorebookFolderSaveChain.then(async () => {
-        if (owner !== world_info) throw new Error('The active settings changed. Try the folder change again.');
+        if (owner !== world_info) throw new Error(uiText('The active settings changed. Try the folder change again.'));
         const previous = structuredClone(owner[NECONYAN_LOREBOOK_FOLDERS_KEY]);
         const current = getNeconyanLorebookFolders();
         const candidate = typeof mutator === 'function' ? mutator(current) : mutator;
@@ -1091,7 +1091,7 @@ export function updateNeconyanLorebookFolders(mutator, { retainOnFailure = false
             if (await saveSettings(0, { returnResult: true }) !== true) {
                 throw new Error('Lorebook folders could not be saved.');
             }
-            if (owner !== world_info) throw new Error('The active settings changed.');
+            if (owner !== world_info) throw new Error(uiText('The active settings changed.'));
             if (typeof CustomEvent === 'function') globalThis.dispatchEvent?.(new CustomEvent('neconyan:lorebooks-updated'));
             return getNeconyanLorebookFolders();
         } catch (error) {
@@ -1104,7 +1104,9 @@ export function updateNeconyanLorebookFolders(mutator, { retainOnFailure = false
                     try {
                         if (await saveSettings(0, { returnResult: true }) !== true) throw new Error('Folder recovery was not saved.');
                     } catch {
-                        error.message += ' The previous folder state could not be saved; retry before reloading.';
+                        const note = uiText('The previous folder state could not be saved; retry before reloading.');
+                        error.messageParts = [...(error.messageParts ?? [error.message]), note];
+                        error.message += ` ${note}`;
                         if (owner === world_info) warnNeconyanFolderSaveFailure('The previous folder state could not be saved. Click here to retry.');
                     }
                 }
@@ -1906,7 +1908,9 @@ function registerWorldInfoSlashCommands() {
         timedEffects.setTimedEffect(effect, entry, newEffectState);
 
         await saveMetadata();
-        toastr.success(`Timed effect "${effect}" for entry ${entry.uid} is now ${newEffectState ? 'active' : 'inactive'}`);
+        toastr.success(newEffectState
+            ? `Timed effect "${effect}" for entry ${entry.uid} is now active`
+            : `Timed effect "${effect}" for entry ${entry.uid} is now inactive`);
 
         return '';
     }
@@ -1921,7 +1925,7 @@ function registerWorldInfoSlashCommands() {
         /** All existing UIDs based on the file argument as world name */
         wiUids: (/** @type {import('./slash-commands/SlashCommandExecutor.js').SlashCommandExecutor} */ executor) => {
             const file = executor.namedArgumentList.find(it => it.name == 'file')?.value;
-            if (file instanceof SlashCommandClosure) throw new Error('Argument \'file\' does not support closures');
+            if (file instanceof SlashCommandClosure) throw new Error(uiText('Argument \'file\' does not support closures'));
             // Try find world from cache
             if (!worldInfoCache.has(file)) return [];
             const world = worldInfoCache.get(file);
@@ -5915,6 +5919,13 @@ export async function createNewWorldInfo(worldName, { interactive = false } = {}
     const allowed = await checkOverwriteExistingData('World Info', world_names, sanitizedWorldName, {
         interactive: interactive,
         actionName: 'Create',
+        captions: {
+            title: t`Create lorebook`,
+            exists: t`A lorebook with the same name already exists:`,
+            question: t`Do you want to overwrite it?`,
+            cancelled: t`Lorebook not created. A lorebook with the same name already exists:`,
+            overwriting: t`Overwriting Existing Lorebook:`,
+        },
     });
     if (!allowed) {
         return false;
@@ -7478,6 +7489,13 @@ export async function importWorldInfo(file, { notify = true } = {}) {
     const allowed = await checkOverwriteExistingData('World Info', world_names, sanitizedWorldName, {
         interactive: true,
         actionName: 'Import',
+        captions: {
+            title: t`Import lorebook`,
+            exists: t`A lorebook with the same name already exists:`,
+            question: t`Do you want to overwrite it?`,
+            cancelled: t`Lorebook not imported. A lorebook with the same name already exists:`,
+            overwriting: t`Overwriting Existing Lorebook:`,
+        },
     });
     if (!allowed) {
         return { status: 'skipped', reason: t`Replacement was not approved. The existing lorebook was kept.` };
@@ -7504,7 +7522,7 @@ export async function importWorldInfo(file, { notify = true } = {}) {
         saveTarget = null;
 
         const data = await result.json();
-        if (!data.name) throw new Error('The import response did not include a lorebook name.');
+        if (!data.name) throw new Error(uiText('The import response did not include a lorebook name.'));
 
         if (data.name) {
             importedName = data.name;

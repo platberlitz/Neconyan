@@ -1,5 +1,7 @@
 import { SlashCommandClosure } from './SlashCommandClosure.js';
 import { convertValueType, readVariableValue } from './SlashCommandRuntimeUtils.js';
+import { uiText } from '../ui-text.js';
+import { formatLocaleSlots } from '../localization-format.js';
 
 export class SlashCommandScope {
     /** @type {string[]} */ variableNames = [];
@@ -53,7 +55,7 @@ export class SlashCommandScope {
         return Object.keys(this.variables).includes(key) || this.parent?.existsVariable(key);
     }
     letVariable(key, value = undefined) {
-        if (this.existsVariableInScope(key)) throw new SlashCommandScopeVariableExistsError(`Variable named "${key}" already exists.`);
+        if (this.existsVariableInScope(key)) throw new SlashCommandScopeVariableExistsError(formatLocaleSlots(uiText('Variable named "${0}" already exists.'), key));
         this.variables[key] = value;
     }
     setVariable(key, value, index = null, type = null) {
@@ -81,7 +83,7 @@ export class SlashCommandScope {
         if (this.parent) {
             return this.parent.setVariable(key, value, index, type);
         }
-        throw new SlashCommandScopeVariableNotFoundError(`No such variable: "${key}"`);
+        throw new SlashCommandScopeVariableNotFoundError(formatLocaleSlots(uiText('No such variable: "${0}"'), String(key)));
     }
     getVariable(key, index = null) {
         if (this.existsVariableInScope(key)) {

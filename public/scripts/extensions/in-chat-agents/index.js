@@ -3061,11 +3061,11 @@ async function migrateLegacyGroups(legacyGroups = []) {
 
     for (const group of legacyGroups) {
         if (!group || typeof group !== 'object') {
-            throw new Error('A legacy kit is invalid. Its original data was kept.');
+            throw new Error(uiText('A legacy kit is invalid. Its original data was kept.'));
         }
 
         const groupId = String(group.id ?? '').trim();
-        if (!groupId) throw new Error('A legacy kit has no saved identity. Its original data was kept.');
+        if (!groupId) throw new Error(uiText('A legacy kit has no saved identity. Its original data was kept.'));
         if (groupId && existingCustomGroupIds.has(groupId)) {
             continue;
         }
@@ -3086,7 +3086,7 @@ async function migrateLegacyGroups(legacyGroups = []) {
 async function migrateStoredLegacyGroups() {
     const saved = extension_settings.inChatAgents;
     if (legacyGroupsRetired || !saved || !Object.hasOwn(saved, 'groups')) return;
-    if (!Array.isArray(saved.groups)) throw new Error('The legacy kit collection is invalid. Its original data was kept.');
+    if (!Array.isArray(saved.groups)) throw new Error(uiText('The legacy kit collection is invalid. Its original data was kept.'));
     // This runs only after the complete kit list loaded, including on a Retry.
     await migrateLegacyGroups(saved.groups);
     legacyGroupsRetired = true;

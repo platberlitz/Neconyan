@@ -7,6 +7,7 @@ import { onlyUniqueJson, sortIgnoreCaseAndAccents } from '../utils.js';
 import { world_names } from '../world-info.js';
 import { SlashCommandClosure } from './SlashCommandClosure.js';
 import { SlashCommandEnumValue, enumTypes } from './SlashCommandEnumValue.js';
+import { uiText } from '../ui-text.js';
 
 /** @typedef {import('./SlashCommandExecutor.js').SlashCommandExecutor} SlashCommandExecutor */
 /** @typedef {import('./SlashCommandScope.js').SlashCommandScope} SlashCommandScope */
@@ -172,7 +173,7 @@ export const commonEnumProviders = {
     numbersAndVariables: (executor, scope) => [
         ...commonEnumProviders.variables('all')(executor, scope),
         new SlashCommandEnumValue(
-            'any variable name',
+            uiText('any variable name'),
             null,
             enumTypes.variable,
             enumIcons.variable,
@@ -180,7 +181,7 @@ export const commonEnumProviders = {
             (input) => input,
         ),
         new SlashCommandEnumValue(
-            'any number',
+            uiText('any number'),
             null,
             enumTypes.number,
             enumIcons.number,

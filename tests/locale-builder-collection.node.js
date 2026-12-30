@@ -256,6 +256,62 @@ test('scoped punctuation frames retain their numbered slots without creating ord
     }
 });
 
+test('slash command help is collected from return values, arguments and choices', () => {
+    // The texts start in lower case, so that no other rule can collect them.
+    const scratch = makeFixtureTree({
+        'public/scripts/commands.js': [
+            'SlashCommandParser.addCommandObject(SlashCommand.fromProps({ name: \'one\', returns: \' the fixture return value \', unnamedArgumentList: [',
+            '    new SlashCommandArgument(\'a fixture with {{input}} in braces\', [ARGUMENT_TYPE.STRING]),',
+            '    new SlashCommandArgument(\'number\', [ARGUMENT_TYPE.NUMBER]),',
+            '    new SlashCommandArgument(\'1 x 2\', [ARGUMENT_TYPE.NUMBER]),',
+            '], namedArgumentList: [',
+            '    new SlashCommandNamedArgument(\'fixture name\', \'a fixture named argument\', [ARGUMENT_TYPE.STRING], false, false, \'a fixture default\'),',
+            '    new SlashCommandNamedArgument(\'flag\', \'true | false\', [ARGUMENT_TYPE.BOOLEAN]),',
+            '], enumList: [new SlashCommandEnumValue(\'gt value\', \'fixture a > b (numbers)\')] }));',
+            'SlashCommand.fromProps({ name: \'two\', returns: \'string\' });',
+            'const elsewhere = { returns: \'a fixture property elsewhere\' };',
+            'Tool.fromProps({ returns: \'a fixture tool result\' });',
+        ].join('\n'),
+        'public/scripts/extensions/third-party/Neconyan-Story-Mode/commands.js': [
+            'SlashCommand.fromProps({ name: \'three\', returns: \'a fixture story result\', unnamedArgumentList: [new SlashCommandArgument(\'a fixture story argument\')] });',
+            'const sentinel = \'Story fixture sentinel.\';',
+        ].join('\n'),
+    });
+    try {
+        const keys = listFixture(scratch);
+        for (const key of ['the fixture return value', 'a fixture with {{input}} in braces', 'a fixture named argument', 'fixture a > b (numbers)', 'Story fixture sentinel.']) {
+            assert.ok(keys.has(key), `missing command help: ${key}`);
+        }
+        for (const key of ['number', '1 x 2', 'fixture name', 'a fixture default', 'true | false', 'gt value', 'string', 'a fixture property elsewhere',
+            'a fixture tool result', 'a fixture story result', 'a fixture story argument']) {
+            assert.ok(!keys.has(key), `collected as command help: ${key}`);
+        }
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+});
+
+test('scoped keys are collected from hostTranslate and context.translate calls', () => {
+    const scratch = makeFixtureTree({
+        'public/scripts/scoped-calls.js': [
+            'hostTranslate(\'Fixture more\', \'scoped.terminal.more\', { fallbackKey: \'Fixture more\' });',
+            'const flat = ctx.translate?.(\'Fixture flat\', \'scoped.fixture.flat\', { fallbackKey: \'Fixture flat\' }) ?? \'\';',
+            'hostTranslate(\'plain host words\', \'fixture.host\');',
+            'ctx.translate(\'plain context words\', \'fixture.context\');',
+            'hostTranslate(words, \'scoped.fixture.computed\');',
+        ].join('\n'),
+    });
+    try {
+        const keys = listFixture(scratch);
+        for (const key of ['scoped.terminal.more', 'scoped.fixture.flat']) assert.ok(keys.has(key), `missing scoped key: ${key}`);
+        for (const key of ['Fixture more', 'Fixture flat', 'fixture.host', 'fixture.context', 'plain host words', 'plain context words', 'scoped.fixture.computed']) {
+            assert.ok(!keys.has(key), `unexpected key: ${key}`);
+        }
+    } finally {
+        rmSync(scratch, { recursive: true, force: true });
+    }
+});
+
 test('model-only assistant knowledge files are excluded while quiet-context UI strings and AutoComplete counts remain', () => {
     const keys = new Set(collectedKeys());
     const en = JSON.parse(readFileSync(new URL('../public/locales/neconyan/en.json', import.meta.url), 'utf8'));

@@ -1086,6 +1086,24 @@ export function deleteCustomPalette(reviewedName = '') {
 
 // Phase 5D: Color harmony suggestions
 
+// Several of these words mean something else in the rest of the app, so each palette has a key of its own.
+// The calls run when the list is drawn, once the page has its language.
+const PALETTE_LABELS = {
+    pastel: () => translate('Pastel', 'scoped.dialogue_colors.palette_pastel', { fallbackKey: 'Pastel' }),
+    neon: () => translate('Neon', 'scoped.dialogue_colors.palette_neon', { fallbackKey: 'Neon' }),
+    earth: () => translate('Earth', 'scoped.dialogue_colors.palette_earth', { fallbackKey: 'Earth' }),
+    jewel: () => translate('Jewel', 'scoped.dialogue_colors.palette_jewel', { fallbackKey: 'Jewel' }),
+    muted: () => translate('Muted', 'scoped.dialogue_colors.palette_muted', { fallbackKey: 'Muted' }),
+    jade: () => translate('Jade', 'scoped.dialogue_colors.palette_jade', { fallbackKey: 'Jade' }),
+    forest: () => translate('Forest', 'scoped.dialogue_colors.palette_forest', { fallbackKey: 'Forest' }),
+    ocean: () => translate('Ocean', 'scoped.dialogue_colors.palette_ocean', { fallbackKey: 'Ocean' }),
+    sunset: () => translate('Sunset', 'scoped.dialogue_colors.palette_sunset', { fallbackKey: 'Sunset' }),
+    aurora: () => translate('Aurora', 'scoped.dialogue_colors.palette_aurora', { fallbackKey: 'Aurora' }),
+    warm: () => translate('Warm', 'scoped.dialogue_colors.palette_warm', { fallbackKey: 'Warm' }),
+    cool: () => translate('Cool', 'scoped.dialogue_colors.palette_cool', { fallbackKey: 'Cool' }),
+    berry: () => translate('Berry', 'scoped.dialogue_colors.palette_berry', { fallbackKey: 'Berry' }),
+};
+
 export function refreshPaletteDropdown() {
     const select = document.getElementById('dc-palette');
     if (!select) return;
@@ -1095,7 +1113,7 @@ export function refreshPaletteDropdown() {
     for (const key of builtinKeys) {
         const option = document.createElement('option');
         option.value = key;
-        option.textContent = key.charAt(0).toUpperCase() + key.slice(1);
+        option.textContent = PALETTE_LABELS[key]?.() ?? key.charAt(0).toUpperCase() + key.slice(1);
         select.appendChild(option);
     }
     const customs = getCustomPalettes();

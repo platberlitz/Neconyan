@@ -16092,7 +16092,7 @@ function buildServerAdminPanel() {
         attrs: {
             spellcheck: 'false',
             rows: '22',
-            'aria-label': 'config.yaml editor',
+            'aria-label': t`config.yaml editor`,
         },
     });
     const configActions = createElement('div', { className: 'sb-server-actions' });
