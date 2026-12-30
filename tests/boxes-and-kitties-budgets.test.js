@@ -240,7 +240,7 @@ describe('Boxes & Kitties budgets', () => {
     // then to 1,252 KiB for visible Workshop draft progress, errors and setup guidance,
     // then to 1,261 KiB (1,290,328 B measured) for BK01-BK24 correctness fixes across 14 lazy B&K modules.
     // All startup budgets, core stylesheets, battle, audio runtime and voice budgets are unchanged.
-    test('keeps every Boxes & Kitties browser file together under 1,884.75 KiB', () => {
+    test('keeps every Boxes & Kitties browser file together under 1,885 KiB', () => {
         const total = walk(modeRoot).reduce((sum, file) => sum + fs.statSync(file).size, 0);
         // Raised cumulatively to 1,272 KiB (1,302,224 B) for Workshop PixAI opt-in, and 1,298.5 KiB (1,329,024 B)
         // for lazy prose controls UI (language selector, 90-name global allowlist, Grounded Prose editor) and Talk direct Send.
@@ -435,7 +435,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 1882.5 KiB (1,927,540 B measured) to wrap blocked Tactical titles without moving the art.
         // Then to 1884.375 KiB (1,929,763 B measured) so a strip that wrapped gives its rows to the words while the card shows.
         // Then to 1884.75 KiB (1,929,910 B measured) so the strip gives way at large text too.
-        expect(total).toBeLessThanOrEqual(1884.75 * KIB);
+        // Then to 1885 KiB (1,930,223 B measured) so stage labels, notices and choices stay whole on small phones.
+        expect(total).toBeLessThanOrEqual(1885 * KIB);
     });
 
     test('keeps the grand roll lazy and small (theatre <= 10 KiB, dice path <= 1.5 KiB, check labels <= 2 KiB)', () => {
