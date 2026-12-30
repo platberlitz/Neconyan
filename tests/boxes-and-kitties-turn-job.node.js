@@ -450,12 +450,36 @@ function deferred() {
     return { promise, resolve };
 }
 
-async function until(predicate, message) {
-    for (let i = 0; i < 200; i += 1) {
-        if (predicate()) return;
-        await new Promise(resolve => setImmediate(resolve));
-    }
-    assert.fail(message);
+function watchSteps() {
+    const steps = [];
+    const waiting = [];
+    const onStep = step => {
+        steps.push(step);
+        for (let i = waiting.length - 1; i >= 0; i -= 1) {
+            if (!waiting[i].predicate(step, steps)) continue;
+            const [entry] = waiting.splice(i, 1);
+            entry.resolve(step);
+        }
+    };
+    const untilStep = (predicate, message) => {
+        if (predicate(steps.at(-1), steps)) return Promise.resolve(steps.at(-1));
+        return new Promise((resolve, reject) => {
+            const entry = {
+                predicate,
+                resolve: step => {
+                    clearTimeout(entry.timer);
+                    resolve(step);
+                },
+            };
+            entry.timer = setTimeout(() => {
+                const at = waiting.indexOf(entry);
+                if (at >= 0) waiting.splice(at, 1);
+                reject(new Error(message));
+            }, 5000);
+            waiting.push(entry);
+        });
+    };
+    return { steps, onStep, untilStep };
 }
 
 function swiftCodeMove(loaded, template) {
@@ -507,7 +531,7 @@ test('parallel Swift progress keeps the scene notes until they finish, then show
     const choicesStarted = deferred();
     const extractRelease = deferred();
     const choicesRelease = deferred();
-    const steps = [];
+    const watch = watchSteps();
     const artifacts = [];
     const model = wiringModel();
     const generate = async request => {
@@ -526,40 +550,40 @@ test('parallel Swift progress keeps the scene notes until they finish, then show
     };
     const jobContext = createStepContext({
         concurrency: 'parallel',
-        onStep: step => steps.push(step),
+        onStep: watch.onStep,
         onArtifact: key => artifacts.push(key),
     });
     const pending = narrateJobEvents({ loaded, events, binding: model.binding, generate, game, at: game.at, jobContext });
     await Promise.all([extractStarted.promise, choicesStarted.promise]);
-    await until(() => steps.at(-1)?.step === 'scene-extract' && steps.at(-1)?.phase === 'calling', 'scene notes progress is current');
-    assert.ok(steps.map(step => step.step).lastIndexOf('scene-extract') > steps.map(step => step.step).lastIndexOf('choices'), 'the competing automatic choices label waits');
+    assert.equal(watch.steps.at(-1)?.step, 'scene-extract');
+    assert.equal(watch.steps.at(-1)?.phase, 'calling');
+    assert.ok(watch.steps.map(step => step.step).lastIndexOf('scene-extract') > watch.steps.map(step => step.step).lastIndexOf('choices'), 'the competing automatic choices label waits');
     extractRelease.resolve();
-    await until(() => steps.at(-1)?.step === 'choices' && steps.at(-1)?.phase === 'calling', 'slower choices progress appears after the notes finish');
+    await watch.untilStep(step => step?.step === 'choices' && step?.phase === 'calling', 'slower choices progress appears after the notes finish');
     choicesRelease.resolve();
     const out = await pending;
     assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
     assert.equal(out.events[2].data.source, 'model');
     assert.ok(artifacts.some(key => key.includes(':scene-extract')));
     assert.ok(artifacts.some(key => key.includes(':choices')));
-    assert.equal(steps.some(step => step.phase === 'retrying'), false);
+    assert.equal(watch.steps.some(step => step.phase === 'retrying'), false);
 });
 
 test('parallel choices retry progress shows at once and stays while a slower notes call finishes', async () => {
     const { game, template, loaded } = pendingTurn('progress-parallel-retry');
     const { events } = swiftCodeMove(loaded, template);
     const extractStarted = deferred();
-    const extractFinished = deferred();
+    const extractSaved = deferred();
     const extractRelease = deferred();
     const repairStarted = deferred();
     const repairRelease = deferred();
-    const steps = [];
+    const watch = watchSteps();
     const model = wiringModel();
     const generate = async request => {
         const step = stepOf(request);
         if (step === 'scene-extract') {
             extractStarted.resolve();
             await extractRelease.promise;
-            extractFinished.resolve();
             return { text: SCENE_LINES, model: 'mock' };
         }
         if (step === 'choices') {
@@ -572,15 +596,22 @@ test('parallel choices retry progress shows at once and stays while a slower not
         }
         return model.generate(request);
     };
-    const jobContext = createStepContext({ concurrency: 'parallel', onStep: step => steps.push(step) });
+    const jobContext = createStepContext({
+        concurrency: 'parallel',
+        onStep: watch.onStep,
+        onArtifact: key => {
+            if (key.includes(':scene-extract')) extractSaved.resolve();
+        },
+    });
     const pending = narrateJobEvents({ loaded, events, binding: model.binding, generate, game, at: game.at, jobContext });
     await Promise.all([extractStarted.promise, repairStarted.promise]);
-    await until(() => steps.at(-1)?.step === 'choices' && steps.at(-1)?.phase === 'retrying', 'the retry notice shows while the notes call is slower');
-    assert.equal(steps.at(-1).attempt, 1);
+    assert.equal(watch.steps.at(-1)?.step, 'choices');
+    assert.equal(watch.steps.at(-1)?.phase, 'retrying');
+    assert.equal(watch.steps.at(-1).attempt, 1);
     extractRelease.resolve();
-    await extractFinished.promise;
+    await extractSaved.promise;
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(steps.at(-1).phase, 'retrying', 'finishing the notes call does not hide the choices retry');
+    assert.equal(watch.steps.at(-1).phase, 'retrying', 'finishing the notes call does not hide the choices retry');
     repairRelease.resolve();
     const out = await pending;
     assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
@@ -593,7 +624,7 @@ test('parallel Careful narration keeps its label until it finishes, then shows t
     const choicesStarted = deferred();
     const narrationRelease = deferred();
     const choicesRelease = deferred();
-    const steps = [];
+    const watch = watchSteps();
     const model = wiringModel();
     const generate = async request => {
         const step = stepOf(request);
@@ -609,28 +640,31 @@ test('parallel Careful narration keeps its label until it finishes, then shows t
         }
         return model.generate(request);
     };
-    const jobContext = createStepContext({ concurrency: 'parallel', onStep: step => steps.push(step) });
+    const jobContext = createStepContext({ concurrency: 'parallel', onStep: watch.onStep });
     const pending = narrateJobEvents({ loaded, events: template, binding: model.binding, generate, orchestration: 'careful', game, at: game.at, jobContext });
     await Promise.all([narrationStarted.promise, choicesStarted.promise]);
-    await until(() => steps.at(-1)?.step === 'narration' && steps.at(-1)?.phase === 'calling', 'narration progress is current while choices wait');
-    assert.ok(steps.map(step => step.step).lastIndexOf('narration') > steps.map(step => step.step).lastIndexOf('choices'));
+    assert.equal(watch.steps.at(-1)?.step, 'narration');
+    assert.equal(watch.steps.at(-1)?.phase, 'calling');
+    assert.ok(watch.steps.map(step => step.step).lastIndexOf('narration') > watch.steps.map(step => step.step).lastIndexOf('choices'));
     narrationRelease.resolve();
-    await until(() => steps.at(-1)?.step === 'choices' && steps.at(-1)?.phase === 'calling', 'slower choices progress appears after narration finishes');
+    await watch.untilStep(step => step?.step === 'choices' && step?.phase === 'calling', 'slower choices progress appears after narration finishes');
     choicesRelease.resolve();
     const out = await pending;
-    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'choices.offered']);
+    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
     assert.equal(out.events[1].data.source, 'model');
+    assert.equal(out.events[2].data.source, 'model');
 });
 
 test('serial single-slot turns still report the choices label and call progress', async () => {
     const { game, template, loaded } = pendingTurn('progress-serial');
     const model = wiringModel();
-    const steps = [];
-    const jobContext = createStepContext({ concurrency: 'single-slot', onStep: step => steps.push(step) });
+    const watch = watchSteps();
+    const jobContext = createStepContext({ concurrency: 'single-slot', onStep: watch.onStep });
     const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, orchestration: 'careful', game, at: game.at, jobContext });
-    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'choices.offered']);
+    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
     assert.equal(out.events[1].data.source, 'model');
-    const choiceSteps = steps.filter(step => step.step === 'choices');
+    assert.equal(out.events[2].data.source, 'model');
+    const choiceSteps = watch.steps.filter(step => step.step === 'choices');
     assert.equal(choiceSteps[0].phase, 'choices');
     assert.equal(choiceSteps[0].label, 'Weighing your next moves');
     assert.equal(choiceSteps[1].phase, 'calling');
