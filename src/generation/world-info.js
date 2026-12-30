@@ -218,17 +218,17 @@ export function readAvailableBooks(directories, names) {
     const result = Object.create(null);
     let totalBytes = 0;
     for (const name of new Set(names.flat())) {
-        if (typeof name !== 'string' || !name || name.length > 234) throw roleplayError('ROLEPLAY_INVALID', 'Invalid World Info book name.', 400);
+        if (typeof name !== 'string' || !name || name.length > 234) throw roleplayError('ROLEPLAY_INVALID', 'Invalid lorebook name.', 400);
         let file;
         try {
             const filename = getExistingWorldInfoFilename(directories, name, { followSymlinks: false });
             file = filename && readRoleplayFile(path.join(directories.worlds, filename), 8 * 1024 * 1024);
         } catch {
-            throw roleplayError('ROLEPLAY_SOURCE_DAMAGED', formatLocaleSlots(uiText('A saved World Info book is unreadable: ${0}.'), name), 409);
+            throw roleplayError('ROLEPLAY_SOURCE_DAMAGED', formatLocaleSlots(uiText('A saved lorebook is unreadable: ${0}.'), name), 409);
         }
         if (!file) continue;
         if ((totalBytes += file.bytes.length) > 16 * 1024 * 1024) {
-            throw roleplayError('ROLEPLAY_INVALID', uiText('The saved World Info books exceed their combined size limit.'), 409);
+            throw roleplayError('ROLEPLAY_INVALID', uiText('The saved lorebooks exceed their combined size limit.'), 409);
         }
         // Optional lore must not block a reply. Skip unusable content, not protected read failures.
         let book;
@@ -245,7 +245,7 @@ function boundBooks(directories, snapshot) {
         if (current[name]?.hash !== hash
             || roleplayHash({ rawHash: current[name].rawHash, physical: current[name].physical })
                 !== roleplayHash(snapshot.bookEvidence?.[name])) {
-            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', uiText('A World Info book changed after the request was accepted.'));
+            throw roleplayError('ROLEPLAY_SOURCE_CHANGED', uiText('A lorebook changed after the request was accepted.'));
         }
     }
     if (Object.keys(current).length !== Object.keys(snapshot.bookHashes).length) {

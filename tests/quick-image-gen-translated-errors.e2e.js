@@ -7,6 +7,8 @@ test.setTimeout(180000);
 
 const GENERATION_FAILED = 'Generierung fehlgeschlagen:';
 const STABILITY_URL = 'https://api.stability.ai/**';
+// Two by two pixels: the app takes a picture of one pixel for a blank one.
+const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGM4EWVjU3GCAUIBACegBbXJqDWxAAAAAElFTkSuQmCC';
 const LOCAL_URL = 'http://127.0.0.1:17861';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, HEAD, OPTIONS' };
 const PROFILE_FAILED = 'The selected separate AI profile \'${0}\' failed: ${1} Check the profile\'s API type, endpoint, and API key in Connection Manager. The request was NOT sent to the main chat AI.';
@@ -21,6 +23,7 @@ const captions = {
     'LLM prompt failed: ${0}': 'LLM-Prompt fehlgeschlagen: ${0}',
     [PROFILE_FAILED]: 'Das KI-Profil „${0}“ ist fehlgeschlagen: ${1} Prüfe es im Verbindungsmanager.',
     [UNREACHABLE]: '${0} ist nicht erreichbar. Erlaubte Herkunft: ${1}',
+    'Unknown mode "${0}". Use palette, direct or inject.': 'Den Modus „${0}“ gibt es nicht. Nimm palette, direct oder inject.',
 };
 
 async function openGerman(app, qig = {}) {
@@ -127,6 +130,38 @@ test('a service that answers 401 keeps its name and words in a German notice', a
     expect(log).toContain('Stability error 401: Active');
     expect(log).not.toContain('Fehler 401');
     expect(requests).toBe(1);
+});
+
+test('/qig with a mode that does not exist says so in German and makes no picture', async ({ app }) => {
+    const { account, page } = await openGerman(app, { stabilityKey: 'fixture-stability-key' });
+    let requests = 0;
+    await account.context.route(STABILITY_URL, route => {
+        if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS });
+        requests += 1;
+        return route.fulfill({ status: 200, headers: CORS, json: { artifacts: [{ base64: PICTURE }] } });
+    });
+    let pictures = 0;
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/images/upload') pictures += 1; });
+    const run = command => page.evaluate(async text => (await window.SillyTavern.getContext().executeSlashCommandsWithOptions(text)).pipe, command);
+
+    for (const command of ['/qig mode=bogus a cat', '/qig mode=bogus quiet=true a cat']) await test.step(command, async () => {
+        await page.evaluate(() => globalThis.toastr.remove());
+        expect(await run(command)).toBe('QIG failed: Unknown mode "bogus". Use palette, direct or inject.');
+        await expect(page.locator('.toast-warning .toast-message')).toHaveText('Den Modus „bogus“ gibt es nicht. Nimm palette, direct oder inject.');
+        expect(requests).toBe(0);
+        expect(pictures).toBe(0);
+    });
+
+    // The same command without a mode still makes a picture, so the zero above is no accident of this setup.
+    await test.step('/qig a cat', async () => {
+        expect(await run('/qig a cat')).toBe('QIG: generation complete (1 image(s)).');
+        expect(requests).toBe(1);
+    });
+    await test.step('/qig quiet=true a cat', async () => {
+        expect(await run('/qig quiet=true a cat')).toMatch(/^\/user\/images\//);
+        expect(requests).toBe(2);
+        expect(pictures).toBeGreaterThan(0);
+    });
 });
 
 test('a separate AI profile that fails is reported in German with its reason as written', async ({ app }) => {

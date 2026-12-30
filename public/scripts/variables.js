@@ -367,7 +367,7 @@ async function whileCallback(args, value) {
  * @returns
  */
 async function timesCallback(args, value) {
-    if (args.guard instanceof SlashCommandClosure) throw new Error('argument \'guard\' cannot be a closure for command /while');
+    if (args.guard instanceof SlashCommandClosure) throw new Error(uiText('argument \'guard\' cannot be a closure for command /times'));
     let repeats;
     let command;
     if (Array.isArray(value)) {
@@ -532,7 +532,7 @@ export function evalBoolean(rule, a, b) {
                 return a ? resultOnTruthy : !resultOnTruthy;
             }
             default:
-                throw new Error(formatLocaleSlots(uiText('Unknown boolean comparison rule for truthy check. If right operand is not provided, the rule must not provided or be \'not\'. Provided: ${0}'), String(rule)));
+                throw new Error(formatLocaleSlots(uiText('Without a right operand, leave the rule out or use \'not\'. Provided: ${0}'), String(rule)));
         }
     }
 
@@ -567,7 +567,7 @@ export function evalBoolean(rule, a, b) {
                 console.debug(`Boolean comparison rule '${rule}' is not supported for type number. Falling back to string comparison.`);
                 break;
             default:
-                throw new Error(formatLocaleSlots(uiText('Unknown boolean comparison rule for type number. Accepted: gt, gte, lt, lte, eq, neq. Provided: ${0}'), rule));
+                throw new Error(formatLocaleSlots(uiText('Unknown boolean comparison rule for type number. Accepted: gt, gte, lt, lte, eq, neq, in, nin. Provided: ${0}'), rule));
         }
     }
 
@@ -1359,7 +1359,7 @@ export function registerVariableCommands() {
                     new SlashCommandEnumValue('gte', 'a >= b (numbers)'),
                     new SlashCommandEnumValue('lt', 'a < b (numbers)'),
                     new SlashCommandEnumValue('lte', 'a <= b (numbers)'),
-                    new SlashCommandEnumValue('not', '!a (truthy)'),
+                    new SlashCommandEnumValue('not', 'a is empty, zero, false or off (no right operand)'),
                 ],
                 forceEnum: true,
             }),
@@ -1403,7 +1403,7 @@ export function registerVariableCommands() {
                     <li><code>gte</code> => a >= b <small>(numbers)</small></li>
                     <li><code>lt</code> => a < b <small>(numbers)</small></li>
                     <li><code>lte</code> => a <= b <small>(numbers)</small></li>
-                    <li><code>not</code> => !a <small>(truthy)</small></li>
+                    <li><code>not</code> => <span>a is empty, zero, false or off (no right operand)</span></li>
                 </ul>
             </div>
             <div>
@@ -1460,7 +1460,7 @@ export function registerVariableCommands() {
                     new SlashCommandEnumValue('gte', 'a >= b (numbers)'),
                     new SlashCommandEnumValue('lt', 'a < b (numbers)'),
                     new SlashCommandEnumValue('lte', 'a <= b (numbers)'),
-                    new SlashCommandEnumValue('not', '!a (truthy)'),
+                    new SlashCommandEnumValue('not', 'a is empty, zero, false or off (no right operand)'),
                 ],
                 forceEnum: true,
             }),
@@ -1497,7 +1497,7 @@ export function registerVariableCommands() {
                     <li><code>gte</code> => a >= b <small>(numbers)</small></li>
                     <li><code>lt</code> => a < b <small>(numbers)</small></li>
                     <li><code>lte</code> => a <= b <small>(numbers)</small></li>
-                    <li><code>not</code> => !a <small>(truthy)</small></li>
+                    <li><code>not</code> => <span>a is empty, zero, false or off (no right operand)</span></li>
                 </ul>
             </div>
             <div>

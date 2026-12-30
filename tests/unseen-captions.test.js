@@ -233,6 +233,51 @@ describe('the notice before an extension change reloads the page', () => {
     });
 });
 
+describe('the notices of the extension commands are whole sentences', () => {
+    const german = {
+        'Give the name of the extension to enable.': 'Welche Erweiterung soll an?',
+        'Give the name of the extension to disable.': 'Welche Erweiterung soll aus?',
+        'Give the name of the extension to toggle.': 'Welche Erweiterung soll wechseln?',
+        'Extension ${0} enabled.': '${0} ist jetzt an.',
+        'Extension ${0} disabled.': '${0} ist jetzt aus.',
+    };
+
+    async function run(action, name, enabled, dictionary = {}) {
+        const notices = [];
+        const host = page(dictionary);
+        // What the page's localiser does with a notice once it is on the page.
+        const note = kind => text => notices.push([kind, host.localizeMessage(text)]);
+        const context = vm.createContext({
+            ...host, uiText, console: { info() {} }, SlashCommandClosure: class {},
+            isFalseBoolean: () => true, findExtension: () => ({ name: 'Miso', enabled }),
+            toastr: { info: note('info'), success: note('success'), warning: note('warning') },
+            enableExtension: async () => {}, disableExtension: async () => {},
+        });
+        const names = read('extensions-slashcommands.js').match(/^const MISSING_NAME = [\s\S]*?^}\);/m)[0];
+        vm.runInContext(`${names}\n${functionSource('extensions-slashcommands.js', 'getExtensionActionCallback')}`, context);
+        return { answer: await context.getExtensionActionCallback(action)({ reload: 'false' }, name), notices };
+    }
+
+    test.each(['enable', 'disable', 'toggle'])('asks for the missing name (%s)', async action => {
+        const english = `Give the name of the extension to ${action}.`;
+
+        expect(await run(action, '', false)).toEqual({ answer: '', notices: [['warning', english]] });
+        expect((await run(action, '', false, german)).notices).toEqual([['warning', german[english]]]);
+    });
+
+    test.each([
+        ['enable', false, 'enabled'],
+        ['disable', true, 'disabled'],
+        ['toggle', true, 'disabled'],
+        ['toggle', false, 'enabled'],
+    ])('says what was done (%s, extension enabled before: %s)', async (action, enabled, word) => {
+        const english = `Extension \${0} ${word}.`;
+
+        expect(await run(action, 'Miso', enabled)).toEqual({ answer: 'Miso', notices: [['success', english.replace('${0}', 'Miso')]] });
+        expect((await run(action, 'Miso', enabled, german)).notices).toEqual([['success', german[english].replace('${0}', 'Miso')]]);
+    });
+});
+
 test('the play button keeps a translated tooltip when playback starts, pauses and ends', () => {
     const source = read('audio-player.js');
     const method = name => {

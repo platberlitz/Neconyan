@@ -1,4 +1,5 @@
 /* global globalThis, document, window */
+import fs from 'node:fs/promises';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 
@@ -7,7 +8,7 @@ const captions = {
     'Untitled entry': 'Eintrag ohne Titel',
     'Could not save the lorebook': 'Lorebook nicht gespeichert',
     'This lorebook has changed since you opened it. Nothing was overwritten; copy your draft, then reload before saving again.': 'Dieses Lorebook wurde inzwischen woanders geändert. Nichts wurde überschrieben.',
-    'World Info save failed with status ${0}': 'Das Speichern ist fehlgeschlagen (Status ${0}).',
+    'Lorebook save failed with status ${0}': 'Das Speichern ist fehlgeschlagen (Status ${0}).',
     'JannyAI import rate limited': 'Zu viele JannyAI-Importe',
     'Too many JannyAI imports in a short time. Try again ${0}.': 'Zu viele Importe in kurzer Zeit. Versuche es ${0} erneut.',
     'scoped.count.janny_retry_one': 'in ${0} Sekunde',
@@ -130,6 +131,35 @@ test('a lorebook that cannot be saved says why in the chosen language', async ({
     await content.fill('The harbour crew, their cat and a dog.');
     expect((await refused).status()).toBe(409);
     await expect(notice.last()).toHaveText('Dieses Lorebook wurde inzwischen woanders geändert. Nichts wurde überschrieben.');
+});
+
+/** What a language ships for a key: its own supplement counts before the base dictionary. */
+async function shipped(language, key) {
+    const [own, base] = await Promise.all([`neconyan/${language}`, language].map(async name =>
+        JSON.parse(await fs.readFile(new URL(`../public/locales/${name}.json`, import.meta.url), 'utf8'))));
+    return own[key] ?? base[key];
+}
+
+// The shipped dictionaries, no captions of this file: a heading with a translation of its own used to wipe out the name in it.
+for (const language of ['de-de', 'ja-jp']) test(`the window of the chat lorebook shows the name of the chat (${language})`, async ({ app }) => {
+    test.setTimeout(240000);
+    const account = await app.account({ seedConversation: false });
+    await account.context.addInitScript(value => globalThis.localStorage.setItem('language', value), language);
+    const page = await account.open({ workspace: false });
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    const chat = await page.evaluate(async avatar => {
+        const core = await import('/script.js');
+        await core.getCharacters();
+        await core.selectCharacterById(core.characters.findIndex(character => character.avatar === avatar), { switchMenu: false });
+        void import('/scripts/world-info.js').then(module => module.assignLorebookToChat({}));
+        return core.getCurrentChatId();
+    }, account.avatar);
+    expect(chat).toBeTruthy();
+    const heading = page.locator('dialog.popup[open] .chat_world h4');
+    await expect(heading.locator('.chat_name')).toBeVisible();
+    await expect(heading.locator('.chat_name')).toHaveText(chat);
+    await expect(heading).toHaveText(`${await shipped(language, 'Chat Lorebook for')} ${chat}`);
+    await expect(page.locator('dialog.popup[open] [data-i18n="chat_world_template_txt"]')).toHaveText(await shipped(language, 'chat_world_template_txt'));
 });
 
 test('the JannyAI import answers in whole sentences of the chosen language', async ({ app }) => {

@@ -696,6 +696,11 @@ body.neconyan:not(.sbterm) .autoComplete-wrap > ul.autoComplete > .item.macro-ac
         grid-column: 2;
         grid-row: 2;
     }
+
+    /* One more line for arguments, so longer languages keep the end of the description. */
+    body.neconyan:not(.sbterm) .autoComplete-wrap > ul.autoComplete > .item[data-option-type='namedArgument'] > .help > .helpContent {
+        -webkit-line-clamp: 3;
+    }
 }
 
 /* ==========================================================================

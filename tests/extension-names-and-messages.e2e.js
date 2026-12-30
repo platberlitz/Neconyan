@@ -52,6 +52,12 @@ const captions = {
     // Meower
     'New posts: ${0} (${1})': 'Neue Beiträge: ${0} (${1})',
     'New profile: ${0} @${1}': 'Neues Profil: ${0} @${1}',
+    // The plain word is one saved set of settings. German has "Profile" for several, which is the English key for one.
+    'Profile': 'Profil',
+    'Profiles': 'Profile',
+    'scoped.hopper.cast_profiles': 'Profile',
+    'scoped.hopper.profile': 'Profil',
+    'scoped.hopper.new_profile': 'Neues Profil',
     'Your draft could not be saved on this device. Keep this tab open. ${0}': 'Dein Entwurf wurde hier nicht gespeichert. Lass den Tab offen. ${0}',
     'Could not save or read Meower storage (${0}).': 'Der Meower-Speicher antwortet nicht (${0}).',
 };
@@ -520,6 +526,36 @@ test('Meower names a character called Default as written after a refresh and aft
     reply({ profiles: [{ entityId: account.avatar, name: 'Default', handle: 'lamp_keeper', bio: 'Still keeps the light.', location: 'Harbour' }] });
     await control('rewrite-profile').click();
     await expect(notice).toHaveText('Neues Profil: Default @lamp_keeper', { timeout: 60000 });
+});
+
+test('Meower keeps "Profile" for several and "Profil" for one, also after the page has looked again', async ({ app }) => {
+    const { page } = await openMeower(app, { withPersona: true });
+    // The page's localiser works through new texts in order: once a caption added later has changed, it has seen everything before it.
+    const localiserIsDone = async () => {
+        await page.evaluate(() => {
+            document.getElementById('meower-probe')?.remove();
+            const probe = document.createElement('span');
+            probe.id = 'meower-probe';
+            probe.textContent = 'Default';
+            document.body.append(probe);
+        });
+        await expect(page.locator('#meower-probe')).toHaveText('Standard');
+    };
+
+    const menu = page.locator('.sbtw-shell .sbtw-nav [data-focus-key="nav:profile"]').first();
+    await expect(menu).toBeEnabled();
+    await localiserIsDone();
+    await expect.soft(menu.locator('.sbtw-nav-label')).toHaveText('Profil');
+    await expect.soft(menu).toHaveAttribute('aria-label', 'Profil');
+    await expect.soft(menu).toHaveAttribute('title', 'Profil');
+
+    await page.locator('.sbtw-shell button:has(.fa-gear)').first().click();
+    const upkeep = page.locator('.sbtw-settings-group').filter({ has: page.locator('[data-focus-key="group:Cast upkeep"]') });
+    await upkeep.locator('summary').click();
+    const label = upkeep.locator('.sbtw-field-label').first();
+    await expect(label).toBeVisible();
+    await localiserIsDone();
+    await expect(label).toHaveText('Profile');
 });
 
 test('Meower says in German why a draft could not be saved', async ({ app }) => {

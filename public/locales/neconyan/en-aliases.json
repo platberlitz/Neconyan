@@ -480,7 +480,7 @@
   "help_format_33": "displays as a medium header (note the space)",
   "help_format_35": "### text",
   "help_format_36": "displays as a small header (note the space)",
-  "chat_world_template_txt": "A selected World Info will be bound to this chat. When generating an AI reply,\n            it will be combined with the entries from global and character lorebooks.",
+  "chat_world_template_txt": "A selected lorebook will be bound to this chat. When generating an AI reply,\n            it will be combined with the entries from global and character lorebooks.",
   "chat_rename_1": "Enter the new name for the chat:",
   "chat_rename_2": "!!Using an existing filename will produce an error!!",
   "chat_rename_3": "This will break the link between checkpoint chats.",
@@ -508,6 +508,6 @@
   "char_import_7": "for allowed hosts)",
   "char_import_8": "RisuRealm Character (Direct Link)",
   "char_import_10": "Perchance Character (Direct Link or UUID + .gz)",
-  "persona_world_template_txt": "A selected World Info will be bound to this persona. When generating an AI reply,\n            it will be combined with the entries from global, character and chat lorebooks.",
+  "persona_world_template_txt": "A selected lorebook will be bound to this persona. When generating an AI reply,\n            it will be combined with the entries from global, character and chat lorebooks.",
   "char_import_9": "RisuRealm Character URL"
 }

@@ -31,6 +31,9 @@ const DIFFERENCE_LABEL = Object.freeze({
 // This message is built with hostT below. The list of captions misses a text that begins with a value, so it stands here too.
 uiText('"${0}" could not be loaded. Try again. Technical details: ${1}');
 
+/** A failed apply can leave a record to finish. The recovery row above the panel looks for one when focus comes in, so tell it now. */
+const offerRecovery = container => container.dispatchEvent(new Event('focusin'));
+
 function exported(module, names) {
     for (const name of names) {
         if (typeof module?.[name] === 'function') {
@@ -397,7 +400,10 @@ export function createTestsTab({
                 reviewButton.hidden = true;
                 reviewText.textContent = saved.refreshWarning || 'Reviewed test change saved.';
                 await refreshCases('Reviewed test change saved.');
-            } catch (error) { status.textContent = hostT`The apply did not finish: ${hostMessage(errorMessage(error))}. Its saved record is retained.`; }
+            } catch (error) {
+                status.textContent = hostT`The changes could not be completed. ${hostMessage(errorMessage(error))}`;
+                offerRecovery(section);
+            }
             finally { operationBusy = false; reviewButton.disabled = false; updateDisabled(); }
         }, { signal: controller.signal });
 
@@ -1412,7 +1418,8 @@ export function createBatchTab({ panel }) {
                     status.textContent = message;
                     invalidatePreview(message);
                 } else {
-                    status.textContent = hostT`The apply did not finish: ${hostMessage(errorMessage(error))}. Its saved record is retained for recovery.`;
+                    status.textContent = hostT`The changes could not be completed. ${hostMessage(errorMessage(error))}`;
+                    offerRecovery(panel);
                 }
             } finally {
                 busy = false;

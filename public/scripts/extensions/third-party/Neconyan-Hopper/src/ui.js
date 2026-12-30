@@ -1937,11 +1937,12 @@ function profileView() {
                         })
                     : null,
                 account.kind === KIND_CHARACTER
-                    ? button('New profile', 'sbtw-btn sbtw-btn-quiet', () => void rewriteProfile(account.key), {
+                    ? button(translate('New profile', 'scoped.hopper.new_profile'), 'sbtw-btn sbtw-btn-quiet', () => void rewriteProfile(account.key), {
                         iconName: 'fa-wand-magic-sparkles',
                         title: 'Ask the posts connection for a fresh handle, name and bio for this character',
                         disabled: state.busy || Boolean(mutationTask),
                         focusKey: `rewrite-profile:${account.key}`,
+                        labelAttrs: { 'data-i18n': 'scoped.hopper.new_profile' },
                     })
                     : null,
             ]),
@@ -2672,7 +2673,7 @@ function settingsView() {
 
         settingsGroup('Cast upkeep', 'Fresh profiles for the cast, and the strangers this timeline keeps.', () => [
         el('div', { className: 'sbtw-field' }, [
-            el('span', { className: 'sbtw-field-label', text: 'Profiles' }),
+            el('span', { className: 'sbtw-field-label', text: translate('Profiles', 'scoped.hopper.cast_profiles'), attrs: { 'data-i18n': 'scoped.hopper.cast_profiles' } }),
             el('div', { className: 'sbtw-button-row' }, [
                 button('New profiles for everyone', 'sbtw-btn sbtw-btn-quiet', () => void rewriteAllProfiles(), {
                     iconName: 'fa-wand-magic-sparkles',
@@ -3132,14 +3133,15 @@ function render() {
             className: `sbtw-nav-item${state.view === 'profile' ? ' sbtw-nav-on' : ''}`,
             attrs: {
                 type: 'button',
-                'aria-label': 'Profile',
+                'aria-label': translate('Profile', 'scoped.hopper.profile'),
+                'data-i18n': `[aria-label]scoped.hopper.profile${me ? ';[title]scoped.hopper.profile' : ''}`,
                 'aria-current': state.view === 'profile' ? 'page' : null,
                 disabled: me ? null : 'disabled',
-                title: me ? 'Profile' : 'Set a persona first',
+                title: me ? translate('Profile', 'scoped.hopper.profile') : 'Set a persona first',
                 'data-focus-key': 'nav:profile',
             },
             on: { click: () => showProfile(me?.key ?? null) },
-        }, [el('span', { className: 'sbtw-nav-icon' }, [icon('fa-user')]), el('span', { className: 'sbtw-nav-label', text: 'Profile' })]),
+        }, [el('span', { className: 'sbtw-nav-icon' }, [icon('fa-user')]), el('span', { className: 'sbtw-nav-label', text: translate('Profile', 'scoped.hopper.profile'), attrs: { 'data-i18n': 'scoped.hopper.profile' } })]),
         navButton('Settings', 'fa-gear', 'settings'),
     ]);
     // A rail that does not exist must not be appended - DOM APIs would stringify the null.

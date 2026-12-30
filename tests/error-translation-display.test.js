@@ -243,7 +243,7 @@ describe('the changed lines are in the source as planned', () => {
         [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, ': hostT`Prepare the deletion of \'${name}\' from \'${selected.bookName}\' for review?`;'],
         // The other World Info Lab error lines that can show an in-scope message: each frame is one whole sentence (apply, test
         // preview, saved test run and delete, lorebook reload with its returned warning, lorebook load, batch preview, batch apply, health check).
-        [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, '} catch (error) { status.textContent = hostT`The apply did not finish: ${hostMessage(errorMessage(error))}. Its saved record is retained.`; }'],
+        [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`The changes could not be completed. ${hostMessage(errorMessage(error))}`;\n                offerRecovery(section);'],
         [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`The test preview could not finish: ${hostMessage(errorMessage(error))}`;'],
         [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`The saved test could not run. Technical details: ${hostMessage(errorMessage(error))}`;'],
         [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`The saved test could not be deleted. Technical details: ${hostMessage(errorMessage(error))}`;'],
@@ -252,7 +252,7 @@ describe('the changed lines are in the source as planned', () => {
         [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'return hostT`Lorebooks could not be reloaded. Technical details: ${detail}`;'],
         [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`"${bookSelect.value}" could not be loaded. Try again. Technical details: ${hostMessage(errorMessage(error))}`;'],
         [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`The preview could not be built. Your lorebook was not changed. Technical details: ${hostMessage(errorMessage(error))}`;'],
-        [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`The apply did not finish: ${hostMessage(errorMessage(error))}. Its saved record is retained for recovery.`;'],
+        [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`The changes could not be completed. ${hostMessage(errorMessage(error))}`;\n                    offerRecovery(panel);'],
         [`${THIRD_PARTY}/Neconyan-WorldInfo-Lab/src/ui/future-tabs.js`, 'status.textContent = hostT`The health check could not finish. Technical details: ${hostMessage(errorMessage(error))}`;'],
         // Mewmory: the message gets its own element, so the label and state stay in one text node.
         ['public/scripts/mewmory/ui.js', 'const jobMessage = job.error?.message || job.warning || \'\';'],

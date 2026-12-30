@@ -1060,7 +1060,7 @@ export async function flushWorldInfoEditor() {
     if (!editor) return null;
     await settleWorldInfoSave(editor.name);
     const name = await saveWorldInfo(editor.name, editor.data, true);
-    if (!name) throw new Error(uiText('World Info Save Failed'));
+    if (!name) throw new Error(uiText('The lorebook could not be saved.'));
     return { name, data: await loadWorldInfo(name) };
 }
 
@@ -1527,7 +1527,7 @@ function registerWorldInfoSlashCommands() {
             if (typeof possibleName === 'string') {
                 const name = String(possibleName);
                 if (world_names.includes(name)) {
-                    throw new Error('This World Info file name is already in use');
+                    throw new Error(uiText('A lorebook with that name already exists.'));
                 }
                 return name;
             }
@@ -3384,7 +3384,7 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
 
         // Use the current name as default input, then ask user for the name
         const tempName = getFreeWorldName(worldName);
-        const finalName = await Popup.show.input('Create a new World Info?', 'Enter a name for the new file:', tempName);
+        const finalName = await Popup.show.input('Create a new lorebook?', 'Enter a name for the new file:', tempName);
 
         if (finalName) {
             const targetName = await getCanonicalWorldInfoName(finalName);
@@ -5186,7 +5186,7 @@ export async function deleteWorldInfoEntry(data, uid, { silent = false } = {}) {
         previewText = lines.slice(0, 2).join('\n');
     }
 
-    const popupHeader = t`Delete world info entry with UID: ${uid}?`;
+    const popupHeader = t`Delete lorebook entry with UID: ${uid}?`;
     const popupText = previewText
         ? `<strong>${t`Entry`}:</strong><br>${escapeHtml(previewText).replace(/\n/g, '<br>')}<br><br>${t`This action is irreversible!`}`
         : t`This action is irreversible!`;
@@ -5407,7 +5407,7 @@ async function _save(name, data, { snapshot, notify = true, revision } = {}) {
             if (!response.ok) {
                 const error = new Error(response.status === 409
                     ? uiText('This lorebook has changed since you opened it. Nothing was overwritten; copy your draft, then reload before saving again.')
-                    : formatLocaleSlots(uiText('World Info save failed with status ${0}'), response.status));
+                    : formatLocaleSlots(uiText('Lorebook save failed with status ${0}'), response.status));
                 error.status = response.status;
                 if (response.status === 409) error.code = 'WORLD_INFO_CONFLICT';
                 throw error;
@@ -5645,7 +5645,7 @@ export async function restoreWorldInfoCommit(name, { revision, headCommitId, com
             method: 'POST', headers: getRequestHeaders(),
             body: JSON.stringify({ name, action: 'restore', revision, headCommitId, commitId }),
         });
-        if (!response.ok) throw new Error(formatLocaleSlots(uiText('World Info save failed with status ${0}'), response.status));
+        if (!response.ok) throw new Error(formatLocaleSlots(uiText('Lorebook save failed with status ${0}'), response.status));
         result = await response.json();
         result.data = cloneWorldInfoData(result.data, new Map());
         worldInfoDataRevisions.set(result.data, { name, revision: result.revision });
@@ -5667,7 +5667,7 @@ export async function restoreWorldInfoCommit(name, { revision, headCommitId, com
 
 async function renameWorldInfo(name, data) {
     const oldName = name;
-    const requestedName = await Popup.show.input('Rename World Info', 'Enter a new name:', oldName);
+    const requestedName = await Popup.show.input('Rename lorebook', 'Enter a new name:', oldName);
 
     if (oldName === requestedName || !requestedName) {
         console.debug('World info rename cancelled');
@@ -5679,11 +5679,11 @@ async function renameWorldInfo(name, data) {
         return;
     }
     if (oldCanonicalName === newName || equalsIgnoreCaseAndAccents(oldName, newName)) {
-        toastr.warning(t`Name not accepted, as it is the same as before (ignoring case and accents).`, t`Rename World Info`);
+        toastr.warning(t`Name not accepted, as it is the same as before (ignoring case and accents).`, t`Rename lorebook`);
         return;
     }
     if (world_names.some(worldName => equalsIgnoreCaseAndAccents(worldName, newName))) {
-        toastr.warning(t`Name not accepted, as a lorebook with that name already exists.`, t`Rename World Info`);
+        toastr.warning(t`Name not accepted, as a lorebook with that name already exists.`, t`Rename lorebook`);
         return;
     }
 
@@ -5704,7 +5704,7 @@ async function renameWorldInfo(name, data) {
             body: JSON.stringify({ oldName, newName, data, revision }),
         });
         if (!response.ok) {
-            toastr.error(t`The lorebook could not be renamed. Try again.`, t`Rename World Info`);
+            toastr.error(t`The lorebook could not be renamed. Try again.`, t`Rename lorebook`);
             return;
         }
         saveTarget = newName;
@@ -7471,7 +7471,7 @@ export async function importWorldInfo(file, { notify = true } = {}) {
             if (!book) return { status: 'skipped', reason: t`Import cancelled during repair review.` };
             formData.set('convertedData', JSON.stringify(convertCharacterBook(book)));
         } else {
-            throw new Error(uiText('Unsupported World Info format'));
+            throw new Error(uiText('Unsupported lorebook format'));
         }
     } catch (error) {
         if (notify) toastr.error(t`Could not read the file: ${shownError(error)}`)?.find?.('.toast-message').attr('data-i18n-ignore', '');
@@ -7517,7 +7517,7 @@ export async function importWorldInfo(file, { notify = true } = {}) {
         });
 
         if (!result.ok) {
-            throw new Error(formatLocaleSlots(uiText('Failed to import world info: ${0}'), result.statusText || result.status));
+            throw new Error(result.statusText || String(result.status));
         }
         saveTarget = null;
 
@@ -7542,7 +7542,7 @@ export async function importWorldInfo(file, { notify = true } = {}) {
                 $('#world_editor_select').val(newIndex).trigger('change');
             }
 
-            if (notify) toastr.success(t`World Info "${data.name}" imported successfully!`);
+            if (notify) toastr.success(t`Lorebook "${data.name}" imported successfully!`);
         }
     } catch (error) {
         console.error('Error importing world info:', error);
@@ -7857,7 +7857,7 @@ export function initWorldInfo() {
 
     $('#world_create_button').on('click', async () => {
         const tempName = getFreeWorldName();
-        const finalName = await Popup.show.input(t`Create a new World Info`, t`Enter a name for the new file:`, tempName);
+        const finalName = await Popup.show.input(t`Create a new lorebook`, t`Enter a name for the new file:`, tempName);
 
         if (finalName) {
             await createNewWorldInfo(finalName, { interactive: true });

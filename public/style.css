@@ -2515,11 +2515,15 @@ body[data-stscript-style] .hljs.language-stscript {
                     }
                 }
 
-                .argument.optional+.argument-description:before,
-                .argumentSpec:has(.argument.optional)+.argument-description:before {
-                    content: "(optional) ";
+                .argument-description[data-frame-before]:before,
+                .argument-description[data-frame-after]:after {
+                    content: attr(data-frame-before);
                     color: var(--ac-color-text);
                     opacity: 0.5;
+                }
+
+                .argument-description[data-frame-after]:after {
+                    content: attr(data-frame-after);
                 }
 
                 .argument-description {
@@ -2566,7 +2570,7 @@ body[data-stscript-style] .hljs.language-stscript {
         padding: 0 0.5em 0.5em 0.5em;
 
         &:before {
-            content: '(alias: ';
+            content: attr(data-frame-before);
         }
 
         >.alias {
@@ -2578,7 +2582,7 @@ body[data-stscript-style] .hljs.language-stscript {
         }
 
         &:after {
-            content: ')';
+            content: attr(data-frame-after);
         }
     }
 }
