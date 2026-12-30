@@ -86,6 +86,59 @@ for (const phone of [true, false]) {
         await expect(page.locator(`${ROOT} .bk-new-game`)).toContainText('New game');
     });
 
+    test(`art progress stays visible in the Kamige topbar on ${size}`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        let pending = 2;
+        const { page } = await openAccount(app, { phone });
+        await page.route(url => /\/api\/boxes-and-kitties\/campaigns\/[^/]+$/.test(url.pathname), async route => {
+            if (route.request().method() !== 'GET') return route.continue();
+            const response = await route.fetch();
+            const body = await response.json();
+            body.artJobs = { ...(body.artJobs || {}), pendingCount: pending };
+            await route.fulfill({ response, json: body });
+        });
+        await openKamige(page);
+        await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+        const card = page.locator(`${GALLERY} button`).filter({ hasText: 'Kneading You' }).first();
+        await press(page, card, phone);
+        await expect.poll(() => setupCue(page)).toBe('');
+        await goToSetupStep(page, 'character', phone);
+        await page.locator('#bk-setup-name').fill('Wren Ashdown');
+        await goToSetupStep(page, 'terms', phone);
+        await press(page, page.locator('#bk-setup-accept'), phone);
+        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        const badge = page.locator(`${ROOT} .bk-topbar [data-bk-art-progress]`);
+        await expect(badge).toBeVisible({ timeout: 8000 });
+        await expect(badge).toHaveText('Drawing art (2)');
+        const fit = await page.evaluate(() => {
+            const bar = document.querySelector('#bk-root .bk-topbar');
+            const badgeBox = bar.querySelector('[data-bk-art-progress]').getBoundingClientRect();
+            const menu = bar.querySelector('.bk-menu-button').getBoundingClientRect();
+            return {
+                docOverflowX: document.documentElement.scrollWidth - innerWidth,
+                barOverflowX: bar.scrollWidth - bar.clientWidth,
+                badgeInside: badgeBox.left >= 0 && badgeBox.right <= innerWidth && badgeBox.top >= 0 && badgeBox.bottom <= bar.getBoundingClientRect().bottom + 1,
+                menuRight: Math.round(menu.right),
+                width: innerWidth,
+                badgeWidth: Math.round(badgeBox.width),
+            };
+        });
+        expect(fit.docOverflowX).toBeLessThanOrEqual(0);
+        expect(fit.barOverflowX).toBeLessThanOrEqual(0);
+        expect(fit.menuRight).toBeLessThanOrEqual(fit.width);
+        expect(fit.badgeInside).toBe(true);
+        expect(fit.badgeWidth).toBeGreaterThan(24);
+        await screenshot(page, info, `kamige-art-progress-${size}`);
+        pending = 3;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toHaveText('Drawing art (3)', { timeout: 8000 });
+        pending = 0;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toBeHidden({ timeout: 8000 });
+    });
+
     for (const story of STORIES) {
         test(`chapter one of ${story.title} plays on ${size} with no model`, async ({ app }, info) => {
             test.setTimeout(300000);
