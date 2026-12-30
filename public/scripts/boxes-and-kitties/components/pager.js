@@ -170,7 +170,6 @@ export function createPager({
         laidWidth = width;
         if (Math.abs(track.scrollLeft - active * width) > 1) scrollToPage(active, true);
     }
-    /** The page a swipe opens may narrow the column. The track keeps its width until the swipe rests, or the browser stops at another page. */
     function rest() {
         clearTimeout(restTimer);
         restTimer = 0;
