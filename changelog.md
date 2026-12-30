@@ -556,6 +556,7 @@
 - PR #1419 (2026-12-30) `fix(roleplay): continue replies after image tool turns`
 - PR #1420 (2026-12-30) `feat(settings): give Chat images a native Neconyan window`
 - PR #1421 (2026-12-30) `fix(i18n): correct the French interface wording`
+- PR #1422 (2026-12-30) `test(agents): count the tracker kit from its own list`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
