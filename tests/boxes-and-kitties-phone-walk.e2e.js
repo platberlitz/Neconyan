@@ -595,18 +595,30 @@ test('Phantom Stage keeps the place title and location clear of the figure on a 
     await show(360, 640, '150%', 'phantom-stage');
     const pager = page.locator(`${ROOT} .bk-story-pager`);
     const previous = pager.locator('.bk-pager-prev');
+    const next = pager.locator('.bk-pager-next');
     const choiceOnPage = async () => page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"] .bk-plaque .bk-plaque-text`).first().isVisible().catch(() => false);
-    let found = await choiceOnPage();
-    for (let i = 0; i < 120 && !found && await previous.isEnabled(); i++) {
+    for (let i = 0; i < 120 && await previous.isEnabled(); i++) {
         await previous.tap();
         await settle(page);
-        found = await choiceOnPage();
+    }
+    await expect(previous, 'the first page is reached').toBeDisabled();
+    let found = false;
+    for (let i = 0; i < 120; i++) {
+        await settle(page);
+        if (await choiceOnPage()) {
+            found = true;
+            break;
+        }
+        if (!(await next.isEnabled())) break;
+        await next.tap();
     }
     expect(found, 'a choice page is shown').toBe(true);
     const stage = page.locator(`${ROOT} .bk-stage`);
     await expect.poll(() => stage.evaluate(node => {
         const room = node.getBoundingClientRect();
         const shown = el => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible' && Number(getComputedStyle(el).opacity) > 0;
+        const story = node.closest('.bk-left')?.querySelector('.bk-manuscript')?.getBoundingClientRect();
+        if (!story) return ['the manuscript is not on screen'];
         const figures = [...node.querySelectorAll('.bk-actor-slot[data-bk-fit="head"] img, .bk-crest, .bk-stage-crest')]
             .filter(el => shown(el) && (!el.matches('img') || el.naturalWidth));
         if (!figures.some(el => el.matches('.bk-actor-slot img'))) return ['the figure is not on stage'];
@@ -623,25 +635,42 @@ test('Phantom Stage keeps the place title and location clear of the figure on a 
             }
         }
         const problems = [];
-        for (const label of node.querySelectorAll('.bk-scene-title, .bk-scene-location')) {
-            if (!label.textContent.trim() || !shown(label)) continue;
+        const title = node.querySelector('.bk-scene-title');
+        const location = node.querySelector('.bk-scene-location');
+        for (const [label, expected] of [[title, 'The thirteenth fork'], [location, 'Saltmere Quay']]) {
+            if (!label || !shown(label)) {
+                problems.push(`missing visible ${expected}`);
+                continue;
+            }
+            if (label.textContent.trim() !== expected) {
+                problems.push(`unexpected text ${label.textContent.trim()}`);
+                continue;
+            }
             const text = document.createRange();
             text.selectNodeContents(label);
-            for (const box of text.getClientRects()) {
-                if (!box.width || !box.height) continue;
+            const boxes = [...text.getClientRects()].filter(box => box.width > 0 && box.height > 0);
+            if (!boxes.length) {
+                problems.push(`no visible text rectangles for ${expected}`);
+                continue;
+            }
+            for (const box of boxes) {
                 if (box.left < room.left - 1 || box.right > room.right + 1 || box.top < room.top - 1 || box.bottom > room.bottom + 1) {
-                    problems.push(`cut: ${label.textContent}`);
+                    problems.push(`cut: ${expected}`);
+                    continue;
+                }
+                if (box.bottom > story.top + 1) {
+                    problems.push(`${expected} overlaps the manuscript`);
                     continue;
                 }
                 const x = Math.ceil(box.left - room.left), y = Math.ceil(box.top - room.top);
                 const w = Math.floor(box.right - room.left) - x, h = Math.floor(box.bottom - room.top) - y;
                 if (w > 0 && h > 0 && paint.getImageData(x, y, w, h).data.some((value, i) => i % 4 === 3 && value > 100)) {
-                    problems.push(`art over ${label.textContent}`);
+                    problems.push(`art over ${expected}`);
                 }
             }
         }
         return problems;
-    }, { timeout: 10000 }), 'the place title and location are clear of the figure on Phantom Stage').toEqual([]);
+    }), { message: 'the place title and location are clear of the figure on Phantom Stage', timeout: 10000 }).toEqual([]);
     await screenshot(page, info, 'names-phantom-stage-360x640');
 });
 

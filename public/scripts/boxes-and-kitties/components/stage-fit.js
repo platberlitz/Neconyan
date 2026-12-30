@@ -423,7 +423,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         const shortTactical = narrowPortrait && kamige && layout === 'tactical-minimal' && root?.dataset.bkMode !== 'battle';
         const writing = narrowPortrait && kamige && table?.dataset.bkPhase === 'narrating';
         const phantomWriting = writing && layout === 'phantom-stage';
-        const phantomPhone = phone && layout === 'phantom-stage';
+        const phantomPhone = phone && layout === 'phantom-stage' && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
         if ((!shortTactical && !phantomWriting && !phantomPhone) || !clearPaintedLabels(phantomWriting, phantomPhone)) clearNames(jobs, writing);
         const moveTiles = narrowPortrait && layout === 'casebook-column';
         clearPartyFaces(moveTiles ? jobs.filter(({ slot }) => slot.dataset.bkFit === 'head' && getComputedStyle(slot).visibility !== 'hidden').map(faceOf) : [], moveTiles);
@@ -442,7 +442,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     for (const slot of slots) swaps?.observe(slot, { attributes: true, subtree: true, attributeFilter: ['src', 'hidden', 'data-bk-speaker', 'data-bk-solo'] });
     const finishFit = event => {
         const layout = root?.dataset.bkLayout;
-        if (shortPortrait?.matches && (layout === 'tactical-minimal' || layout === 'phantom-stage')
+        const phantomPagedPhone = layout === 'phantom-stage' && phoneQuery?.matches
+            && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages';
+        if (shortPortrait?.matches && (layout === 'tactical-minimal' || phantomPagedPhone)
             && /^(top|left|width|height|scale)$/.test(event.propertyName)) schedule();
     };
     for (const img of imgs) {
