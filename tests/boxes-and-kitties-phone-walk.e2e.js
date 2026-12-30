@@ -167,6 +167,7 @@ const readPage = page => page.evaluate(() => {
         index: Number(slide.dataset.bkPageIndex), counter: root.querySelector('.bk-story-pager .bk-pager-counter').textContent,
         words: [...slide.querySelectorAll('.bk-bubble:not([data-bk-context]) .bk-bubble-text')].map(node => node.innerText).join(' '),
         choices: [...slide.querySelectorAll('.bk-plaque .bk-plaque-text')].map(node => node.textContent).join(' '),
+        choiceParts: [...slide.querySelectorAll('.bk-plaque .bk-plaque-text')].map(node => node.textContent),
         cards: [...slide.querySelectorAll('.bk-plaque, .bk-encounter')].filter(seen).map(node => node.innerText.replace(/\s+/g, ' ')).join(' '),
         buttons: [...slide.querySelectorAll('button.bk-plaque:enabled, button.bk-reroll:enabled')].map(node => node.getAttribute('aria-label') || node.textContent.trim()),
     };
@@ -195,15 +196,17 @@ async function walk(page, view, faces, told) {
             const dealtTexts = [...CHOICES, FIGHT.text].map(plain);
             const anew = last && read.counter.split('/')[1] !== last.counter.split('/')[1] && read.index > 0
                 && !(read.words === last.words && read.choices === last.choices);
+            const parts = (read.choiceParts ?? []).map(plain).filter(Boolean);
+            const knownChoice = parts.length > 0
+                && parts.every(part => dealtTexts.some(text => text.includes(part) || part.includes(text)));
             const goesOn = anew && (read.words
                 ? told.startsWith(plain([...words, read.words].join(' ')))
                 : readSoFar === told && (read.kind === 'working'
-                    || (read.kind === 'choices' && plain(read.choices).length > 0
-                        && dealtTexts.some(text => text.endsWith(plain(read.choices)) || text.startsWith(plain(read.choices))))));
+                    || (read.kind === 'choices' && knownChoice)));
             const follows = read.index === (last ? last.index + 1 : 0) || Boolean(goesOn);
-            return follows ? { follows, problems: read.problems }
-                : { follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), all: readSoFar === told, anew, lastIndex: last?.index, lastKind: last?.kind } };
-        }, { message: `${view}, page ${turned + 1}` }).toMatchObject({ follows: true, problems: [] });
+            return follows && read.problems.length === 0 ? 'ok'
+                : JSON.stringify({ follows, problems: read.problems, why: { kind: read.kind, index: read.index, words: read.words.slice(0, 80), choices: read.choices.slice(0, 80), parts, all: readSoFar === told, anew, lastIndex: last?.index, lastKind: last?.kind } });
+        }, { message: `${view}, page ${turned + 1}` }).toBe('ok');
         const [before, after] = [last, read].map(one => one?.counter.split('/')[1].trim());
         if (last && before !== after) console.log(`page count changed: ${view}, from ${last.counter} to ${read.counter}`);
         last = read;
@@ -246,10 +249,15 @@ async function openTurn(app, kind, noticed, dealt = false, scene = null, desktop
         await beginCampaign(page, { phone: true });
         await waitForChoices(page);
     }
-    const pill = page.locator(`${ROOT} .bk-story-pager .bk-act-speak-pill:not([hidden])`).first();
-    await goToChoice(page, pill, true);
-    await pill.tap();
-    await page.locator('#bk-free-action-input').fill('I wipe the rain from the glass and look for anyone moving inside.');
+    // Phones use the Act or speak sheet; a wide layout offers the free-action pill directly.
+    const pill = page.locator(`${ROOT} .bk-story-pager :is(.bk-act-speak-pill, .bk-free-action-pill):not([hidden])`).first();
+    if (await pill.count()) {
+        await goToChoice(page, pill, true);
+        await pill.tap();
+    }
+    const freeAction = page.locator('#bk-free-action-input');
+    await expect(freeAction).toBeVisible({ timeout: 30000 });
+    await freeAction.fill('I wipe the rain from the glass and look for anyone moving inside.');
     const meta = page.locator(`${ROOT} .bk-topbar-meta`);
     const turn = Number((await meta.textContent()).match(/Turn (\d+)/)[1]);
     await page.locator('.bk-free-action-submit').tap();
@@ -570,7 +578,7 @@ test('Tactical Minimal keeps the place and names visible around the art on a sho
                     const x = Math.ceil(box.left - room.left), y = Math.ceil(box.top - room.top);
                     const w = Math.floor(box.right - room.left) - x, h = Math.floor(box.bottom - room.top) - y;
                     if (w > 0 && h > 0 && paint.getImageData(x, y, w, h).data.some((value, i) => i % 4 === 3 && value > 100)) {
-                        problems.push(`art over ${label.textContent}`);
+                        problems.push(`art over ${label.textContent} [${label.className} at ${Math.round(box.left)},${Math.round(box.top)} ${Math.round(box.width)}x${Math.round(box.height)} translate=${label.style.translate || 'none'} inline=${label.style.inlineSize || 'auto'} block=${label.style.blockSize || 'auto'}]`);
                     }
                 }
             }
