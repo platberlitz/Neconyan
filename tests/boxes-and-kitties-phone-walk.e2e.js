@@ -784,11 +784,11 @@ test('NVL Overlay leaves the ruling, story and pager clear of a default action n
 
     async function turn(button) {
         // A normal wheel scroll must reach the button; clicking a locator would scroll it into view for us.
-        // Wheel over the stage beside the story, as the outer table scroller receives it, not the story page's own scroller.
-        const stage = left.locator('.bk-stage');
-        const box = await stage.boundingBox();
+        // Wheel in the story panel's padding: the full-width panel scrolls itself, and a short desktop lets the table scroller take it.
+        const paper = left.locator('.bk-manuscript');
+        const box = await paper.boundingBox();
         const viewport = page.viewportSize();
-        await page.mouse.move(box.x + box.width * 0.9, Math.max(1, Math.min(viewport.height - 12, box.y + box.height * 0.25)));
+        await page.mouse.move(box.x + 6, Math.max(1, Math.min(viewport.height - 12, box.y + box.height / 2)));
         let point;
         for (let attempt = 0; attempt < 6; attempt++) {
             point = await button.evaluate(element => {
