@@ -157,7 +157,6 @@ export function atRest(slide, measure) {
     }
 }
 
-/** The lane as it will be once 'More below' has gone, which it does as soon as the words fit. Judged with the button in place, a page that would fit never gets the room. */
 export function laneHeight(track) {
     const more = track.closest('.bk-story-pager')?.querySelector('.bk-more-below');
     if (!more || more.hidden) return track.clientHeight;
