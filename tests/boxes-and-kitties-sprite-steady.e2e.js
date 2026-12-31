@@ -225,15 +225,24 @@ function frameProblems(samples) {
     const problems = [];
     const groups = new Map();
     const sigs = new Map();
+    const moving = new Set();
     for (const s of samples) {
         if (s.op <= 0.05) continue;
         if (s.fit !== 'head') problems.push(`action ${s.action}: ${s.speaker} painted without a fit (${s.fit || 'none'})`);
-        if (s.glide) continue;
         const turn = `${s.action}|${s.slot}|${s.speaker}|${s.src}`;
-        // A turn may re-solve the fit only because a second actor came or went (the duo flag).
-        const loose = s.sig.split('|').filter((_, i) => i !== 2).join('|');
-        if (!sigs.has(turn)) sigs.set(turn, loose);
-        else if (sigs.get(turn) !== loose) problems.push(`${turn}: refit mid-turn ${sigs.get(turn)} -> ${loose}`);
+        if (s.glide) {
+            moving.add(turn);
+            continue;
+        }
+        const previous = sigs.get(turn);
+        if (previous && previous.sig !== s.sig) {
+            const withoutPair = sig => sig.split('|').filter((_, i) => i < 2 || i > 4).join('|');
+            const pairChanged = withoutPair(previous.sig) === withoutPair(s.sig);
+            const sameBox = ['x', 'y', 'w'].every(k => Math.abs(previous[k] - s[k]) <= 1);
+            if (!pairChanged || (!moving.has(turn) && !sameBox)) problems.push(`${turn}: refit mid-turn ${previous.sig} -> ${s.sig}`);
+        }
+        moving.delete(turn);
+        sigs.set(turn, s);
         const key = `${turn}|${s.sig}`;
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(s);

@@ -251,8 +251,11 @@ test('phone zero-scroll layouts, elevated sprites, wireframes, Casebook inline c
     // Verify distinct preset geometry on phone (stage height & manuscript placement genuinely differ).
     expect(measured['phantom-stage'].stageRect.height).toBeGreaterThan(measured['cinema-dock'].stageRect.height + 120);
     expect(measured['cinema-dock'].stageRect.height).toBeGreaterThan(measured['casebook-column'].stageRect.height + 30);
-    // The no-model notice sits in the manuscript here, so compare where the story itself starts.
-    expect(measured['phantom-stage'].bubbleRect.top).toBeGreaterThan(measured['casebook-column'].bubbleRect.top + 80);
+    const phantom = measured['phantom-stage'];
+    const casebook = measured['casebook-column'];
+    // Phantom overlays the stage; Casebook starts below it in a separate row.
+    expect(phantom.stageRect.bottom - phantom.bubbleRect.top).toBeGreaterThan(80);
+    expect(casebook.bubbleRect.top).toBeGreaterThanOrEqual(casebook.stageRect.bottom);
 
     // 3. Test compact phone viewport (360x780) zero-scroll on Phantom Stage.
     await pickPresetAndReturn(page, true, 'phantom-stage');

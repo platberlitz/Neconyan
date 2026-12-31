@@ -399,7 +399,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             }
             const url = img.src;
             const speaker = d.bkSpeaker || '';
-            if (!ready(img)) {
+            if (!ready(img) || waiting) {
                 // The last picture stays until the next arrives.
                 const placed = d.bkFit === 'head' && d.bkFitSig?.startsWith(`${layout}|${phone}|`) && d.bkFitSig.includes(`|${speaker}|`);
                 if (!placed) d.bkFit = 'pending';
@@ -407,7 +407,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             }
             if (!d.bkFit) d.bkFit = 'pending';
             const index = slot.classList.contains('bk-actor-secondary') ? 1 : 0;
-            if (waiting && d.bkFit === 'head' && d.bkFitSig?.includes(`|${url}|${speaker}|`)) continue;
             const r = slot.getBoundingClientRect();
             const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;
             const plate = p?.width && p.bottom - r.top < r.height / 2 ? { left: p.left - r.left, right: p.right - r.left, bottom: p.bottom - r.top } : null;
@@ -452,7 +451,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const sprite = slot.querySelector('.bk-actor-sprite');
             const prior = sprite ? glides.get(sprite) : null;
             const moving = d.bkFit === 'head' && placed.get(slot) === who
-                && (!d.bkFitSig.endsWith(`|${lift}`) || prior?.playState === 'running');
+                && (!d.bkFitSig.endsWith(`|${lift}`) || d.bkFitSig.split('|', 5).join('|') !== sig.split('|', 5).join('|') || prior?.playState === 'running');
             const from = moving && sprite?.style ? getComputedStyle(sprite).translate : '';
             if (moving) d.bkFitGlide = '';
             else delete d.bkFitGlide;
