@@ -301,12 +301,12 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 lib: { kind: 'foe', owner: foeOwner(name) }, autoSave: false,
             }));
         }
-        for (const person of Object.values(loaded.state?.register?.people ?? {})) {
-            const id = person?.id;
-            if (!id || !met.has(id) || shownCast.has(id) || !/^[a-z0-9_-]{1,48}$/.test(id)) continue;
+        for (const entry of Object.values(loaded.state?.register?.people ?? {})) {
+            const id = entry?.id;
+            if (!id || (!met.has(id) && entry.implicit !== true) || shownCast.has(id) || !/^[a-z0-9_-]{1,48}$/.test(id)) continue;
             shownCast.add(id);
-            const name = canonicalNpcName(person.name, id);
-            const role = person.role || '';
+            const name = canonicalNpcName(entry.name, id);
+            const role = entry.role || '';
             const packHit = packFor({ id, name, role });
             castPeople.push(person(`cast:${id}`, {
                 tag: 'cast', name, role,

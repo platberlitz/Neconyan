@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { LETTERING_LINE, visiblePlace, withoutLettering, withoutSpeech, withoutTitles } from '../src/boxes-and-kitties/art/picture-words.js';
 import { draftFrom, lookKey, promptStyle } from '../src/boxes-and-kitties/art/picture-brief.js';
 import { applyWrittenPrompt, forgetFailedAnswer } from '../src/boxes-and-kitties/art/prompt-writer.js';
+import { NPC_SPRITE_POSE_LINE } from '../src/boxes-and-kitties/art/prompt-fit.js';
 import { buildMomentPrompt, buildSceneBackgroundPrompt } from '../src/boxes-and-kitties/art/qig.js';
 import { SPECIALIST_ROLE_IDS, expandRoleChoices, roleForModuleId } from '../src/boxes-and-kitties/model-routing.js';
 import picturePrompt from '../src/boxes-and-kitties/modules/picture-prompt.js';
@@ -437,6 +438,33 @@ test('a scene picture finished after the hero moved on is kept for the place it 
     commitEvents(server.root, id, later.state, [{ type: 'scene.updated', turn: later.state.turn, data: { scene: { location: ordered } } }], { campaign: later.campaign });
     assert.equal((await call(server, 'GET', `/campaigns/${id}`)).data.art.sceneBg, kept.url, 'it shows again on the way back');
 });
+
+for (const fallback of [false, true]) {
+    test(`campaign NPC pose reaches the image service with ${fallback ? 'the fallback' : 'a rewritten'} prompt`, async t => {
+        const { server, images, writers, state } = await setup(t);
+        saveProfiles(server, ['art']);
+        await patchSettings(server, { picturePrompts: { primary: { kind: 'profile', profileId: 'art' }, fallbacks: [] } });
+        const id = await begin(server);
+        const loaded = loadCampaign(server.root, id);
+        commitEvents(server.root, id, loaded.state, [{
+            type: 'npc.introduced', turn: loaded.state.turn,
+            data: { id: 'chephren', name: 'Chephren', implicit: true },
+        }], { campaign: loaded.campaign });
+        const target = (await call(server, 'GET', `/workshop?campaign=${id}`)).data.groups
+            .flatMap(group => group.people).find(person => person.base === 'cast:chephren');
+        assert.ok(target);
+        if (fallback) state.answer = () => { throw new Error('HTTP 503 model asleep'); };
+
+        await generate(server, { campaignId: id, target });
+        const jobs = await settle(server, id);
+        assert.deepEqual(writers().map(request => request.binding.profileId), ['art']);
+        assert.equal(images.length, 1);
+        assert.equal(images[0].prompt.includes(WRITTEN), !fallback);
+        assert.ok(images[0].prompt.includes(NPC_SPRITE_POSE_LINE));
+        assert.match(images[0].prompt, /head to (?:toe|boots)|head-to-(?:toe|boots)/i);
+        assert.ok(jobs.jobs.some(job => job.status === 'done'));
+    });
+}
 
 test('secrets of story people never reach the writer or the image service', async t => {
     const { server, images, writers } = await setup(t);

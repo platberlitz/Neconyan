@@ -24,7 +24,7 @@ import {
     workshopRoster,
     workshopUpload,
 } from '../src/boxes-and-kitties/service.js';
-import { loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot, libraryDir } from '../src/boxes-and-kitties/store/paths.js';
 
 const PNG = Buffer.from(
@@ -305,6 +305,39 @@ test('P1-49: the roster returns each face\'s saved framing', async t => {
     const faces = (await rowOf(root, campaign.id, 'gm')).faces;
     assert.deepEqual([faces.grim.assetId, faces.grim.x, faces.grim.y], [one.asset.id, 1, 70]);
     assert.deepEqual([faces.smug.x, faces.smug.y], [64, 2]);
+});
+
+test('campaign Workshop shows already-spoken implicit speakers and keeps unmet register entries hidden', async t => {
+    const root = makeAccount(t);
+    const calls = [];
+    useRunner(async args => { calls.push(args); return { bytes: PNG }; });
+    const campaign = await begin(root);
+    const loaded = loadCampaign(featureRoot(root), campaign.id);
+    commitEvents(featureRoot(root), campaign.id, loaded.state, [
+        { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'chephren', name: 'Chephren', implicit: true } },
+        { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'unmet', name: 'Unmet Stranger' } },
+    ], { campaign: loaded.campaign });
+
+    const before = await rowOf(root, campaign.id, 'cast:chephren');
+    assert.ok(before, 'an implicit speaker appears in the campaign cast');
+    assert.equal(before.name, 'Chephren');
+    assert.equal(before.have, 0);
+    assert.equal(before.autoSave, false);
+    assert.equal(await rowOf(root, campaign.id, 'cast:unmet'), undefined, 'an unmet register entry stays hidden');
+    let state = loadCampaign(featureRoot(root), campaign.id).state;
+    assert.ok(!state.met.includes('chephren'), 'opening Workshop does not change met');
+    assert.equal((await workshopJobs(root, { campaignId: campaign.id })).pending, 0);
+    assert.equal(calls.length, 0, 'opening Workshop starts no drawings');
+
+    const neutral = await workshopUpload(root, { campaignId: campaign.id, target: { base: 'cast:chephren', name: 'Chephren', autoSave: false }, expression: 'neutral', data: DATA_URL });
+    const smug = await workshopUpload(root, { campaignId: campaign.id, target: { base: 'cast:chephren', name: 'Chephren', autoSave: false }, expression: 'smug', data: DATA_URL });
+    const after = await rowOf(root, campaign.id, 'cast:chephren');
+    assert.equal(after.have, 2, 'saved campaign faces are shown on the implicit speaker row');
+    assert.equal(after.faces.neutral.assetId, neutral.asset.id);
+    assert.equal(after.faces.smug.assetId, smug.asset.id);
+    state = loadCampaign(featureRoot(root), campaign.id).state;
+    assert.ok(!state.met.includes('chephren'), 'saving sprites does not change met');
+    assert.equal(calls.length, 0, 'saved sprites start no drawings');
 });
 
 test('P1-50: Use this set refuses missing pictures, applies the rest in one batch and reports unchanged faces', async t => {
