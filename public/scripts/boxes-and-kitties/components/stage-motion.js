@@ -92,14 +92,14 @@ export function createTableStageMotion(root) {
             finishUiMotion(inner);
             const moved = prevStagedIds?.has(nextFp.id);
             revealUi(inner, moved
-                ? { distance: 10, duration: TIMING.speakerFocusMs }
-                : { distance: 24, duration: TIMING.speakerEnterMs });
+                ? { distance: 10, duration: TIMING.speakerFocusMs, transform: true }
+                : { distance: 24, duration: TIMING.speakerEnterMs, transform: true });
         } else if (prevFp.expression !== nextFp.expression || prevFp.url !== nextFp.url) {
             finishUiMotion(inner);
             revealUi(inner, { distance: 0, duration: TIMING.expressionFadeMs });
         } else if (gainedFocus) {
             finishUiMotion(inner);
-            revealUi(inner, { distance: 10, duration: TIMING.speakerFocusMs });
+            revealUi(inner, { distance: 10, duration: TIMING.speakerFocusMs, transform: true });
         }
     }
 
