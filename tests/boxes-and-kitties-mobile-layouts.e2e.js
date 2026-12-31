@@ -204,31 +204,47 @@ test('phone zero-scroll layouts, elevated sprites, wireframes, Casebook inline c
 
         if (preset === 'casebook-column') {
             await goToChoicesPage(page, true);
-            await settleCssTransitions(page);
-            const choiceGeo = await page.evaluate(() => {
-                const scroller = document.querySelector('#bk-root .bk-scroll');
-                const manuscript = document.querySelector('#bk-root .bk-manuscript');
-                const mRect = manuscript?.getBoundingClientRect();
-                const plaques = [...document.querySelectorAll('#bk-root .bk-plaques .bk-plaque')];
-                return {
-                    scrollHeight: scroller ? scroller.scrollHeight : 0,
-                    clientHeight: scroller ? scroller.clientHeight : 0,
-                    indices: plaques.map(p => p.dataset.bkChoiceIndex),
-                    insideColumn: plaques.every(p => {
-                        const r = p.getBoundingClientRect();
-                        return mRect && r.left >= mRect.left - 2 && r.right <= mRect.right + 2;
-                    }),
-                    rerollVisible: Boolean(document.querySelector('#bk-root .bk-reroll')?.getBoundingClientRect().height >= 44),
-                    sayVisible: Boolean(document.querySelector('#bk-root .bk-say-pill')?.getBoundingClientRect().height >= 44),
-                };
-            });
-            expect(choiceGeo.scrollHeight).toBeLessThanOrEqual(choiceGeo.clientHeight + 2);
-            expect(choiceGeo.indices.length).toBeGreaterThanOrEqual(2);
-            expect(choiceGeo.indices[0]).toBe('1');
-            expect(choiceGeo.insideColumn).toBe(true);
-            expect(choiceGeo.rerollVisible).toBe(true);
-            expect(choiceGeo.sayVisible).toBe(true);
-            await saveScreen(page, info, 'phone-casebook-column-choices');
+            const choicePages = page.locator(`${ROOT} .bk-story-pager .bk-page--choices`);
+            const pageCount = await choicePages.count();
+            expect(pageCount).toBeGreaterThan(0);
+            const indices = [];
+            let rerollVisible = false;
+            let sayVisible = false;
+            for (let i = 0; i < pageCount; i += 1) {
+                const active = choicePages.nth(i);
+                await expect(active).toHaveAttribute('data-bk-active', 'true');
+                await expect.poll(() => active.evaluate(slide => Math.abs(
+                    slide.getBoundingClientRect().left - slide.parentElement.getBoundingClientRect().left,
+                ))).toBeLessThanOrEqual(4);
+                await settleCssTransitions(page);
+                const choiceGeo = await active.evaluate(slide => {
+                    const scroller = document.querySelector('#bk-root .bk-scroll');
+                    const mRect = slide.closest('.bk-manuscript')?.getBoundingClientRect();
+                    const plaques = [...slide.querySelectorAll('.bk-plaques .bk-plaque')];
+                    return {
+                        scrollHeight: scroller ? scroller.scrollHeight : 0,
+                        clientHeight: scroller ? scroller.clientHeight : 0,
+                        indices: plaques.map(p => p.dataset.bkChoiceIndex),
+                        insideColumn: plaques.every(p => {
+                            const r = p.getBoundingClientRect();
+                            return mRect && r.left >= mRect.left - 2 && r.right <= mRect.right + 2;
+                        }),
+                        rerollVisible: Boolean(slide.querySelector('.bk-reroll')?.getBoundingClientRect().height >= 44),
+                        sayVisible: Boolean(slide.querySelector('.bk-say-pill')?.getBoundingClientRect().height >= 44),
+                    };
+                });
+                expect(choiceGeo.scrollHeight).toBeLessThanOrEqual(choiceGeo.clientHeight + 2);
+                expect(choiceGeo.insideColumn, `choices page ${i + 1} stays within the column`).toBe(true);
+                indices.push(...choiceGeo.indices);
+                rerollVisible ||= choiceGeo.rerollVisible;
+                sayVisible ||= choiceGeo.sayVisible;
+                if (i === 0) await saveScreen(page, info, 'phone-casebook-column-choices');
+                if (i + 1 < pageCount) await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-next`), true);
+            }
+            expect(indices.length).toBeGreaterThanOrEqual(2);
+            expect(indices[0]).toBe('1');
+            expect(rerollVisible).toBe(true);
+            expect(sayVisible).toBe(true);
         }
     }
 

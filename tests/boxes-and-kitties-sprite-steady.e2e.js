@@ -163,6 +163,9 @@ async function readSettled(page) {
         const active = pages.findIndex(p => p.dataset.bkActive === 'true');
         const stage = document.querySelector('#bk-root .bk-stage').getBoundingClientRect();
         const ms = document.querySelector('#bk-root .bk-manuscript').getBoundingClientRect();
+        const root = document.querySelector('#bk-root');
+        const initials = [...root.querySelectorAll('.bk-stage-actors .bk-actor-slot[data-bk-initials]')]
+            .some(slot => !slot.hidden && slot.getClientRects().length > 0);
         const actors = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')]
             .filter(slot => !slot.hidden && !slot.dataset.bkInitials && getComputedStyle(slot).display !== 'none' && slot.querySelector('img.bk-actor-sprite'))
             .map(slot => {
@@ -171,7 +174,7 @@ async function readSettled(page) {
             });
         return {
             page: active, choices: pages[active]?.classList.contains('bk-page--choices') || false,
-            layout: document.querySelector('#bk-root').dataset.bkLayout, stageLeft: stage.left, stageW: stage.width,
+            layout: root.dataset.bkLayout, bias: root.dataset.bkSpriteBias, initials, stageLeft: stage.left, stageW: stage.width,
             msTop: ms.top, msLeft: ms.left, msRight: ms.right, actors,
         };
     });
@@ -249,7 +252,6 @@ function frameProblems(samples) {
 function settledProblems(settled, phone) {
     const problems = [];
     const seen = new Map();
-    const centres = new Map();
     for (const stop of settled) {
         for (const a of stop.actors) {
             const key = `${stop.page}|${a.speaker}`;
@@ -262,12 +264,15 @@ function settledProblems(settled, phone) {
             const overlaps = a.x < stop.msRight && a.x + a.w > stop.msLeft;
             if (!stop.choices && overlaps && headBottom > stop.msTop + 0.5) problems.push(`page ${stop.page} ${a.speaker}: head bottom ${headBottom.toFixed(1)} below dialogue top ${stop.msTop.toFixed(1)}`);
             if (phone && art.opaque * a.w > 0.86 * stop.stageW + 0.5) problems.push(`page ${stop.page} ${a.speaker}: opaque width ${(art.opaque * a.w).toFixed(1)} over 86% of ${stop.stageW}`);
-            if (stop.layout === 'phantom-stage') centres.set(a.speaker, { at: a.x + art.headCx * a.w - stop.stageLeft, stageW: stop.stageW });
+            if (stop.layout === 'phantom-stage' && stop.actors.length === 1 && ['gm', 'npc-beta'].includes(a.speaker)) {
+                // A visible initials badge leaves the primary picture on the shared stage mark.
+                const mark = stop.initials ? 0.27 : stop.bias === 'centre' ? 0.5 : phone ? 0.38 : 0.2;
+                const expected = (stop.bias === 'right' ? 1 - mark : mark) * stop.stageW;
+                const at = a.x + art.headCx * a.w - stop.stageLeft;
+                if (Math.abs(at - expected) > 0.02 * stop.stageW) problems.push(`page ${stop.page} ${a.speaker}: head centre ${at.toFixed(1)} vs ${expected.toFixed(1)}`);
+            }
         }
     }
-    const gm = centres.get('gm');
-    const beta = centres.get('npc-beta');
-    if (gm && beta && Math.abs(gm.at - beta.at) > 0.02 * gm.stageW) problems.push(`solo head centres differ: gm ${gm.at.toFixed(1)} vs cast ${beta.at.toFixed(1)}`);
     return problems;
 }
 
