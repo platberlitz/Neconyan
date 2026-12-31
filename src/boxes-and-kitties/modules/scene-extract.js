@@ -17,6 +17,7 @@ function task(ctx) {
         ...softFormatLines().map(line => `- ${line}`),
         ...(ctx.newSpeakers ? [
             'For the Campaign Register, also write any of these lines the narration shows:',
+            'Use only the character’s name in name fields. Never add role prefixes such as Npc-, Character- or Cast-.',
             ...REGISTER_TAIL_LINES.map(line => `- ${line}`),
         ] : []),
         'Leave out a key when nothing about it changed. Describe only what the narration shows.',
@@ -44,9 +45,9 @@ export default Object.freeze({
             budget: ctx.budget,
         });
     },
-    parse(text) {
+    parse(text, ctx = {}) {
         const parsed = parseSoftLines(text);
-        const register = parseRegisterLines(text);
+        const register = parseRegisterLines(text, ctx.bounds?.state?.register);
         if (!parsed.found && !register.length) throw new StepParseError(['no-soft-keys']);
         return { ...parsed, register };
     },

@@ -24,6 +24,9 @@ function figureOf(slot, img, url, art) {
     const manual = savedHead(art, img.getAttribute('src'));
     // Home bust fallback when gm pack is absent.
     if (!manual && core === CORE_HEADS['mecha-kris'] && info.lowerFill > 0.55) return { info, head: { top: 0.026, h: 0.323, cx: 0.49 }, bounds };
+    // The current image decides whether to use a frame. Cutouts alone share
+    // alignment across expressions so the head does not jump as poses change.
+    if (!bounds) return { info, head: null, bounds: null };
     const key = `${slot.dataset.bkSpeaker}|${outfitKey(url)}`;
     let figure = HEADS.get(key);
     if (!figure) {

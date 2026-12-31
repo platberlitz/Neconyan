@@ -292,6 +292,7 @@ function parsePolished(rawText, ctx, epilogue) {
         aliases: ctx.speakerAliases ?? {},
         silenced: ctx.silenced ?? [],
         newSpeakers: ctx.newSpeakers === true,
+        establishedNames: ctx.establishedNames,
         writeForPlayer: Boolean(ctx.writeForPlayer),
         spoken: ctx.spoken ?? '',
         ...parseLimitsFor(ctx),

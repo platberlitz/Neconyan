@@ -24,7 +24,7 @@ import {
     workshopRoster,
     workshopUpload,
 } from '../src/boxes-and-kitties/service.js';
-import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot, libraryDir } from '../src/boxes-and-kitties/store/paths.js';
 
 const PNG = Buffer.from(
@@ -313,31 +313,83 @@ test('campaign Workshop shows already-spoken implicit speakers and keeps unmet r
     useRunner(async args => { calls.push(args); return { bytes: PNG }; });
     const campaign = await begin(root);
     const loaded = loadCampaign(featureRoot(root), campaign.id);
+    const authored = readWorld(loaded.dir).sealed.cast.find(person => person.name === 'Seren Ashbough');
     commitEvents(featureRoot(root), campaign.id, loaded.state, [
-        { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'chephren', name: 'Chephren', implicit: true } },
+        { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'npc-chephren', name: 'Npc-Chephren', implicit: true } },
+        { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'npc-seren-ashbough', name: 'Npc-Seren Ashbough', implicit: true } },
+        { type: 'effects.applied', turn: loaded.state.turn, data: { effects: [{ type: 'npc.disposition', npc: authored.id, value: 1 }] } },
         { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'unmet', name: 'Unmet Stranger' } },
     ], { campaign: loaded.campaign });
 
-    const before = await rowOf(root, campaign.id, 'cast:chephren');
+    const before = await rowOf(root, campaign.id, 'cast:npc-chephren');
     assert.ok(before, 'an implicit speaker appears in the campaign cast');
     assert.equal(before.name, 'Chephren');
+    assert.equal(before.earlierEntry, false);
     assert.equal(before.have, 0);
     assert.equal(before.autoSave, false);
     assert.equal(await rowOf(root, campaign.id, 'cast:unmet'), undefined, 'an unmet register entry stays hidden');
     let state = loadCampaign(featureRoot(root), campaign.id).state;
-    assert.ok(!state.met.includes('chephren'), 'opening Workshop does not change met');
+    assert.ok(!state.met.includes('npc-chephren'), 'opening Workshop does not change met');
     assert.equal((await workshopJobs(root, { campaignId: campaign.id })).pending, 0);
     assert.equal(calls.length, 0, 'opening Workshop starts no drawings');
 
-    const neutral = await workshopUpload(root, { campaignId: campaign.id, target: { base: 'cast:chephren', name: 'Chephren', autoSave: false }, expression: 'neutral', data: DATA_URL });
-    const smug = await workshopUpload(root, { campaignId: campaign.id, target: { base: 'cast:chephren', name: 'Chephren', autoSave: false }, expression: 'smug', data: DATA_URL });
-    const after = await rowOf(root, campaign.id, 'cast:chephren');
+    const target = { base: 'cast:npc-chephren', name: 'Npc-Chephren', autoSave: false };
+    const neutral = await workshopUpload(root, { campaignId: campaign.id, target, expression: 'neutral', data: DATA_URL });
+    const smug = await workshopUpload(root, { campaignId: campaign.id, target, expression: 'smug', data: DATA_URL });
+    const after = await rowOf(root, campaign.id, 'cast:npc-chephren');
+    assert.equal(after.name, 'Chephren');
     assert.equal(after.have, 2, 'saved campaign faces are shown on the implicit speaker row');
     assert.equal(after.faces.neutral.assetId, neutral.asset.id);
     assert.equal(after.faces.smug.assetId, smug.asset.id);
+    const original = await rowOf(root, campaign.id, `cast:${authored.id}`);
+    const duplicate = await rowOf(root, campaign.id, 'cast:npc-seren-ashbough');
+    assert.equal(original.name, 'Seren Ashbough');
+    assert.equal(duplicate.name, 'Seren Ashbough');
+    assert.ok(!original.earlierEntry);
+    assert.equal(duplicate.earlierEntry, true, 'the old row is distinguished without changing its name');
+    assert.notEqual(duplicate.lib.owner, original.lib.owner, 'the old row keeps its separate Library set');
+    const originalPic = await workshopUpload(root, { campaignId: campaign.id, target: original, expression: 'neutral', data: DATA_URL });
+    const duplicatePic = await workshopUpload(root, { campaignId: campaign.id, target: duplicate, expression: 'smug', data: DATA_URL });
+    assert.equal((await rowOf(root, campaign.id, original.base)).faces.neutral.assetId, originalPic.asset.id);
+    assert.equal((await rowOf(root, campaign.id, duplicate.base)).faces.smug.assetId, duplicatePic.asset.id);
     state = loadCampaign(featureRoot(root), campaign.id).state;
-    assert.ok(!state.met.includes('chephren'), 'saving sprites does not change met');
+    assert.ok(!state.met.includes('npc-chephren'), 'saving sprites does not change met');
+    assert.equal(state.register.people['npc-chephren'].name, 'Npc-Chephren', 'the stored identity stays untouched');
+    assert.equal(state.register.people['npc-seren-ashbough'].name, 'Npc-Seren Ashbough');
     assert.equal(calls.length, 0, 'saved sprites start no drawings');
+});
+
+test('campaign Workshop shows a known speaker from saved dialogue without marking them met', async t => {
+    const root = makeAccount(t);
+    const campaign = await begin(root);
+    const account = featureRoot(root);
+    const loaded = loadCampaign(account, campaign.id);
+    const unseenCast = readWorld(loaded.dir).sealed.cast.filter(entry => !loaded.state.met.includes(entry.id));
+    const [speaker, unseen] = unseenCast;
+    assert.ok(speaker && unseen, 'the world contains at least two unmet characters');
+    const base = `cast:${speaker.id}`;
+    assert.equal(await rowOf(root, campaign.id, base), undefined);
+    const oldFace = await workshopUpload(root, { campaignId: campaign.id, target: { base, name: speaker.name }, expression: 'neutral', data: DATA_URL });
+    const withArt = loadCampaign(account, campaign.id).state;
+    assert.equal(await rowOf(root, campaign.id, base), undefined, 'assigned art alone reveals nobody');
+    commitEvents(account, campaign.id, withArt, [{
+        type: 'opening.narrated', turn: withArt.turn, data: { source: 'model', lines: [
+            { tag: 'say', speaker: speaker.id, speakerName: speaker.name, text: 'Keep the lantern high.' },
+            { tag: 'narrate', speaker: unseen.id, text: `${unseen.name} is far away.` },
+        ] },
+    }], { campaign: loaded.campaign });
+    const before = loadCampaign(account, campaign.id).state;
+    const row = await rowOf(root, campaign.id, base);
+    assert.equal(row.name, speaker.name);
+    assert.equal(row.role, '', 'a saved speech line does not reveal the hidden role');
+    assert.equal(row.faces.neutral.assetId, oldFace.asset.id);
+    assert.equal(await rowOf(root, campaign.id, `cast:${unseen.id}`), undefined);
+    const newFace = await workshopUpload(root, { campaignId: campaign.id, target: row, expression: 'smug', data: DATA_URL });
+    assert.equal((await rowOf(root, campaign.id, base)).faces.smug.assetId, newFace.asset.id);
+    const after = loadCampaign(account, campaign.id).state;
+    assert.deepEqual(after.met, before.met);
+    assert.deepEqual(after.npcs, before.npcs);
+    assert.deepEqual(after.kamige?.bonds, before.kamige?.bonds);
 });
 
 test('P1-50: Use this set refuses missing pictures, applies the rest in one batch and reports unchanged faces', async t => {

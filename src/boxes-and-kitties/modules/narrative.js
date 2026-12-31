@@ -151,6 +151,7 @@ export function narrativeModule({ id, promptModuleId = id, maxTokens, task, epil
                 writeForPlayer: Boolean(ctx.writeForPlayer),
                 spoken: ctx.spoken ?? '',
                 newSpeakers: ctx.newSpeakers === true,
+                establishedNames: ctx.establishedNames,
                 maxChars: policy.maxChars,
                 maxLines: policy.maxLines,
                 playerLinesPerTurn: policy.playerLineLimit || NARRATION_LIMITS.playerLinesPerTurn,

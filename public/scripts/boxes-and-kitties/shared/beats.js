@@ -12,6 +12,7 @@ import {
 import { castLookup, isCatArtUrl, monogramOf, partyLookup, resolveActorArt } from './actor-art.js';
 import { classifyBubbleToneDetail } from './bubble-tone.js';
 import { isBattleRole } from './core-labels.js';
+import { generatedNpcName, stripNpcNamePrefix } from './display-names.js';
 
 export { hasPersonaSpriteArt, isCatArtUrl, personaPortraitOf, personaSpriteArtOf, personaSpriteOf, safePortraitUrl };
 
@@ -122,18 +123,18 @@ export function speakerOf(line, view) {
     const npcs = view?.state?.npcs;
     const npc = Array.isArray(npcs) ? npcs.find(entry => entry?.id === speakerId) : npcs?.[speakerId];
     const known = view?.state?.register?.people?.find?.(entry => entry?.id === speakerId);
-    const named = clean(castMember?.name) || clean(npc?.name) || clean(known?.name) || clean(line?.speakerName);
+    const named = clean(castMember?.name) || clean(npc?.name) || clean(known?.name);
     const roleLabel = [castMember?.role, npc?.role, known?.role].map(clean).find(role => role && (fights || !isBattleRole(role)));
     const art = resolveActorArt(view, {
         id: speakerId,
-        name: named,
+        name: named || clean(line?.speakerName),
         portraitUrl: castMember?.portraitUrl || castMember?.spriteUrl || castMember?.portrait || npc?.portraitUrl || npc?.portrait,
     }, { expression: expr });
     return {
         role: 'npc',
         id: speakerId || 'npc',
         speakerKey: `npc:${cleanKeyPart(speakerId, 'npc')}`,
-        name: named || humanise(speakerId),
+        name: named || generatedNpcName(line?.speakerName) || humanise(stripNpcNamePrefix(speakerId)),
         roleLabel: roleLabel || 'Character',
         expression: expr,
         portraitUrl: art.url,

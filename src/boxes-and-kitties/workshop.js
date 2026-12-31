@@ -24,8 +24,9 @@ import {
 import { getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
 import { installedChaptersSet, resolveArtDataRoot } from './art/packs.js';
 import { resolvePartyCastLink } from './party-cast-link.js';
+import { legacyImplicitName } from './rules/register.js';
 import { matchScenarioSprite } from './art/match.js';
-import { canonicalNpcName } from '../../public/scripts/boxes-and-kitties/shared/display-names.js';
+import { canonicalNpcName, stripNpcNamePrefix } from '../../public/scripts/boxes-and-kitties/shared/display-names.js';
 import { applyPromptOverride, promptLimitsFor } from './art/prompt-fit.js';
 import { draftFrom, looksToKeep, rememberLooks } from './art/picture-brief.js';
 import { applyWrittenPrompt, askForPrompt, forgetFailedAnswer, standardPromptNote } from './art/prompt-writer.js';
@@ -197,6 +198,15 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const useArtPacks = loaded.state?.table?.useArtPacks !== false;
         const installedChapters = installedChaptersSet(resolveArtDataRoot(path.dirname(root)));
         const packFor = actor => matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks });
+        const castArt = ({ id, name, legacyName, role, earlierEntry = false }) => {
+            const owner = foeOwner(name);
+            const legacyOwner = foeOwner(legacyName);
+            const pack = packFor({ id, name: legacyName, role }) || (!earlierEntry && packFor({ id, name, role }));
+            return {
+                pack: packObj(pack),
+                lib: { kind: 'foe', owner: earlierEntry || library[libraryKey('foe', legacyOwner)] ? legacyOwner : owner },
+            };
+        };
         const packObj = hit => (hit?.assetId ? {
             neutral: {
                 url: hit.url.startsWith('/') ? hit.url : `/${hit.url}`,
@@ -288,30 +298,39 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             }));
         }
         const met = new Set(loaded.state?.met ?? []);
+        const spoken = new Set();
+        for (const scene of [loaded.state?.opening, ...(loaded.state?.turns ?? [])]) {
+            for (const line of scene?.lines ?? []) {
+                if (line.tag === 'say' && line.text?.trim()) spoken.add(line.speaker);
+            }
+        }
         for (const npc of world?.sealed?.cast ?? []) {
-            if (!npc?.id || !met.has(npc.id) || shownCast.has(npc.id) || !/^[a-z0-9_-]{1,48}$/.test(npc.id)) continue;
+            if (!npc?.id || shownCast.has(npc.id) || !/^[a-z0-9_-]{1,48}$/.test(npc.id)) continue;
+            const metNpc = met.has(npc.id);
+            if (!metNpc && !spoken.has(npc.id)) continue;
             shownCast.add(npc.id);
-            const known = loaded.state?.register?.people?.[npc.id];
-            const name = canonicalNpcName(known?.name, npc.name, npc.id);
-            const role = known?.role || npc.role || '';
-            const packHit = packFor({ id: npc.id, name, role });
+            const known = metNpc ? loaded.state?.register?.people?.[npc.id] : null;
+            const legacyName = canonicalNpcName(known?.name, npc.name, npc.id);
+            const name = canonicalNpcName(stripNpcNamePrefix(known?.name), npc.name, npc.id);
+            const role = metNpc ? known?.role || npc.role || '' : '';
             castPeople.push(person(`cast:${npc.id}`, {
                 tag: 'cast', name, role,
-                pack: packObj(packHit),
-                lib: { kind: 'foe', owner: foeOwner(name) }, autoSave: false,
+                ...castArt({ id: npc.id, name, legacyName, role }), autoSave: false,
             }));
         }
+        const shownNames = new Set([...partyPeople, ...castPeople].map(person => person.name.normalize('NFC').toLowerCase()));
         for (const entry of Object.values(loaded.state?.register?.people ?? {})) {
             const id = entry?.id;
             if (!id || (!met.has(id) && entry.implicit !== true) || shownCast.has(id) || !/^[a-z0-9_-]{1,48}$/.test(id)) continue;
             shownCast.add(id);
-            const name = canonicalNpcName(entry.name, id);
+            const legacyName = canonicalNpcName(entry.name, id);
+            const name = canonicalNpcName(stripNpcNamePrefix(entry.name || id), id);
             const role = entry.role || '';
-            const packHit = packFor({ id, name, role });
+            // Keep separately assigned art accessible and distinguish the old entry from the established cast.
+            const earlierEntry = Boolean(legacyImplicitName(entry) && shownNames.has(name.normalize('NFC').toLowerCase()));
             castPeople.push(person(`cast:${id}`, {
-                tag: 'cast', name, role,
-                pack: packObj(packHit),
-                lib: { kind: 'foe', owner: foeOwner(name) }, autoSave: false,
+                tag: 'cast', name, role, earlierEntry,
+                ...castArt({ id, name, legacyName, role, earlierEntry }), autoSave: false,
             }));
         }
 

@@ -3,7 +3,7 @@
 // and silenced/disallowed speakers before any chunk can reach the browser.
 
 import { EventEmitter } from 'node:events';
-import { newSpeakerOf, normaliseExpression, resolveSpeaker } from './prompts/narration-format.js';
+import { newSpeakerOf, normaliseExpression, parseSpeakerHead, resolveSpeaker } from './prompts/narration-format.js';
 import { parseStagePropLine } from './stage-prop-html.js';
 import { DESIGN_LINE_RE, parsePropDesignLine } from './prop-design.js';
 
@@ -12,8 +12,6 @@ const OPEN_THINK = /<(?:think|thinking|reasoning)>[\s\S]*$/i;
 const PARTIAL_OPEN_TAG = /<\/?(?:t(?:h(?:i(?:n(?:k(?:i(?:n(?:g)?)?)?)?)?)?)?|r(?:e(?:a(?:s(?:o(?:n(?:i(?:n(?:g)?)?)?)?)?)?)?)?|g(?:m(?:_[a-z_]*)?)?|[a-z_]{1,20})?$/i;
 const REASONING_LEAD = /^\s*(?:(?:reasoning|thought|thinking|analysis|plan)\s*:|(?:okay|ok|alright|so|hmm)[,.]?\s+(?:the user|let me|i need|i should|i will|i'll|we need|first)\b)/i;
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
-const SAY_HEAD = /^([a-z0-9][a-z0-9 ._'-]{0,47}?)(?:\s*\(\s*([a-z][a-z -]{0,28})\s*\))?$/i;
-const REVERSED_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)\s+([a-z0-9][a-z0-9 ._'-]{0,47}?)$/i;
 const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z][a-z -]{0,28})\s*\))?$/i;
 const EXPR_ONLY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)$/i;
 const RAW_STRUCTURED_START = /^\s*(?:\{|\[|```|<[a-z_][\w-]*[\s>])/i;
@@ -101,24 +99,12 @@ function mapToPlainObject(mapOrObj) {
     return mapOrObj;
 }
 
-function parseLiveHead(head) {
-    const trimmed = String(head ?? '').replace(/[ \t]+/g, ' ').trim();
-    if (!trimmed) return { rawSpeaker: '', rawExpr: '' };
-    const reversed = trimmed.match(REVERSED_HEAD);
-    if (reversed) return { rawSpeaker: reversed[2].trim(), rawExpr: reversed[1].trim() };
-    const exprOnly = trimmed.match(EXPR_ONLY_HEAD);
-    if (exprOnly) return { rawSpeaker: '', rawExpr: exprOnly[1].trim() };
-    const standard = trimmed.match(SAY_HEAD);
-    if (standard) return { rawSpeaker: standard[1].trim(), rawExpr: (standard[2] ?? '').trim() };
-    return { rawSpeaker: trimmed, rawExpr: '' };
-}
-
 function resolveExpression(rawExpr, fallback = 'neutral') {
     return normaliseExpression(rawExpr, fallback);
 }
 
-function resolveLiveSpeakerMeta(head, tag, { speakers = {}, names = {}, aliases = {}, silenced = [], writeForPlayer = false, newSpeakers = false } = {}) {
-    const { rawSpeaker, rawExpr } = parseLiveHead(head);
+function resolveLiveSpeakerMeta(head, tag, { speakers = {}, names = {}, aliases = {}, silenced = [], writeForPlayer = false, newSpeakers = false, establishedNames = [] } = {}) {
+    const { rawSpeaker, rawExpr } = parseSpeakerHead(head);
     const expression = resolveExpression(rawExpr);
     if (tag === 'aside' && !rawSpeaker) {
         const gmExpr = rawExpr ? resolveExpression(rawExpr, '') : '';
@@ -153,7 +139,9 @@ function resolveLiveSpeakerMeta(head, tag, { speakers = {}, names = {}, aliases 
     }
     if (hasMember(silenced, speaker)) return null;
     const known = lookupMap(speakersObj, speaker) ?? null;
-    const newcomer = !known && newSpeakers && tag !== 'aside' ? newSpeakerOf(rawSpeaker) : null;
+    const newcomer = !known && newSpeakers && tag !== 'aside'
+        ? newSpeakerOf(rawSpeaker, { speakers: speakersObj, establishedNames })
+        : null;
     if (newcomer) return { tag: 'say', speaker: newcomer.id, speakerName: newcomer.name, expression };
     if (!known) {
         if (tag === 'aside') {
@@ -365,6 +353,7 @@ export function createStoryStreamParser({
     silenced = [],
     writeForPlayer = false,
     newSpeakers = false,
+    establishedNames = [],
     epilogue = false,
     onEvent = () => {},
 } = {}) {
@@ -465,7 +454,7 @@ export function createStoryStreamParser({
         lastSanitised = sanitised;
         const { beats, prop } = extractLiveBeats(
             sanitised,
-            { speakers, names, aliases, silenced, writeForPlayer, newSpeakers, epilogue },
+            { speakers, names, aliases, silenced, writeForPlayer, newSpeakers, establishedNames, epilogue },
             pieceIndex,
             startBeatIndex,
         );
@@ -542,7 +531,7 @@ export function createStoryStreamParser({
         if (lastSanitised) {
             const { prop } = extractLiveBeats(
                 lastSanitised,
-                { speakers, names, aliases, silenced, writeForPlayer, newSpeakers, epilogue },
+                { speakers, names, aliases, silenced, writeForPlayer, newSpeakers, establishedNames, epilogue },
                 pieceIndex,
                 startBeatIndex,
                 { flushFinal: true },
@@ -598,7 +587,7 @@ export function createStoryStreamParser({
             const speakerName = speaker
                 ? (speaker === 'pc'
                     ? (lookupMap(nameMap, 'pc') || lookupMap(nameMap, 'player') || 'You')
-                    : (lookupMap(nameMap, speaker) || speaker))
+                    : (lookupMap(nameMap, speaker) || line.speakerName || lookupMap(speakers, speaker)?.name || speaker))
                 : '';
             const tag = line.tag || 'narrate';
             return {

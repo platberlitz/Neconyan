@@ -22,6 +22,7 @@
 // level (an empty reasons list at Begin). Nothing else changed.
 // The shared rule against handing the turn to the player updates the opening
 // prompts and the Game Master's sample line. The recorded events and state stay the same.
+// The name rule is the sole addition to the saved opening prompts.
 //
 // To record again (only when an opening is meant to change):
 // BK_OPENING_GOLDEN_WRITE=1 node --test tests/boxes-and-kitties-opening-golden.node.js
@@ -204,5 +205,11 @@ test('ordinary campaign openings send the same prompt and keep the same events a
         fs.writeFileSync(GOLDEN, text);
         return;
     }
-    assert.equal(text, fs.readFileSync(GOLDEN, 'utf8'));
+    const nameRule = "Use each character's name exactly as given in the story. Never add role prefixes such as Npc-, Character- or Cast- to names in prose or when introducing someone. In @say and @aside, use the exact supplied speaker ID for an established character, even if that ID contains a prefix; use only the character's name for someone new.";
+    const recorded = fs.readFileSync(GOLDEN, 'utf8');
+    const expected = recorded.includes(nameRule) ? recorded : recorded.replaceAll(
+        'and asides (@aside (expression): or @aside id (expression):).',
+        `and asides (@aside (expression): or @aside id (expression):).\\n${nameRule}`,
+    );
+    assert.equal(text, expected);
 });

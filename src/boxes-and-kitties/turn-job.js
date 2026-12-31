@@ -58,7 +58,13 @@ function registerRules(loaded, state) {
     return {
         tier: frozen.tier,
         act: state.act ?? 1,
-        taken: [...cast.map(person => person?.name), frozen.persona?.name, frozen.gm?.displayName ?? frozen.gm?.name].filter(Boolean),
+        taken: [
+            ...cast.map(person => person?.name),
+            ...(loaded.cast?.members ?? []).map(person => person.name),
+            ...Object.values(state.party?.members ?? {}).map(person => person.name),
+            loaded.persona?.name ?? frozen.persona?.name,
+            frozen.gm?.displayName ?? frozen.gm?.name,
+        ].filter(Boolean),
     };
 }
 
@@ -558,6 +564,7 @@ function makeStreamParser(options, ctx, { pieceIndex = 0, startBeatIndex = 0, ho
         silenced: ctx?.silenced,
         writeForPlayer: Boolean(ctx?.writeForPlayer),
         newSpeakers: ctx?.newSpeakers === true,
+        establishedNames: ctx?.establishedNames,
         epilogue,
         onEvent: event => options.onStoryEvent?.(event),
     });
