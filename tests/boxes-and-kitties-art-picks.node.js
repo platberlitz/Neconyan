@@ -12,6 +12,7 @@ import { artPacksRoot, artTesting, chapterDir, PACK_RECEIPT_FILE } from '../src/
 import artPickModule from '../src/boxes-and-kitties/modules/art-pick.js';
 import { beginCampaign, getCampaign, listCampaignArtAssets, listCampaignArtJobs, rememberDirectories, setTable, testing, getSettings, putSettings } from '../src/boxes-and-kitties/service.js';
 import { readAccountArtSettings } from '../src/boxes-and-kitties/store/art-settings.js';
+import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 
 const TINY_PNG = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -307,23 +308,24 @@ test('global art settings reject malformed booleans and keep separate kinds and 
 });
 
 test('malformed saved art settings never opt into spending and accounts stay isolated', async t => {
-    const { accountRoot } = makeAccount(t);
-    const secondRoot = path.join(accountRoot, 'second-user');
+    const { accountRoot, dataRoot } = makeAccount(t);
+    const secondRoot = path.join(dataRoot, 'second-user');
     fs.mkdirSync(secondRoot, { recursive: true });
-    fs.writeFileSync(path.join(accountRoot, 'settings.json'), JSON.stringify({
+    fs.mkdirSync(featureRoot(accountRoot), { recursive: true });
+    fs.writeFileSync(path.join(featureRoot(accountRoot), 'settings.json'), JSON.stringify({
         schema: 'bk.settings/1',
         revision: 0,
-        values: { useArtPacks: 'false', openingArt: 'false', autoArt: { backgrounds: 'false', sprites: 'true', limit: 4 } },
+        values: { useArtPacks: 'false', openingArt: 'true', autoArt: { backgrounds: 'true', sprites: 'true', limit: '3' } },
     }));
-    const parsed = readAccountArtSettings(accountRoot);
+    const parsed = readAccountArtSettings(featureRoot(accountRoot));
     assert.equal(parsed.useArtPacks, true);
     assert.equal(parsed.openingArt, false);
     assert.deepEqual(parsed.autoArt, { backgrounds: false, sprites: false, limit: 4 });
     const updated = await getSettings(secondRoot);
     await putSettings(secondRoot, { revision: updated.revision, patch: { useArtPacks: false, openingArt: true, autoArt: { backgrounds: true, sprites: false, limit: 2 } } });
-    const other = readAccountArtSettings(secondRoot);
+    const other = readAccountArtSettings(featureRoot(secondRoot));
     assert.deepEqual(other, { useArtPacks: false, openingArt: true, autoArt: { backgrounds: true, sprites: false, limit: 2 } });
-    assert.deepEqual(readAccountArtSettings(accountRoot), { useArtPacks: true, openingArt: false, autoArt: { backgrounds: false, sprites: false, limit: 4 } });
+    assert.deepEqual(readAccountArtSettings(featureRoot(accountRoot)), { useArtPacks: true, openingArt: false, autoArt: { backgrounds: false, sprites: false, limit: 4 } });
 });
 
 test('old saves follow global art switches while explicit legacy campaigns keep their choices', async t => {
