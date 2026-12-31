@@ -463,10 +463,19 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
                 prior?.cancel();
                 sprite.style.translate = to;
                 if (carried && carried !== to && !calm() && typeof sprite.animate === 'function') {
-                    glides.set(sprite, sprite.animate([{ translate: carried }, { translate: to }], {
+                    const glide = sprite.animate([{ translate: carried }, { translate: to }], {
                         duration: 240,
                         easing: getComputedStyle(stage).getPropertyValue('--bk-ease').trim() || 'ease',
-                    }));
+                    });
+                    glides.set(sprite, glide);
+                    const settle = () => {
+                        if (glide.playState !== 'idle') glide.cancel();
+                        if (glides.get(sprite) === glide) glides.delete(sprite);
+                    };
+                    glide.addEventListener('finish', settle);
+                    glide.addEventListener('cancel', () => {
+                        if (glides.get(sprite) === glide) glides.delete(sprite);
+                    });
                 }
             }
             at[1] -= lift;
