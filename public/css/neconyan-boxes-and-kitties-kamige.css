@@ -79,9 +79,11 @@
   #bk-root[data-bk-kind='kamige'] .bk-tabs .bk-tab:not([hidden]) { position: relative; flex-direction: column; gap: 0.125rem; padding: 0.25rem 0; font-size: 0.75rem; }
 }
 
-/* The strip keeps its art badge; it shrinks before the chapter and turn do. */
+/* The strip keeps its art badge, wrapping it below the controls only when it cannot fit in full. */
 @media (max-width: 768px) {
-  #bk-root[data-bk-kind='kamige'] .bk-topbar > [data-bk-art-progress] { flex: 0 1 auto; min-width: 0; max-width: 7rem; padding-inline: 0.375rem; font-size: 0.6875rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar > [data-bk-art-progress] { flex: 0 0 auto; max-width: 100%; padding-inline: 0.375rem; font-size: 0.6875rem; white-space: nowrap; }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar[data-bk-badge-wrap] > [data-bk-art-progress] { flex: 0 0 100%; order: 1; white-space: normal; }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar[data-bk-badge-wrap] .bk-topbar-titles { min-width: 0; }
   #bk-root[data-bk-kind='kamige'] .bk-topbar-titles { min-width: min-content; }
   #bk-root .bk-plaque.bk-plaque-plain { min-height: 3.5rem; }
   /* A question with four answers fits above the page buttons. */

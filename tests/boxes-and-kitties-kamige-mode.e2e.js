@@ -1,7 +1,7 @@
 /* global document, localStorage, window, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, assertArtBadgeUnclipped, assertArtBadgeUnclippedAtLargeText, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
 import { atRest, closeStageCard, follow, openKamige, phase, playOne, scrollCue, scrollsOn, settled, setupCue, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Kamige Maker (milestone V3): the sixth mode opens its own Hall, and chapter one of both bundled
@@ -90,6 +90,8 @@ for (const phone of [true, false]) {
         test.setTimeout(240000);
         let pending = 2;
         const { page } = await openAccount(app, { phone });
+        // The mock only changes campaign snapshots, so read them through polling instead of the live stream.
+        await page.evaluate(() => { window.EventSource = undefined; });
         await page.route(url => /\/api\/boxes-and-kitties\/campaigns\/[^/]+$/.test(url.pathname), async route => {
             if (route.request().method() !== 'GET') return route.continue();
             const response = await route.fetch();
@@ -112,25 +114,12 @@ for (const phone of [true, false]) {
         const badge = page.locator(`${ROOT} .bk-topbar [data-bk-art-progress]`);
         await expect(badge).toBeVisible({ timeout: 8000 });
         await expect(badge).toHaveText('Drawing art (2)');
-        const fit = await page.evaluate(() => {
-            const bar = document.querySelector('#bk-root .bk-topbar');
-            const badgeBox = bar.querySelector('[data-bk-art-progress]').getBoundingClientRect();
-            const menu = bar.querySelector('.bk-menu-button').getBoundingClientRect();
-            return {
-                docOverflowX: document.documentElement.scrollWidth - window.innerWidth,
-                barOverflowX: bar.scrollWidth - bar.clientWidth,
-                badgeInside: badgeBox.left >= 0 && badgeBox.right <= window.innerWidth && badgeBox.top >= 0 && badgeBox.bottom <= bar.getBoundingClientRect().bottom + 1,
-                menuRight: Math.round(menu.right),
-                width: window.innerWidth,
-                badgeWidth: Math.round(badgeBox.width),
-            };
-        });
-        expect(fit.docOverflowX).toBeLessThanOrEqual(0);
-        expect(fit.barOverflowX).toBeLessThanOrEqual(0);
-        expect(fit.menuRight).toBeLessThanOrEqual(fit.width);
-        expect(fit.badgeInside).toBe(true);
+        const fit = await assertArtBadgeUnclipped(page, 'Drawing art (2)');
         expect(fit.badgeWidth).toBeGreaterThan(24);
         await screenshot(page, info, `kamige-art-progress-${size}`);
+        const large = await assertArtBadgeUnclippedAtLargeText(page, 'Drawing art (2)', { expectWrapped: phone });
+        expect(parseFloat(large.fontSize)).toBeGreaterThan(14);
+        await assertArtBadgeUnclipped(page, 'Drawing art (2)');
         pending = 3;
         await page.evaluate(() => window.dispatchEvent(new Event('online')));
         await expect(badge).toHaveText('Drawing art (3)', { timeout: 8000 });

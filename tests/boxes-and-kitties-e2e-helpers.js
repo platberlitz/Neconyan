@@ -1,4 +1,4 @@
-/* global document, getComputedStyle, innerWidth, matchMedia, window */
+/* global document, getComputedStyle, innerWidth, matchMedia, requestAnimationFrame, window */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -647,4 +647,83 @@ export async function settle(page) {
         channel.port1.onmessage = () => resolve();
         channel.port2.postMessage(null);
     })));
+}
+
+/** Checks the visible drawing badge shows its whole label inside the topbar, without clipping or covering controls. */
+export async function assertArtBadgeUnclipped(page, expectedText) {
+    const measure = () => page.evaluate(() => {
+        const badge = document.querySelector('#bk-root .bk-topbar [data-bk-art-progress]');
+        if (!badge) return { visible: false };
+        const bar = badge.closest('.bk-topbar');
+        const view = document.querySelector('#bk-root .bk-table-view');
+        const style = getComputedStyle(badge);
+        const badgeRect = badge.getBoundingClientRect();
+        const barRect = bar.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(badge);
+        const rects = [...range.getClientRects()].map(rect => ({ left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom }));
+        const overlaps = [...bar.querySelectorAll('button, .bk-tier-badge')]
+            .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
+            .filter(node => {
+                const rect = node.getBoundingClientRect();
+                return badgeRect.left < rect.right - 1 && badgeRect.right > rect.left + 1
+                    && badgeRect.top < rect.bottom - 1 && badgeRect.bottom > rect.top + 1;
+            })
+            .map(node => node.className);
+        const inside = rects.length > 0 && rects.every(rect => rect.left >= badgeRect.left - 1 && rect.right <= badgeRect.right + 1
+            && rect.top >= badgeRect.top - 1 && rect.bottom <= badgeRect.bottom + 1
+            && rect.left >= barRect.left - 1 && rect.right <= barRect.right + 1
+            && rect.top >= barRect.top - 1 && rect.bottom <= barRect.bottom + 1);
+        return {
+            visible: badge.getClientRects().length > 0 && style.visibility !== 'hidden' && style.display !== 'none',
+            text: badge.textContent.trim(),
+            rects,
+            inside,
+            overlaps,
+            badgeWidth: Math.round(badgeRect.width),
+            badgeInside: badgeRect.left >= 0 && badgeRect.right <= innerWidth && badgeRect.top >= barRect.top - 1 && badgeRect.bottom <= barRect.bottom + 1,
+            docOverflowX: document.documentElement.scrollWidth - innerWidth,
+            viewWidth: view ? Math.round(view.getBoundingClientRect().width) : null,
+            viewOverflowX: view ? view.scrollWidth - view.clientWidth : 0,
+            barOverflowX: bar.scrollWidth - bar.clientWidth,
+            barOverflowY: bar.scrollHeight - bar.clientHeight,
+            scrollOverflowX: badge.scrollWidth - badge.clientWidth,
+            scrollOverflowY: badge.scrollHeight - badge.clientHeight,
+            textOverflow: style.textOverflow,
+            fontSize: style.fontSize,
+            menuRight: Math.round(bar.querySelector('.bk-menu-button').getBoundingClientRect().right),
+            width: innerWidth,
+            wrapped: bar.hasAttribute('data-bk-badge-wrap'),
+        };
+    });
+    const fit = await measure();
+    const detail = JSON.stringify(fit);
+    expect(fit.visible, detail).toBe(true);
+    expect(fit.text, detail).toBe(expectedText);
+    expect(fit.inside, detail).toBe(true);
+    expect(fit.badgeInside, detail).toBe(true);
+    expect(fit.overlaps, detail).toEqual([]);
+    expect(fit.docOverflowX, detail).toBeLessThanOrEqual(0);
+    expect(fit.viewOverflowX, detail).toBeLessThanOrEqual(0);
+    expect(fit.barOverflowX, detail).toBeLessThanOrEqual(0);
+    expect(fit.barOverflowY, detail).toBeLessThanOrEqual(0);
+    expect(fit.scrollOverflowX, detail).toBeLessThanOrEqual(0);
+    expect(fit.scrollOverflowY, detail).toBeLessThanOrEqual(0);
+    expect(fit.textOverflow, detail).not.toBe('ellipsis');
+    expect(fit.menuRight, detail).toBeLessThanOrEqual(fit.width);
+    return fit;
+}
+
+export async function assertArtBadgeUnclippedAtLargeText(page, expectedText, { expectWrapped = false } = {}) {
+    await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    try {
+        const fit = await assertArtBadgeUnclipped(page, expectedText);
+        expect(parseFloat(fit.fontSize), JSON.stringify(fit)).toBeGreaterThan(14);
+        if (expectWrapped) expect(fit.wrapped, JSON.stringify(fit)).toBe(true);
+        return fit;
+    } finally {
+        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
 }

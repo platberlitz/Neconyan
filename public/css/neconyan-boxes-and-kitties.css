@@ -1,5 +1,4 @@
-/* Boxes & Kitties: lazy sheet, loaded when the mode opens. Every selector starts at #bk-root or body.bk-open.
-   Token contract bk-css/1: surfaces, ink and lines, shape, reading, stage and atmosphere, all declared on #bk-root. */
+/* Boxes & Kitties: lazy sheet, loaded when the mode opens. Token contract bk-css/1 lives on #bk-root. */
 @font-face { font-family: 'Literata'; font-style: normal; font-weight: 400 600; font-display: swap; src: url('../webfonts/Literata/Literata-Latin.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'Literata'; font-style: italic; font-weight: 400; font-display: swap; src: url('../webfonts/Literata/Literata-Italic-Latin.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 body.bk-open.neconyan #sheld, body.bk-open #sheld { display: none; }
@@ -656,6 +655,8 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
   #bk-root .bk-setup-body { padding: 1rem; }
   #bk-root :is(.bk-options, .bk-gm-characters, .bk-persona-picker) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #bk-root .bk-topbar { gap: .375rem; padding-inline: .25rem .5rem; }
+  #bk-root .bk-topbar[data-bk-badge-wrap]{display:grid;grid-template-columns:auto minmax(0,1fr) repeat(4,auto);height:auto}
+  #bk-root .bk-topbar[data-bk-badge-wrap]>[data-bk-art-progress]{grid-column:1/-1;order:1;justify-content:center;white-space:normal;text-align:center}
   #bk-root .bk-topbar-title { font-size: 1rem; }
   #bk-root .bk-topbar-clocks { display: none; }
   #bk-root .bk-tier-badge { min-height: 1.625rem; padding-inline: .5rem; font-size: .75rem; white-space: nowrap; }
@@ -1117,7 +1118,6 @@ body.reduced-motion #bk-root .bk-story-flag .bk-studio-flag-knob::after, body.re
 #bk-root .bk-storyteller-notice-more { display: none; }
 /* Too narrow for two columns: the sheet goes below the story */
 @container (width <= 795px) {
-  /* Below the story the sheet has nothing to stick beside, so it never lies over the pager. */
   #bk-root:is([data-bk-layout='casebook-column'], [data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='nvl-overlay']) .bk-right-inner { position: static; }
   #bk-root:is([data-bk-layout='casebook-column'], [data-bk-layout='phantom-stage'], [data-bk-layout='pantheon-plaque'], [data-bk-layout='nvl-overlay']) .bk-table { --bk-cols: minmax(0, 1fr); --bk-tall: none; --bk-over: 0; }
   #bk-root[data-bk-layout][data-bk-mode='battle'] .bk-left { contain: none; }

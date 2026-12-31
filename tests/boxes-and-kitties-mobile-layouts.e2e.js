@@ -6,7 +6,7 @@ import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, goToChoicesPage, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
+    ROOT, assertArtBadgeUnclipped, assertArtBadgeUnclippedAtLargeText, beginCampaign, goToChoicesPage, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 const PHONE_GAME_PRESETS = [
@@ -732,6 +732,8 @@ for (const phone of [true, false]) {
     test(`${phone ? 'phone' : 'desktop'} table stays inside the screen while art is drawing`, async ({ app }, info) => {
         test.setTimeout(phone ? 420000 : 240000);
         const { page } = await openAccount(app, { phone });
+        // The mock only changes campaign snapshots, so read them through polling instead of the live stream.
+        await page.evaluate(() => { window.EventSource = undefined; });
         let pending = 2;
         await page.route(url => /\/api\/boxes-and-kitties\/campaigns\/[^/]+$/.test(url.pathname), async route => {
             if (route.request().method() !== 'GET') return route.continue();
@@ -748,19 +750,7 @@ for (const phone of [true, false]) {
             await pickPresetAndReturn(page, phone, preset);
             await expect(badge).toBeVisible();
             await expect(badge).toHaveText('Drawing art (2)');
-            const fit = await page.evaluate(() => {
-                const view = document.querySelector('#bk-root .bk-table-view');
-                const bar = view.querySelector('.bk-topbar');
-                const menu = bar.querySelector('.bk-menu-button').getBoundingClientRect();
-                return {
-                    docOverflowX: document.documentElement.scrollWidth - innerWidth,
-                    viewWidth: Math.round(view.getBoundingClientRect().width),
-                    viewOverflowX: view.scrollWidth - view.clientWidth,
-                    barOverflowX: bar.scrollWidth - bar.clientWidth,
-                    menuRight: Math.round(menu.right),
-                    width: innerWidth,
-                };
-            });
+            const fit = await assertArtBadgeUnclipped(page, 'Drawing art (2)');
             const detail = `${preset} ${JSON.stringify(fit)}`;
             expect(fit.docOverflowX, detail).toBeLessThanOrEqual(0);
             expect(fit.viewOverflowX, detail).toBeLessThanOrEqual(0);
@@ -771,6 +761,9 @@ for (const phone of [true, false]) {
         pending = 3;
         await page.evaluate(() => window.dispatchEvent(new Event('online')));
         await expect(badge).toHaveText('Drawing art (3)', { timeout: 8000 });
+        const large = await assertArtBadgeUnclippedAtLargeText(page, 'Drawing art (3)', { expectWrapped: phone });
+        expect(parseFloat(large.fontSize)).toBeGreaterThan(14);
+        await assertArtBadgeUnclipped(page, 'Drawing art (3)');
         pending = 0;
         await page.evaluate(() => window.dispatchEvent(new Event('online')));
         await expect(badge).toBeHidden({ timeout: 8000 });
