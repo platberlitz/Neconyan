@@ -1,5 +1,5 @@
 import { publicKamigeEffects } from '../rules/kamige.js';
-import { publicKamige } from './public-kamige.js';
+import { publicDecisionWords, publicKamige } from './public-kamige.js';
 import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
 import { canonicalNpcName, stripNpcNamePrefix } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
@@ -561,7 +561,13 @@ function publicPersona(campaignId, persona) {
  */
 export function publicCampaign(campaign, world, state, persona = null, assets = null, cast = null, { partyWriting } = {}) {
     const choosing = state.phase === 'awaiting-choice';
-    const offered = choosing ? (state.choices?.offered ?? []).map(publicChoice) : [];
+    const currentPlace = locationName(world, state.scene?.location);
+    const decisionWords = choosing ? publicDecisionWords(state, world, id => locationName(world, id)) : null;
+    const offered = choosing ? (state.choices?.offered ?? []).map(choice => {
+        const view = publicChoice(choice);
+        view.text = decisionWords?.labels?.get(choice.decision?.option) ?? view.text;
+        return view;
+    }) : [];
     const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
     const leads = choosing ? (state.choices?.leads ?? []).map(publicChoice) : [];
     const people = { cast, gm: campaign.frozen?.gm };
@@ -572,7 +578,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const adventure = publicAdventure(state, world, people);
     const trade = publicTrade(state, world);
     const kamige = publicKamige(state, world, {
-        exact: state.table?.exactMeters === true, tierId: campaign.frozen?.tier, cast, telling: campaign.id, writing: partyWriting,
+        exact: state.table?.exactMeters === true, tierId: campaign.frozen?.tier, cast, telling: campaign.id, writing: partyWriting, decisionWords,
     });
     const lengthId = effectiveLengthId(state, campaign);
     const limits = effectiveLimits(state, campaign);
@@ -618,7 +624,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             scene: {
                 title: text(state.scene?.title),
                 location: state.scene?.location ?? null,
-                locationName: locationName(world, state.scene?.location),
+                locationName: currentPlace,
                 artCue: state.scene?.artCue ?? null,
             },
             npcs: publicNpcs(state, world, campaign.art),

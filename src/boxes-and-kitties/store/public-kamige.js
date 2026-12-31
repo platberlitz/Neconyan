@@ -5,9 +5,11 @@
 
 import { currentStage, driftOf, hasLeft, isComplicated, nextStage } from '../rules/bonds.js';
 import { currentScene, systemOn } from '../rules/kamige.js';
+import { recoveredMakerMenu } from '../rules/maker-menu-words.js';
 import { isSevered } from '../rules/meters.js';
 import { publicPartyChat } from '../rules/party-chat.js';
-import { SOLO, isUnlocked } from '../rules/routes.js';
+import { SOLO, decisionsOf, isUnlocked } from '../rules/routes.js';
+import { scripted } from '../rules/script.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { finalHearingWarning, knownPeople, openHints, runningHearing, unsettledIn } from '../rules/testimony.js';
 
@@ -165,12 +167,63 @@ function closedBehind(kamige, routes, npc) {
     return routes.filter(entry => entry.npc !== SOLO && route.opensAfter.routes.includes(entry.id)).map(entry => entry.npc);
 }
 
+/** The decisions the player actually answered, even if they have talked since. */
+function* answeredDecisions(state, world, current) {
+    const story = world.sealed.kamige;
+    const { chose, past } = state.kamige;
+    for (const id of [current.id, ...past.slice().reverse()]) {
+        const scene = id === current.id ? current : story.chart.scenes.find(entry => entry.id === id);
+        if (!scene) continue;
+        for (const decision of decisionsOf(story, scene).slice().reverse()) {
+            const answer = decision.options.find(option => option.id === chose[decision.id]);
+            if (answer) yield { scene, decision, answer };
+        }
+    }
+}
+
+const wordsKey = words => words.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * Give repeated menu copy its current situation at the public boundary. The
+ * saved cards, scripts and choice history keep the original authored words.
+ */
+export function publicDecisionWords(state, world, nameOfPlace) {
+    const asked = state.phase === 'awaiting-choice' ? state.choices?.decision : null;
+    const current = asked && currentScene(state, world);
+    if (!current || current.kind === 'route-lock') return null;
+    const recovered = recoveredMakerMenu(world, current.id, asked.id);
+    if (recovered) return recovered;
+    // Written scenes can deliberately repeat their exact lines and cues.
+    if (scripted(state, world)) return null;
+    const history = answeredDecisions(state, world, current);
+    const previous = history.next().value;
+    if (!previous || previous.decision.id === asked.id
+        || recoveredMakerMenu(world, previous.scene.id, previous.decision.id)) return null;
+
+    const cards = state.choices.offered.filter(card => card.kind === 'decision' && card.decision?.decision === asked.id);
+    const earlier = new Set(previous.decision.options.map(option => wordsKey(option.label)));
+    const repeated = cards.filter(card => earlier.has(wordsKey(card.text)));
+    const sameQuestion = wordsKey(previous.decision.prompt) === wordsKey(asked.prompt);
+    if (!repeated.length || (!sameQuestion && repeated.length !== cards.length)) return null;
+
+    const before = history.next().value;
+    const answer = previous.answer.label;
+    const choseSameAgain = before && wordsKey(before.answer.label) === wordsKey(answer);
+    const place = nameOfPlace(current.place);
+    const prompt = [
+        choseSameAgain ? `You've chosen '${answer}' more than once.` : `Last time you chose '${answer}'.`,
+        place && current.place !== previous.scene.place ? `You are now at ${place}.` : '',
+        asked.prompt,
+    ].filter(Boolean).join(' ');
+    return { prompt };
+}
+
 /**
  * @param {object} state
  * @param {object} world the full world, read here and never passed on
- * @param {{exact?: boolean, tierId?: string, cast?: object|null, writing?: function}} [options] `exact` shows the figures themselves
+ * @param {{exact?: boolean, tierId?: string, cast?: object|null, telling?: string, writing?: function, decisionWords?: object|null}} [options] `exact` shows the figures themselves
  */
-export function publicKamige(state, world, { exact = false, tierId = null, cast = null, telling, writing } = {}) {
+export function publicKamige(state, world, { exact = false, tierId = null, cast = null, telling, writing, decisionWords } = {}) {
     const kamige = state.kamige;
     if (!kamige) return null;
     const scene = currentScene(state, world);
@@ -196,7 +249,7 @@ export function publicKamige(state, world, { exact = false, tierId = null, cast 
             place: scene.place,
             present: (scene.present ?? []).filter(npc => state.npcs?.[npc] && state.npcs[npc].alive !== false),
         } : null,
-        decision: asked ? { prompt: asked.prompt } : null,
+        decision: asked ? { prompt: decisionWords?.prompt ?? asked.prompt } : null,
         testimony: publicTestimony(state, world, scene),
         deduction: scene && state.phase === 'awaiting-choice' ? publicDeduction(state, world, scene) : null,
         verdict: publicVerdict(state, world),

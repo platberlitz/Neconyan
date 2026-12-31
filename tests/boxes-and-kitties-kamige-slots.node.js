@@ -5,15 +5,19 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { choose, turnJob } from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { listLiveCampaignIds } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { armCrash, disarmCrashes } from '../src/boxes-and-kitties/store/crash-points.js';
 import { archiveRoot, kamigeHeldDir, kamigeLoadDir, kamigeSlotsDir, readRecordPath } from '../src/boxes-and-kitties/store/paths.js';
+import { publicCampaign, publicChoice } from '../src/boxes-and-kitties/store/public.js';
 import { readReading } from '../src/boxes-and-kitties/store/reading.js';
 import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
 import { MANUAL_SLOTS, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, slotsNotice, summarizeSlots } from '../src/boxes-and-kitties/store/save-slots.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
-import { playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
+import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
+import { kamigeSkeleton } from '../src/boxes-and-kitties/worldgen/kamige.js';
+import { kamigeWorld, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
 import { player } from './boxes-and-kitties-kamige-reader.js';
 import { beginStored, openRun } from './boxes-and-kitties-kamige-stored.js';
 import { AT, makeAccount } from './boxes-and-kitties-store-fixture.js';
@@ -279,6 +283,164 @@ describe('Saving and loading a kamige', () => {
         assert.equal(again.id, once.id);
         assert.equal(again.idempotent, true);
         assert.deepEqual(listLiveCampaignIds(account.root), [once.id]);
+    });
+
+    async function playRepeatedChoices(t, script, picked) {
+        const account = makeAccount(t);
+        const world = kamigeWorld();
+        world.checks = { ...world.checks, source: 'build' };
+        const story = world.sealed.kamige;
+        const { scenes } = story.chart;
+        const path = ['c1s1', 'c1s2a', 'c1s3', 'c1s4'].map(id => scenes.find(scene => scene.id === id));
+        const prompt = 'How do you respond?';
+        const changedPrompt = script === 'ahead' ? 'What do you do now?' : prompt;
+        const labels = ['Stay by the lantern', 'Tell the truth', 'Make a scene'];
+        story.script = script;
+        if (script === 'ahead') story.scripts = { scenes: {} };
+        for (const [index, scene] of path.entries()) {
+            scene.title = ['The torn letter', 'The empty desk', 'The locked window', 'The last lantern'][index];
+            scene.place = path[0].place;
+            scene.present = path[0].present;
+            scene.required = [];
+            scene.checked = [];
+            story.talks[scene.id] = index === 1 ? [{
+                id: 'lantern-talk', npc: scene.present[0], kind: 'ask', label: 'Ask about the lantern', gist: 'The lantern is warm.', effects: [],
+            }] : [];
+            const decision = scene.decisions[0] ?? structuredClone(path[0].decisions[0]);
+            scene.decisions = [{ ...decision, id: `${scene.id}-ask`, prompt: index === 2 ? changedPrompt : prompt }];
+            for (const [n, option] of decision.options.entries()) option.label = labels[n];
+            if (script === 'ahead') {
+                story.scripts.scenes[scene.id] = { lines: [{ tag: 'narrate', text: `The next page is '${scene.title}'.` }] };
+            }
+        }
+        const visible = run => {
+            const { kamige, choices } = publicCampaign(run.campaign, run.world, run.state).state;
+            return { prompt: kamige.decision.prompt, cards: choices.offered };
+        };
+        let run = beginStored(account, 'test-live-story', { world });
+        const made = {};
+        const menus = [
+            { prompt, labels },
+            { prompt: script === 'live' ? `Last time you chose '${labels[0]}'. ${prompt}` : prompt, labels },
+            script === 'live'
+                ? { prompt: `You've chosen '${labels[0]}' more than once. ${prompt}`, labels }
+                : { prompt: changedPrompt, labels },
+        ];
+        for (const [index, scene] of path.slice(0, 3).entries()) {
+            if (index === 1) {
+                const pending = visible(run);
+                const talk = publicCampaign(run.campaign, run.world, run.state).state.choices.talks[0];
+                press(run, talk);
+                press(run, run.state.choices.offered.find(card => card.kind === 'leave'));
+                const resumed = visible(run);
+                assert.equal(resumed.prompt, pending.prompt);
+                assert.deepEqual(resumed.cards.map(card => card.text), pending.cards.map(card => card.text));
+                assert.equal(run.state.kamige.scene.id, scene.id);
+                assert.deepEqual(run.state.kamige.chose, made);
+            }
+            const { state } = run;
+            assert.equal(state.kamige.scene.id, scene.id);
+            assert.deepEqual(state.choices.decision, { id: scene.decisions[0].id, prompt: scene.decisions[0].prompt });
+            const cards = state.choices.offered;
+            const offered = visible(run);
+            assert.deepEqual(offered, {
+                prompt: menus[index].prompt,
+                cards: cards.map((card, n) => ({ ...publicChoice(card), text: menus[index].labels[n] })),
+            });
+            if (index === 1) {
+                await save(account, run, '1');
+                run = openRun(account, (await load(account, run.id, '1')).id);
+                assert.deepEqual(run.state.choices, state.choices);
+                assert.deepEqual(run.state.kamige.chose, made);
+                assert.deepEqual(visible(run), offered);
+            }
+            const choice = offered.cards[picked[index]];
+            const sealed = cards.find(card => card.id === choice.id);
+            made[sealed.decision.decision] = sealed.decision.option;
+            press(run, choice);
+            assert.equal(run.state.turn, state.turn + 1);
+            assert.deepEqual(run.state.kamige.chose, made);
+            assert.equal(run.state.kamige.scene.id, path[index + 1].id);
+            const turn = run.state.turns.at(-1);
+            assert.equal(turn.chosen, choice.id);
+            assert.deepEqual(turn.choiceSets.flatMap(set => set.choices.map(card => card.text)), labels);
+            assert.equal(turn.roll, null);
+            assert.deepEqual(turn.effects.filter(effect => effect.type === 'meter.add'), scene.decisions[0].options[picked[index]].effects);
+            if (script === 'ahead') {
+                assert.equal(turn.narrationSource, 'script');
+                assert.ok(turn.narration.includes(`The next page is '${path[index + 1].title}'.`));
+            } else {
+                assert.ok(turn.narration.includes(sealed.text));
+            }
+        }
+    }
+    it('puts repeat selections in context in a live saved story', t => playRepeatedChoices(t, 'live', [0, 0, 1]));
+    it('preserves deliberate repeats when alternating selections in a saved script', t => playRepeatedChoices(t, 'ahead', [0, 1, 0]));
+
+    it('restores four copied Maker menus in an old save with just one invited person', async t => {
+        const account = makeAccount(t);
+        const world = structuredClone(kamigeWorld());
+        world.checks = { ...world.checks, source: 'build' };
+        const npc = world.sealed.cast.find(person => person.id === 'martin');
+        npc.name = 'Makiri';
+        const place = world.sealed.locations[0];
+        place.name = 'The courtyard';
+        const story = world.sealed.kamige;
+        const stock = kamigeSkeleton({ lengthId: 'short', people: [npc], places: [place.id] });
+        story.chart = stock.chart;
+        story.talks = {};
+        story.bonded = [npc.id];
+        const scenes = stock.chart.scenes.slice(0, 4);
+        const copied = ['Spend the hour with Makiri', 'Spend the hour alone'];
+        for (const scene of scenes) {
+            scene.decisions[0].prompt = 'How do you spend this hour?';
+            for (const [index, option] of scene.decisions[0].options.entries()) option.label = copied[index];
+        }
+        const menus = [
+            ['Whose side do you take?', 'Speak up for Makiri', 'Stay out of it'],
+            ['Who would you like to spend this time with?', 'Ask Makiri to stay and talk', 'Take the time for yourself'],
+            ['Who has your support?', 'Tell Makiri you are on their side', 'Tell them you are staying neutral'],
+            ['How do you weigh in?', 'Make it clear you stand with Makiri', 'Decline to take sides'],
+        ];
+        const visible = run => publicCampaign(run.campaign, run.world, run.state).state;
+        let run = beginStored(account, 'test-live-story', { world });
+        for (const [index, scene] of scenes.entries()) {
+            const decision = scene.decisions[0];
+            const [ask, ...labels] = menus[index];
+            assert.equal(run.state.kamige.scene.id, scene.id);
+            assert.deepEqual(run.state.choices.offered.map(card => card.text), copied);
+            const { choices, kamige } = visible(run);
+            assert.equal(kamige.decision.prompt, `${place.name}. ${ask}`);
+            assert.deepEqual(choices.offered, run.state.choices.offered.map((card, n) => ({ ...publicChoice(card), text: labels[n] })));
+            if (index === 1) {
+                await save(account, run, '1');
+                run = openRun(account, (await load(account, run.id, '1')).id);
+                assert.deepEqual(visible(run).choices.offered, choices.offered);
+                assert.equal(visible(run).kamige.decision.prompt, kamige.decision.prompt);
+            }
+            run.state = run.step(run.state, choose(run.state, run.game, {
+                seq: run.state.seq, choiceId: choices.offered[0].id,
+            }).events);
+            const { events } = turnJob(run.state, run.game);
+            const prompts = [];
+            await narrateJobEvents({
+                loaded: run, events, game: run.game, at: AT, orchestration: 'swift',
+                binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+                generate: async ({ stepNamespace, messages }) => {
+                    if (stepNamespace.endsWith(':narration')) {
+                        prompts.push(messages.map(message => message.content).join('\n'));
+                    }
+                    return { text: '@narrate: Rain ticks against the stone as you weigh your words, then you speak. The gust that had been rattling the courtyard door drops and Makiri pauses to listen.', model: 'mock' };
+                },
+            });
+            assert.deepEqual(prompts.map(prompt => prompt.match(/^# RULING\n([^\n]*)/m)?.[1]), [`The player chose: ${labels[0]}`]);
+            run.state = run.step(run.state, events);
+            assert.equal(run.state.kamige.chose[decision.id], npc.id);
+            const turn = run.state.turns.at(-1);
+            assert.equal(turn.chosen, choices.offered[0].id);
+            assert.ok(turn.narration.includes(labels[0]));
+            assert.deepEqual(turn.effects.filter(effect => effect.type === 'meter.add'), decision.options[0].effects);
+        }
     });
 
     it('keeps an ending that was reached, and no last place', async t => {

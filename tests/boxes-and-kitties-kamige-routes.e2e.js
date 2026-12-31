@@ -2,12 +2,10 @@
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, chooseBest, contrastProblems, goToChoicesPage, layoutProblems, openAccount, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, chooseBest, contrastProblems, goToChoice, goToChoicesPage, layoutProblems, openAccount, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, expectWrittenEnding, faceAndWords, follow, lastRoll, openKamige, phase, playOne, settled, turnTo } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Routes (milestone V6): free time, the choice that decides whose story is followed, and the ending of that story.
-
-test.describe.configure({ mode: 'serial' });
 
 const TOBY = 'tobias-toby-penhallow';
 const { kamige: STORY, words: { places: { places: PLACES } } } = JSON.parse(fs.readFileSync(new URL('../default/content/boxes-and-kitties/kamige/kneading-you.json', import.meta.url), 'utf8'));
@@ -21,6 +19,7 @@ const WORTH = new Map(STORY.chart.scenes.flatMap(scene => scene.decisions ?? [])
 ]));
 
 const CHOICES = `${ROOT} .bk-page--choices`;
+const ACTIVE_CHOICES = `${CHOICES}[data-bk-active="true"]`;
 const ANSWER = `${CHOICES} .bk-plaque-plain[data-bk-kind="decision"]:not([disabled])`;
 
 /** The words each heart event of Toby's opens with. */
@@ -37,7 +36,9 @@ async function turnToStart(page, phone) {
 async function answerForToby(page, phone) {
     const labels = (await page.locator(ANSWER).allInnerTexts()).map(text => text.trim());
     const worth = labels.map(label => WORTH.get(label) ?? 0);
-    return press(page, page.locator(ANSWER).nth(worth.indexOf(Math.max(...worth))), phone);
+    const answer = page.locator(ANSWER).nth(worth.indexOf(Math.max(...worth)));
+    await goToChoice(page, answer, phone);
+    return press(page, answer, phone);
 }
 
 for (const phone of [true, false]) {
@@ -80,9 +81,11 @@ for (const phone of [true, false]) {
             }
             if (asked && scene.kind === 'route-lock' && once('lock')) {
                 expect(route, 'nothing is settled before the answer').toBeNull();
-                await expect(page.locator(CHOICES)).toContainText('This choice decides whose story you follow.');
-                await expect(page.locator(`${CHOICES} .bk-route-closed`)).toHaveText('Noor\'s own story is closed this time.');
-                const covered = await page.locator(CHOICES).evaluate(box => {
+                const active = page.locator(ACTIVE_CHOICES);
+                await expect(active).toContainText('This choice decides whose story you follow.');
+                await expect(active.locator('.bk-route-closed')).toHaveText('Noor\'s own story is closed this time.');
+                await expect(active.locator('[data-bk-kind="decision"]:not([disabled])')).toHaveCount(4);
+                const covered = await active.evaluate(box => {
                     const page = box.getBoundingClientRect();
                     return [...box.querySelectorAll('[data-bk-kind="decision"]')].map(card => card.getBoundingClientRect())
                         .map(card => Math.round(Math.max(page.top - card.top, card.bottom - Math.min(page.bottom, innerHeight)))).filter(px => px > 0);
@@ -113,7 +116,9 @@ for (const phone of [true, false]) {
             if (scene.kind === 'finale') {
                 await lastRoll(page, () => chooseBest(page, phone));
             } else if (asked && await page.locator(OVEN).count() && once('roll')) {
-                await follow(page, () => press(page, page.locator(OVEN), phone));
+                const oven = page.locator(OVEN);
+                await goToChoice(page, oven, phone);
+                await follow(page, () => press(page, oven, phone));
                 await settled(page);
                 await closeStageCard(page, phone);
                 await turnToStart(page, phone);

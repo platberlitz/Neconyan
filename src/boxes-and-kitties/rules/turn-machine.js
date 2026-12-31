@@ -9,6 +9,7 @@ import { PlayError } from './play-error.js';
 import { checkSay } from './speech.js';
 import { freeActionChoiceId, sealFreeAction } from './stakes.js';
 import { buildFreeBattleChoice } from './battle-deck.js';
+import { recoveredMakerCard } from './maker-menu-words.js';
 import {
     actCompletes,
     actCompletionEvents,
@@ -36,6 +37,7 @@ import { canTalkTo, cardName, offeredTalks, startTalk, talkCards, talkChoose, ta
 import { actOnItem } from './items.js';
 import { requireRoom } from './trade.js';
 import { genreFor } from '../content/genres.js';
+import { sanitiseText } from '../prompts/sanitise.js';
 import {
     battleContinues,
     battleJob,
@@ -325,12 +327,16 @@ export function lockedChoice(state) {
 }
 
 /** The sealed ruling for the locked choice, with the action text, for the narrator. */
-export function turnRuling(state) {
-    const choice = lockedChoice(state);
+export function turnRuling(state, world) {
+    const choice = recoveredMakerCard(world, lockedChoice(state));
     const ruling = rulingFrom(state.current, choice);
     if (ruling && choice?.kind === 'talk') {
         // The narrator wraps the conversation up from what was said and how it ended.
         return { ...ruling, action: choice.text ?? '', line: talkSummary(state.adventure?.lastTalk, talkName(choice)) || null };
+    }
+    if (ruling && !ruling.line && choice?.kind === 'decision') {
+        const action = sanitiseText(choice.text, { stripInstructions: true }).replace(/\s+/g, ' ');
+        if (action) return { ...ruling, action, line: `The player chose: ${action}` };
     }
     return ruling ? { ...ruling, action: choice?.text ?? '' } : null;
 }
@@ -777,7 +783,7 @@ export function skip(state, game, input) {
 
 export function templateNarration(state, world = null) {
     const current = state.current;
-    const choice = lockedChoice(state);
+    const choice = recoveredMakerCard(world, lockedChoice(state));
     if (current?.battle) {
         return [battleSummaryLine(current.battle), current.battle.narration].filter(Boolean).join(' ');
     }
