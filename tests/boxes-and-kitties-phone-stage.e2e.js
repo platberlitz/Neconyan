@@ -1468,7 +1468,6 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
             expect(placement.top).toBe('0px');
             expect(placement.translate[0]).toBeCloseTo(placement.x, 1);
             expect(placement.translate[1]).toBeCloseTo(placement.y, 1);
-            expect(placement.properties).toContain('translate');
             expect(placement.properties).not.toContain('inset');
             await box.evaluate(node => { node.style.height = '30%'; });
             await expect(primary).not.toHaveAttribute('data-bk-lifted');

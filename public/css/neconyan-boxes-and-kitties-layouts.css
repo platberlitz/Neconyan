@@ -21,7 +21,7 @@
 #bk-root .bk-actor-slot[data-bk-fit] .bk-actor-sprite { position: absolute; inset: 0 auto auto 0; translate: var(--bk-x) var(--bk-y); width: var(--bk-w); height: auto; max-width: none; max-height: none }
 #bk-root [data-bk-lifted]>.bk-actor-sprite{mask-image:linear-gradient(black var(--bk-fade),transparent var(--bk-foot))}
 #bk-root .bk-actor-slot[data-bk-fit='pending'] { opacity: 0; transition: none }
-#bk-root [data-bk-fit-glide] > .bk-actor-sprite { transition: filter var(--bk-focus-ms) var(--bk-ease), scale var(--bk-focus-ms) var(--bk-ease), translate 240ms var(--bk-ease), width 240ms var(--bk-ease), height 240ms var(--bk-ease) }
+#bk-root [data-bk-fit-glide] > .bk-actor-sprite { transition: filter var(--bk-focus-ms) var(--bk-ease), scale var(--bk-focus-ms) var(--bk-ease), width 240ms var(--bk-ease), height 240ms var(--bk-ease) }
 #bk-root .bk-actor-slot[data-bk-cutout='false'] .bk-actor-sprite { box-sizing: border-box; height: var(--bk-h); object-fit: cover; object-position: 50% 20%; border: 4px solid rgb(243 234 216); border-radius: 6px; rotate: -2deg; background: var(--bk-stage-dark); box-shadow: 0 10px 22px rgb(0 0 0 / 0.55) }
 #bk-root .bk-actor-slot[data-bk-cutout='false'][data-bk-focus='speaking'] .bk-actor-sprite { border-color: var(--neco-ginger) }
 
