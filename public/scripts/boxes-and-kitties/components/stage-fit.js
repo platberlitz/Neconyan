@@ -453,16 +453,16 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const prior = sprite ? glides.get(sprite) : null;
             const moving = d.bkFit === 'head' && placed.get(slot) === who
                 && (!d.bkFitSig.endsWith(`|${lift}`) || prior?.playState === 'running');
-            const from = moving && sprite ? getComputedStyle(sprite).translate : '';
+            const from = moving && sprite?.style ? getComputedStyle(sprite).translate : '';
             if (moving) d.bkFitGlide = '';
             else delete d.bkFitGlide;
             [fit.left, top - lift, fit.width, fit.height].forEach((v, n) => slot.style.setProperty(VARS[n], `${v}px`));
-            if (sprite) {
+            if (sprite?.style) {
                 const to = `${fit.left}px ${top - lift}px`;
                 const carried = from && from !== 'none' ? from : '';
                 prior?.cancel();
                 sprite.style.translate = to;
-                if (carried && carried !== to && !calm()) {
+                if (carried && carried !== to && !calm() && typeof sprite.animate === 'function') {
                     glides.set(sprite, sprite.animate([{ translate: carried }, { translate: to }], {
                         duration: 240,
                         easing: getComputedStyle(stage).getPropertyValue('--bk-ease').trim() || 'ease',
