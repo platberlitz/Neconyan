@@ -24,7 +24,7 @@ import {
     workshopRoster,
     workshopUpload,
 } from '../src/boxes-and-kitties/service.js';
-import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot, libraryDir } from '../src/boxes-and-kitties/store/paths.js';
 
 const PNG = Buffer.from(
@@ -313,8 +313,11 @@ test('campaign Workshop shows already-spoken implicit speakers and keeps unmet r
     useRunner(async args => { calls.push(args); return { bytes: PNG }; });
     const campaign = await begin(root);
     const loaded = loadCampaign(featureRoot(root), campaign.id);
+    const authored = readWorld(loaded.dir).sealed.cast.find(person => person.name === 'Seren Ashbough');
     commitEvents(featureRoot(root), campaign.id, loaded.state, [
         { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'npc-chephren', name: 'Npc-Chephren', implicit: true } },
+        { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'npc-seren-ashbough', name: 'Npc-Seren Ashbough', implicit: true } },
+        { type: 'effects.applied', turn: loaded.state.turn, data: { effects: [{ type: 'npc.disposition', npc: authored.id, delta: 1 }] } },
         { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'unmet', name: 'Unmet Stranger' } },
     ], { campaign: loaded.campaign });
 
@@ -337,6 +340,14 @@ test('campaign Workshop shows already-spoken implicit speakers and keeps unmet r
     assert.equal(after.have, 2, 'saved campaign faces are shown on the implicit speaker row');
     assert.equal(after.faces.neutral.assetId, neutral.asset.id);
     assert.equal(after.faces.smug.assetId, smug.asset.id);
+    const original = await rowOf(root, campaign.id, `cast:${authored.id}`);
+    const duplicate = await rowOf(root, campaign.id, 'cast:npc-seren-ashbough');
+    assert.equal(original.name, 'Seren Ashbough');
+    assert.equal(duplicate.name, 'Npc-Seren Ashbough', 'both saved entries remain distinguishable');
+    const originalPic = await workshopUpload(root, { campaignId: campaign.id, target: original, expression: 'neutral', data: DATA_URL });
+    const duplicatePic = await workshopUpload(root, { campaignId: campaign.id, target: duplicate, expression: 'smug', data: DATA_URL });
+    assert.equal((await rowOf(root, campaign.id, original.base)).faces.neutral.assetId, originalPic.asset.id);
+    assert.equal((await rowOf(root, campaign.id, duplicate.base)).faces.smug.assetId, duplicatePic.asset.id);
     state = loadCampaign(featureRoot(root), campaign.id).state;
     assert.ok(!state.met.includes('npc-chephren'), 'saving sprites does not change met');
     assert.equal(state.register.people['npc-chephren'].name, 'Npc-Chephren', 'the stored identity stays untouched');

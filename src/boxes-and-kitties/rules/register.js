@@ -59,6 +59,13 @@ function sameName(a, b) {
     return text(a, 120).normalize('NFC').toLowerCase() === text(b, 120).normalize('NFC').toLowerCase();
 }
 
+/** The old speech parser generated both this label and its ID from the tagged name. */
+export function legacyImplicitName(person) {
+    if (person?.implicit !== true || !person.id || RESERVED_IDS.has(person.id)) return '';
+    const bare = stripNpcNamePrefix(person.name);
+    return bare && !sameName(bare, person.name) && registerId(person.name) === person.id ? bare : '';
+}
+
 /** Foe numbers for a role, campaign tier and act, straight from the battle tables. */
 export function foeStats(role, { tier = 'alley-cat', act = 1 } = {}) {
     const template = ENEMY_TEMPLATES[FOE_ROLES.has(role) ? role : 'skirmisher'];

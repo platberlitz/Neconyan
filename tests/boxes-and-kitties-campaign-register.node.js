@@ -15,6 +15,7 @@ import { EVENT_TYPES } from '../src/boxes-and-kitties/store/event-types.js';
 import { applyPreview, event } from '../src/boxes-and-kitties/rules/preview.js';
 import { ENEMY_TEMPLATES } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 import { parseNarration, renderLines } from '../src/boxes-and-kitties/prompts/narration-format.js';
+import { baseContext } from '../src/boxes-and-kitties/prompts/context.js';
 import { createStoryStreamParser } from '../src/boxes-and-kitties/story-stream.js';
 
 const SAMPLE = [
@@ -154,4 +155,51 @@ test('Register updates resolve legacy names and introductions cannot duplicate a
     assert.equal(result.register.people['npc-chephren'].name, 'Npc-Chephren');
     assert.equal(result.register.people['npc-chephren'].manner, 'worried');
     assert.equal(result.register.people['anne-marie'].name, 'Anne-Marie');
+});
+
+test('new speech uses the available authored cast over a saved implicit prefix duplicate', () => {
+    const cast = [{ id: 'royal-adviser', name: 'Ahmose' }, { id: 'npc-guard', name: 'Guard' }];
+    const register = emptyCampaignRegister();
+    register.people['npc-ahmose'] = { id: 'npc-ahmose', name: 'Npc-Ahmose', implicit: true };
+    const state = {
+        scene: { npcsPresent: ['npc-ahmose', 'royal-adviser', 'npc-guard'] },
+        npcs: { 'royal-adviser': { alive: true } },
+        bonds: { 'royal-adviser': 4 },
+        assets: { 'cast:royal-adviser': { assetId: 'adviser-art' }, 'cast:npc-ahmose': { assetId: 'legacy-art' } },
+        register,
+    };
+    const stored = structuredClone(state);
+    const ctx = baseContext({ world: { sealed: { cast } }, state });
+    const options = { ...ctx, aliases: ctx.speakerAliases, newSpeakers: true };
+    const source = [
+        '@narrate: The doors swing shut behind the royal adviser.',
+        '@say Npc-Ahmose: We have an hour.',
+        '@say Ahmose: Check the east door.',
+        '@aside Npc-Ahmose (worried): We have less than an hour.',
+        '@say npc-guard: I will check the west door.',
+    ].join('\n');
+    const lines = parseNarration(source, options).lines;
+    const expected = [['say', 'royal-adviser'], ['say', 'royal-adviser'], ['aside', 'royal-adviser'], ['say', 'npc-guard']];
+    const speakersOf = entries => entries.filter(entry => entry.speaker).map(entry => [entry.tag, entry.speaker]);
+    assert.deepEqual(speakersOf(lines), expected);
+    assert.deepEqual(implicitIntroductions(lines, register, ctx.names), []);
+    const events = [];
+    const stream = createStoryStreamParser({ ...options, deltaIntervalMs: 0, onEvent: evt => events.push(evt) });
+    stream.push(source);
+    stream.flush();
+    assert.deepEqual(speakersOf(events.filter(evt => evt.type === 'beat-start')), expected);
+    events.length = 0;
+    stream.emitFinalBeats(lines, { replace: false });
+    assert.deepEqual(speakersOf(events.filter(evt => evt.type === 'beat-start')), expected);
+    assert.deepEqual(state, stored);
+
+    const twin = { id: 'other-adviser', name: 'Ahmose' };
+    const ambiguous = baseContext({ world: { sealed: { cast: [...cast, twin] } }, state: {
+        ...state, scene: { npcsPresent: [...state.scene.npcsPresent, twin.id] },
+    } });
+    assert.equal(ambiguous.speakerAliases['npc-ahmose'], undefined, 'a matching name does not choose between two people');
+    const absent = baseContext({ world: { sealed: { cast } }, state: {
+        ...state, scene: { npcsPresent: ['npc-ahmose'] },
+    } });
+    assert.ok(absent.speakers['npc-ahmose'], 'the saved register actor is retained when no authored match is available');
 });

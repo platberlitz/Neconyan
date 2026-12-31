@@ -20,6 +20,7 @@ import { isCustomWorld } from '../genres.js';
 import { personaModeOf } from '../narrative-policy.js';
 import { resolveSceneCast } from '../scene-cast.js';
 import { resolvePartyCastLink } from '../party-cast-link.js';
+import { legacyImplicitName } from '../rules/register.js';
 import { keepsakeNote, openingDirectionNote } from '../builder/notes.js';
 import { characterSheetText, levelGrowthLine, sheetAtWorkLine } from './character-sheet.js';
 import { generatedNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
@@ -36,6 +37,31 @@ function humanise(key) {
 
 function castById(world) {
     return new Map((world?.sealed?.cast ?? []).map(person => [person.id, person]));
+}
+
+function repairLegacySpeakers({ state, world, cast, speakers, names, aliases }) {
+    const authored = new Set([...(world?.sealed?.cast ?? []), ...(cast?.members ?? [])].map(person => person.id));
+    const technical = new Set([state?.avatar?.id, ...Object.entries(state?.party?.members ?? {})
+        .flatMap(([id, member]) => [id, member.id, member.npcId])]);
+    const byName = value => String(value ?? '').trim().normalize('NFC').toLowerCase();
+    const entries = Object.values(state?.register?.people ?? {});
+    const duplicates = new Map();
+    for (const person of entries) {
+        if (authored.has(person.id) || technical.has(person.id) || Object.hasOwn(aliases, person.id)) continue;
+        const name = legacyImplicitName(person);
+        if (name) duplicates.set(person.id, byName(name));
+    }
+    for (const [id, name] of duplicates) {
+        const matches = Object.keys(speakers).filter(key => !duplicates.has(key) && byName(names[key]) === name);
+        if (matches.length !== 1) continue;
+        const [target] = matches;
+        if (!authored.has(target) || speakers[target].alive === false) continue;
+
+        // Redirect new model speech only. Old beats and assets still use their saved IDs.
+        aliases[id] = target;
+        delete speakers[id];
+        delete names[id];
+    }
 }
 
 function locationName(world, id) {
@@ -616,6 +642,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         if (ally.memberId && ally.memberId !== ally.id) mainAliases[ally.memberId] = ally.id;
     }
     const avatarInfo = avatarSpeech(state);
+    repairLegacySpeakers({ state, world, cast, speakers, names, aliases: mainAliases });
     const personaAliases = personaAliasesFor(pcName, speakers, names, avatarInfo.speakerAliases);
     if (!speakers.pc) {
         speakers.pc = { alive: !isDeath(state) };

@@ -24,6 +24,7 @@ import {
 import { getQigStatus, prepareLibraryQigRequest, qigSettingsOf, readCampaignPersonaPortraitBytes, resolveLibrarySpriteDetails, runCampaignQigProvider } from './art/qig.js';
 import { installedChaptersSet, resolveArtDataRoot } from './art/packs.js';
 import { resolvePartyCastLink } from './party-cast-link.js';
+import { legacyImplicitName } from './rules/register.js';
 import { matchScenarioSprite } from './art/match.js';
 import { canonicalNpcName, stripNpcNamePrefix } from '../../public/scripts/boxes-and-kitties/shared/display-names.js';
 import { applyPromptOverride, promptLimitsFor } from './art/prompt-fit.js';
@@ -315,8 +316,11 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             const legacyName = canonicalNpcName(entry.name, id);
             const name = canonicalNpcName(stripNpcNamePrefix(entry.name || id), id);
             const role = entry.role || '';
+            // Keep separately assigned art accessible and distinguish the old entry from the established cast.
+            const repeatsCast = legacyImplicitName(entry)
+                && [...partyPeople, ...castPeople].some(person => person.name.normalize('NFC').toLowerCase() === name.normalize('NFC').toLowerCase());
             castPeople.push(person(`cast:${id}`, {
-                tag: 'cast', name, role,
+                tag: 'cast', name: repeatsCast ? legacyName : name, role,
                 ...castArt({ id, name, legacyName, role }), autoSave: false,
             }));
         }
