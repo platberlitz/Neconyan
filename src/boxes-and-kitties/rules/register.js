@@ -1,5 +1,5 @@
 import { ACT_HP_FACTOR, BATTLE_TIERS, ENEMY_TEMPLATES } from './tables/battle-v1.js';
-import { speakerDisplayName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
+import { generatedNpcName, stripNpcNamePrefix } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 // The Campaign Register (plan 5.4): the live list of the people, places, foes,
 // clocks, facts and things an own-world campaign has met. The model proposes
@@ -56,7 +56,7 @@ export function registerId(name) {
 }
 
 function sameName(a, b) {
-    return text(a, 120).toLowerCase() === text(b, 120).toLowerCase();
+    return text(a, 120).normalize('NFC').toLowerCase() === text(b, 120).normalize('NFC').toLowerCase();
 }
 
 /** Foe numbers for a role, campaign tier and act, straight from the battle tables. */
@@ -89,12 +89,12 @@ function personFields(data) {
 
 const CHECKS = {
     'npc.introduced'(register, data, ctx) {
-        const name = speakerDisplayName(text(data.name, REGISTER_LIMITS.name));
+        const name = generatedNpcName(text(stripNpcNamePrefix(data.name), REGISTER_LIMITS.name));
         const id = registerId(data.id || name);
         if (!name || !id) return fail('no-name');
         if (RESERVED_IDS.has(id)) return fail('reserved-id');
         if (register.people[id]) return fail('duplicate-id');
-        if (Object.values(register.people).some(person => sameName(person.name, name))) return fail('duplicate-name');
+        if (Object.values(register.people).some(person => sameName(stripNpcNamePrefix(person.name), name))) return fail('duplicate-name');
         if ((ctx.banned ?? []).some(word => sameName(word, name))) return fail('banned-name');
         if ((ctx.taken ?? []).some(word => sameName(word, name))) return fail('already-known');
         if (Object.keys(register.people).length >= REGISTER_LIMITS.people) return fail('too-many-people');
@@ -252,6 +252,17 @@ function byName(table, name) {
     return Object.values(table).find(entry => sameName(entry.name ?? entry.label, name))?.id ?? id;
 }
 
+function personByName(table, name) {
+    const id = registerId(name);
+    if (Object.hasOwn(table, id)) return id;
+    const exact = Object.values(table).filter(person => sameName(person.name, name));
+    if (exact.length) return exact.length === 1 ? exact[0].id : '';
+    const stripped = stripNpcNamePrefix(name);
+    const repaired = Object.values(table).filter(person => sameName(stripNpcNamePrefix(person.name), stripped));
+    if (repaired.length) return repaired.length === 1 ? repaired[0].id : '';
+    return registerId(stripped);
+}
+
 /** Reads Register tail lines into proposed entries; the caller checks each one. */
 export function parseRegisterLines(source, register = emptyCampaignRegister()) {
     const out = [];
@@ -263,16 +274,16 @@ export function parseRegisterLines(source, register = emptyCampaignRegister()) {
         const parts = match[2].split('|').map(part => part.trim());
         switch (type) {
             case 'npc.introduced':
-                out.push({ type, data: { name: speakerDisplayName(parts[0] ?? ''), role: parts[1], look: parts[2], manner: parts[3] } });
+                out.push({ type, data: { name: generatedNpcName(parts[0]), role: parts[1], look: parts[2], manner: parts[3] } });
                 break;
             case 'npc.updated':
-                out.push({ type, data: { id: byName(register.people, parts[0]), manner: parts[1] } });
+                out.push({ type, data: { id: personByName(register.people, parts[0]), manner: parts[1] } });
                 break;
             case 'place.revealed':
                 out.push({ type, data: { name: parts[0], description: parts[1], kind: (parts[2] ?? '').toLowerCase(), mood: parts[3] } });
                 break;
             case 'scene.moved':
-                out.push({ type, data: { place: byName(register.places, parts[0]), people: (parts[1] ?? '').split(',').map(name => name.trim()).filter(Boolean).map(name => byName(register.people, name)) } });
+                out.push({ type, data: { place: byName(register.places, parts[0]), people: (parts[1] ?? '').split(',').map(name => name.trim()).filter(Boolean).map(name => personByName(register.people, name)) } });
                 break;
             case 'clock.started':
                 out.push({ type, data: { label: parts[0], size: Number(parts[1]), direction: (parts[2] ?? '').toLowerCase() } });
@@ -302,7 +313,7 @@ export function implicitIntroductions(lines, register, known = {}) {
         if (line?.tag !== 'say' && line?.tag !== 'aside') continue;
         const id = String(line.speaker ?? '');
         if (!id || RESERVED_IDS.has(id) || Object.hasOwn(known, id) || register?.people?.[id] || seen.has(id)) continue;
-        const name = speakerDisplayName(text(line.speakerName, REGISTER_LIMITS.name));
+        const name = generatedNpcName(text(stripNpcNamePrefix(line.speakerName), REGISTER_LIMITS.name));
         if (!name) continue;
         seen.add(id);
         out.push({ type: 'npc.introduced', data: { id, name, implicit: true } });

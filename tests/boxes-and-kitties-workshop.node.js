@@ -314,29 +314,32 @@ test('campaign Workshop shows already-spoken implicit speakers and keeps unmet r
     const campaign = await begin(root);
     const loaded = loadCampaign(featureRoot(root), campaign.id);
     commitEvents(featureRoot(root), campaign.id, loaded.state, [
-        { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'chephren', name: 'Chephren', implicit: true } },
+        { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'npc-chephren', name: 'Npc-Chephren', implicit: true } },
         { type: 'npc.introduced', turn: loaded.state.turn, data: { id: 'unmet', name: 'Unmet Stranger' } },
     ], { campaign: loaded.campaign });
 
-    const before = await rowOf(root, campaign.id, 'cast:chephren');
+    const before = await rowOf(root, campaign.id, 'cast:npc-chephren');
     assert.ok(before, 'an implicit speaker appears in the campaign cast');
     assert.equal(before.name, 'Chephren');
     assert.equal(before.have, 0);
     assert.equal(before.autoSave, false);
     assert.equal(await rowOf(root, campaign.id, 'cast:unmet'), undefined, 'an unmet register entry stays hidden');
     let state = loadCampaign(featureRoot(root), campaign.id).state;
-    assert.ok(!state.met.includes('chephren'), 'opening Workshop does not change met');
+    assert.ok(!state.met.includes('npc-chephren'), 'opening Workshop does not change met');
     assert.equal((await workshopJobs(root, { campaignId: campaign.id })).pending, 0);
     assert.equal(calls.length, 0, 'opening Workshop starts no drawings');
 
-    const neutral = await workshopUpload(root, { campaignId: campaign.id, target: { base: 'cast:chephren', name: 'Chephren', autoSave: false }, expression: 'neutral', data: DATA_URL });
-    const smug = await workshopUpload(root, { campaignId: campaign.id, target: { base: 'cast:chephren', name: 'Chephren', autoSave: false }, expression: 'smug', data: DATA_URL });
-    const after = await rowOf(root, campaign.id, 'cast:chephren');
+    const target = { base: 'cast:npc-chephren', name: 'Npc-Chephren', autoSave: false };
+    const neutral = await workshopUpload(root, { campaignId: campaign.id, target, expression: 'neutral', data: DATA_URL });
+    const smug = await workshopUpload(root, { campaignId: campaign.id, target, expression: 'smug', data: DATA_URL });
+    const after = await rowOf(root, campaign.id, 'cast:npc-chephren');
+    assert.equal(after.name, 'Chephren');
     assert.equal(after.have, 2, 'saved campaign faces are shown on the implicit speaker row');
     assert.equal(after.faces.neutral.assetId, neutral.asset.id);
     assert.equal(after.faces.smug.assetId, smug.asset.id);
     state = loadCampaign(featureRoot(root), campaign.id).state;
-    assert.ok(!state.met.includes('chephren'), 'saving sprites does not change met');
+    assert.ok(!state.met.includes('npc-chephren'), 'saving sprites does not change met');
+    assert.equal(state.register.people['npc-chephren'].name, 'Npc-Chephren', 'the stored identity stays untouched');
     assert.equal(calls.length, 0, 'saved sprites start no drawings');
 });
 

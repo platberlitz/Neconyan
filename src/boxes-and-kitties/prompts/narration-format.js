@@ -9,7 +9,7 @@
 // reports flags. An empty result means the call failed.
 
 import { KAOMOJI_RE, hasAnyFaceGlyph, hasKaomoji, stripKaomoji as stripKaomojiBase } from './house-voice.js';
-import { speakerDisplayName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
+import { generatedNpcName, stripNpcNamePrefix } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 export const EXPRESSIONS = Object.freeze([
     'neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked',
@@ -86,9 +86,12 @@ export const EXPRESSION_ALIASES = Object.freeze({
 
 export const EXPRESSION_LIST_TEXT = EXPRESSIONS.join(', ');
 
+export const CHARACTER_NAME_GUIDANCE = 'Use each character’s name exactly as given in the story. Never add role prefixes such as Npc-, Character- or Cast- to names in prose or when introducing someone. In @say and @aside, use the exact supplied speaker ID for an established character, even if that ID contains a prefix; use only the character’s name for someone new.';
+
 export const EXPRESSION_GUIDANCE = [
     `Supported expressions (${EXPRESSIONS.length}): ${EXPRESSION_LIST_TEXT}.`,
     'Pick specific, varied expressions that match the beat rather than defaulting to (neutral) every time: use them for spoken lines (@say id (expression):), player lines (@pc (expression):), GM narration (@narrate (expression):) and asides (@aside (expression): or @aside id (expression):).',
+    CHARACTER_NAME_GUIDANCE,
 ].join('\n');
 
 /**
@@ -152,8 +155,8 @@ function isPlayerSpokenEcho(lineText, spokenText) {
 }
 
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
-const SAY_HEAD = /^([a-z0-9][a-z0-9 _'.-]{0,47}?)(?:\s*\(\s*([a-z][a-z -]{0,28})\s*\))?$/i;
-const REVERSED_SAY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)\s+([a-z0-9][a-z0-9 _'.-]{0,47})$/i;
+const SAY_HEAD = /^([\p{L}\p{N}][\p{L}\p{M}\p{N} _'.’–—-]{0,79}?)(?:\s*\(\s*([a-z][a-z -]{0,28})\s*\))?$/iu;
+const REVERSED_SAY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)\s+([\p{L}\p{N}][\p{L}\p{M}\p{N} _'.’–—-]{0,79})$/iu;
 const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z][a-z -]{0,28})\s*\))?$/i;
 const EXPR_ONLY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)$/i;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
@@ -346,7 +349,7 @@ function splitProse(paragraph, activeSpeakers) {
     return [{ tag: 'narrate', text }];
 }
 
-function parseSpeakerHead(head) {
+export function parseSpeakerHead(head) {
     const trimmed = clean(head);
     if (!trimmed) return { rawSpeaker: '', rawExpr: '' };
     const reversed = trimmed.match(REVERSED_SAY_HEAD);
@@ -363,13 +366,13 @@ function parseSpeakerHead(head) {
  * and case-insensitive display names or first words.
  */
 export function resolveSpeaker(rawName, { speakers = {}, aliases = {}, names = {} } = {}) {
-    const named = clean(rawName).toLowerCase();
+    const named = speakerNameKey(rawName);
     if (!named) return '';
     const slugged = named.replace(/\s+/g, '-');
     if (Object.hasOwn(aliases, named)) return aliases[named];
     if (Object.hasOwn(aliases, slugged)) return aliases[slugged];
     for (const [aliasKey, aliasTarget] of Object.entries(aliases ?? {})) {
-        const lower = clean(aliasKey).toLowerCase();
+        const lower = speakerNameKey(aliasKey);
         if (lower === named || lower === slugged) return aliasTarget;
     }
     if (named === 'pc' || named === 'player') return 'pc';
@@ -381,11 +384,11 @@ export function resolveSpeaker(rawName, { speakers = {}, aliases = {}, names = {
     }
     const nameEntries = [];
     for (const [id, rawDisplay] of Object.entries(names ?? {})) {
-        const display = clean(rawDisplay).toLowerCase();
+        const display = speakerNameKey(rawDisplay);
         if (display) nameEntries.push([id, display]);
     }
     for (const [id, info] of Object.entries(speakers ?? {})) {
-        const display = clean(info?.name).toLowerCase();
+        const display = speakerNameKey(info?.name);
         if (display && !nameEntries.some(([existing]) => existing === id)) {
             nameEntries.push([id, display]);
         }
@@ -393,6 +396,26 @@ export function resolveSpeaker(rawName, { speakers = {}, aliases = {}, names = {
     for (const [id, display] of nameEntries) {
         if (display === named) return id;
     }
+    // Repair model-added prefixes only after checking exact IDs and names.
+    // Do not guess from a partial name or choose between distinct actors.
+    const unprefixed = speakerNameKey(stripNpcNamePrefix(named));
+    const repairedIds = new Set();
+    const bareSlug = unprefixed.replace(/\s+/g, '-');
+    if (unprefixed !== named && !RESERVED_SPEAKERS.has(bareSlug)) {
+        for (const id of Object.keys(speakers)) {
+            if (id.toLowerCase() === bareSlug) repairedIds.add(Object.hasOwn(aliases, id) ? aliases[id] : id);
+        }
+    }
+    for (const [id, display] of nameEntries) {
+        if (id === 'pc' || id === 'player') continue;
+        const bareDisplay = speakerNameKey(stripNpcNamePrefix(display));
+        if ((unprefixed !== named || bareDisplay !== display) && bareDisplay === unprefixed) {
+            repairedIds.add(Object.hasOwn(aliases, id) ? aliases[id] : id);
+        }
+    }
+    if (repairedIds.size > 1) return null;
+    if (repairedIds.size === 1) return [...repairedIds][0];
+    if (unprefixed !== named) return named;
     for (const [id, display] of nameEntries) {
         const firstWord = display.split(/\s+/)[0];
         if (firstWord && firstWord === named) return id;
@@ -402,12 +425,17 @@ export function resolveSpeaker(rawName, { speakers = {}, aliases = {}, names = {
 
 const RESERVED_SPEAKERS = new Set(['gm', 'pc', 'player', 'narrator', 'narration', 'gm-avatar', 'npc-gm-avatar']);
 
+function speakerNameKey(value) {
+    return clean(value).normalize('NFC').toLowerCase();
+}
+
 /** A speaker the story names for the first time: an id from the name, never a reserved one. */
-export function newSpeakerOf(rawName) {
-    const name = speakerDisplayName(clean(rawName).replace(/\s+/g, ' ').slice(0, 60).trim());
+export function newSpeakerOf(rawName, { speakers = {}, establishedNames = [] } = {}) {
+    const name = generatedNpcName(rawName).slice(0, 60).trim();
     const id = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
-    if (!id || !/\p{L}/u.test(name) || RESERVED_SPEAKERS.has(id)) return null;
+    if (!id || !/\p{L}/u.test(name) || RESERVED_SPEAKERS.has(id) || Object.hasOwn(speakers, id)) return null;
+    if (establishedNames.some(existing => speakerNameKey(stripNpcNamePrefix(existing)) === speakerNameKey(name))) return null;
     return { id, name };
 }
 
@@ -436,6 +464,7 @@ export function parseNarration(text, options = {}) {
         writeForPlayer = false,
         spoken = '',
         newSpeakers = false,
+        establishedNames = [],
         playerLinesPerTurn = NARRATION_LIMITS.playerLinesPerTurn,
         playerLineChars = NARRATION_LIMITS.playerLineChars,
         maxLines = NARRATION_CEILING_CHARS,
@@ -580,7 +609,9 @@ export function parseNarration(text, options = {}) {
                 continue;
             }
             const known = Object.hasOwn(speakers, speaker) ? speakers[speaker] : null;
-            const newcomer = !known && newSpeakers ? newSpeakerOf(parsedHead.rawSpeaker) : null;
+            const newcomer = speaker && !known && newSpeakers
+                ? newSpeakerOf(parsedHead.rawSpeaker, { speakers, establishedNames })
+                : null;
             if (newcomer) {
                 // An own world meets new people mid-story: keep the line under the name spoken.
                 const expression = normaliseExpression(parsedHead.rawExpr, 'neutral');
@@ -690,7 +721,7 @@ export function parseNarration(text, options = {}) {
 /** Writes typed lines back in the tagged format. */
 export function renderLines(lines) {
     return (lines ?? []).map(line => {
-        if (line.tag === 'say') return `@say ${line.speaker} (${line.expression ?? 'neutral'}): ${line.text}`;
+        if (line.tag === 'say') return `@say ${line.speakerName ?? line.speaker} (${line.expression ?? 'neutral'}): ${line.text}`;
         if (line.tag === 'player') return `@say pc (${line.expression ?? 'neutral'}): ${line.text}`;
         if (line.tag === 'aside' && line.speaker) return `@aside ${line.speaker} (${line.expression ?? 'neutral'}): ${line.text}`;
         if (line.tag === 'aside' && line.expression) return `@aside (${line.expression}): ${line.text}`;
@@ -702,7 +733,7 @@ export function renderLines(lines) {
 /** Plain reading text: one paragraph per line, speakers named, asides bracketed. */
 export function plainNarration(lines, names = {}) {
     return (lines ?? []).map(line => {
-        if (line.tag === 'say') return `${names[line.speaker] ?? line.speaker}: ${line.text}`;
+        if (line.tag === 'say') return `${names[line.speaker] ?? line.speakerName ?? line.speaker}: ${line.text}`;
         if (line.tag === 'player') return `${names.pc ?? 'You'}: ${line.text}`;
         if (line.tag === 'aside' && line.speaker) {
             const who = line.speaker === 'pc' ? (names.pc ?? 'You') : (names[line.speaker] ?? line.speaker);

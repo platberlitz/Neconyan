@@ -2,7 +2,7 @@ import { publicKamigeEffects } from '../rules/kamige.js';
 import { publicKamige } from './public-kamige.js';
 import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
-import { canonicalNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
+import { canonicalNpcName, stripNpcNamePrefix } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 import { normaliseProseSettings } from '../prompts/banned-names.js';
 import { cloneStorySettings } from '../prompts/story-controls.js';
 import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
@@ -320,7 +320,7 @@ function publicNpcs(state, world, art = null) {
         const memberSprite = isArtPlaceholder(member.sprite) ? null : (member.sprite || null);
         const entry = {
             id,
-            name: text(canonicalNpcName(person.name, member.name, id), id),
+            name: text(canonicalNpcName(stripNpcNamePrefix(person.name), member.name, id), id),
             role: text(person.role || member.role),
             sprite: (resolvedSprite && SPRITE_PATH.test(resolvedSprite) ? resolvedSprite : null)
                 ?? (override?.url && SPRITE_PATH.test(override.url) ? override.url : null)
@@ -365,7 +365,7 @@ function publicCast(state, world, invitedCastPortraits = null) {
         const linkedPortrait = invitedCastPortraits?.get(id) ?? null;
         const entry = {
             id,
-            name: text(canonicalNpcName(person.name, member.name, id), id),
+            name: text(canonicalNpcName(stripNpcNamePrefix(person.name), member.name, id), id),
             role: text(person.role || member.role),
             alive: npc.alive !== false,
             present: present.has(id),
@@ -389,7 +389,7 @@ function publicRegister(register, world = null) {
     const cast = castById(world);
     return {
         people: pick(register.people, ['id', 'name', 'role', 'look', 'manner', 'where', 'main'])
-            .map(person => ({ ...person, name: person.name || cast.get(person.id)?.name ? canonicalNpcName(person.name, cast.get(person.id)?.name, person.id) : person.name })),
+            .map(person => ({ ...person, name: person.name || cast.get(person.id)?.name ? canonicalNpcName(stripNpcNamePrefix(person.name), cast.get(person.id)?.name, person.id) : person.name })),
         places: pick(register.places, ['id', 'name', 'description', 'kind', 'mood']),
         clocks: pick(register.clocks, ['id', 'label', 'size', 'filled', 'direction']),
         foes: pick(register.foes, ['id', 'name', 'look', 'role']),

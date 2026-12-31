@@ -22,6 +22,7 @@ import { resolveSceneCast } from '../scene-cast.js';
 import { resolvePartyCastLink } from '../party-cast-link.js';
 import { keepsakeNote, openingDirectionNote } from '../builder/notes.js';
 import { characterSheetText, levelGrowthLine, sheetAtWorkLine } from './character-sheet.js';
+import { generatedNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 const BAD_OUTCOMES = new Set([OUTCOMES.FAILURE, OUTCOMES.CRITICAL_FAILURE]);
 // Whole recent turns sent as they were told; older ones reach the prompt
@@ -173,12 +174,14 @@ export function speakersFor(state, world) {
     for (const id of state?.scene?.npcsPresent ?? []) {
         const npc = state?.npcs?.[id];
         speakers[id] = { alive: npc?.alive !== false };
-        names[id] = cast.get(id)?.name ?? npc?.name ?? humanise(id);
+        names[id] = cast.get(id)?.name ?? (state?.register?.people?.[id]
+            ? generatedNpcName(state.register.people[id].name || id)
+            : npc?.name ?? humanise(id));
     }
     for (const person of Object.values(state?.register?.people ?? {})) {
         if (speakers[person.id]) continue;
-        speakers[person.id] = { alive: true };
-        names[person.id] = person.name;
+        speakers[person.id] = { alive: state?.npcs?.[person.id]?.alive !== false };
+        names[person.id] = generatedNpcName(person.name || person.id);
     }
     for (const id of [...(state?.party?.active ?? []), ...(state?.party?.reserve ?? [])]) {
         const member = state?.party?.members?.[id];
@@ -620,6 +623,12 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
     if (!names.pc) {
         names.pc = pcName || 'You';
     }
+    // Used by the parser only: a person outside this scene must not be introduced again.
+    const establishedNames = [
+        names.pc,
+        ...(world?.sealed?.cast ?? []).map(person => person.name),
+        ...(cast?.members ?? []).map(person => person.name),
+    ];
     const quietSpeakers = houseFaces(world).filter(person => houseVoicePolicy({ id: person.houseFace })?.forbidKaomoji).map(person => person.id);
     return {
         campaign,
@@ -637,6 +646,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         writeForPlayer: personaModeOf(state?.table) !== 'off',
         personaMode: personaModeOf(state?.table),
         newSpeakers: isCustomWorld(campaign?.frozen),
+        establishedNames,
         speakers,
         names,
         ...(quietSpeakers.length ? { quietSpeakers } : {}),

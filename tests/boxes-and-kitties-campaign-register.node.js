@@ -14,7 +14,8 @@ import {
 import { EVENT_TYPES } from '../src/boxes-and-kitties/store/event-types.js';
 import { applyPreview, event } from '../src/boxes-and-kitties/rules/preview.js';
 import { ENEMY_TEMPLATES } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
-import { parseNarration } from '../src/boxes-and-kitties/prompts/narration-format.js';
+import { parseNarration, renderLines } from '../src/boxes-and-kitties/prompts/narration-format.js';
+import { createStoryStreamParser } from '../src/boxes-and-kitties/story-stream.js';
 
 const SAMPLE = [
     { type: 'npc.introduced', data: { name: 'Nahida', role: 'Dendro Archon', look: 'small, white hair', manner: 'gentle' } },
@@ -101,4 +102,56 @@ test('tail lines and new speakers become Register entries', () => {
     const intros = implicitIntroductions(open.lines, register);
     assert.deepEqual(intros, [{ type: 'npc.introduced', data: { id: 'dehya', name: 'Dehya', implicit: true } }]);
     assert.deepEqual(implicitIntroductions([{ tag: 'say', speaker: 'gm', speakerName: 'Gm' }], register), []);
+});
+
+test('live and settled speech repair model role prefixes without changing actor identity', () => {
+    const names = {
+        adviser: 'Ahmose', first: 'Attendant', second: 'Attendant-Two',
+        'npc-gm-avatar': 'Beau', one: 'Twin', two: 'Twin', ghost: 'Ghost',
+    };
+    const speakers = Object.fromEntries(Object.keys(names).map(id => [id, { alive: id !== 'ghost' }]));
+    const options = { speakers, names, newSpeakers: true, establishedNames: ['Meryt'] };
+    const source = [
+        '@narrate: The doors swing shut.',
+        '@say Npc-Ahmose: We have an hour.',
+        '@aside Cast-Attendant-Two (worried): He has less.',
+        '@say Npc-Attendant: This way.',
+        '@say npc-gm-avatar: Take a lantern.',
+        '@say NPC-Éloïse d’Arc: I brought one.',
+        '@say Anne-Marie: So did I.',
+        '@say Npc-Twin: Unclear speaker.',
+        '@say Npc-Ghost: I am still dead.',
+        '@say Npc-Meryt: I am not in this room.',
+        '@narrate: The lantern lights the passage.',
+    ].join('\n');
+    const parsed = parseNarration(source, options);
+    const expected = ['adviser', 'second', 'first', 'npc-gm-avatar', 'eloise-d-arc', 'anne-marie'];
+    assert.deepEqual(parsed.lines.filter(line => line.speaker).map(line => line.speaker), expected);
+    assert.deepEqual(implicitIntroductions(parsed.lines, emptyCampaignRegister(), names).map(entry => entry.data.name),
+        ['Éloïse d’Arc', 'Anne-Marie']);
+    assert.deepEqual(parseNarration(renderLines(parsed.lines), options).lines, parsed.lines);
+
+    const events = [];
+    const stream = createStoryStreamParser({ ...options, deltaIntervalMs: 0, onEvent: evt => events.push(evt) });
+    stream.push(source);
+    stream.flush();
+    assert.deepEqual(events.filter(evt => evt.type === 'beat-start' && evt.speaker).map(evt => evt.speaker), expected);
+    assert.equal(events.find(evt => evt.type === 'beat-start' && evt.speaker === 'adviser')?.speakerName, 'Ahmose');
+    assert.equal(events.find(evt => evt.type === 'beat-start' && evt.speaker === 'eloise-d-arc')?.speakerName, 'Éloïse d’Arc');
+});
+
+test('Register updates resolve legacy names and introductions cannot duplicate an established character', () => {
+    const start = emptyCampaignRegister();
+    start.people['npc-chephren'] = { id: 'npc-chephren', name: 'Npc-Chephren' };
+    const proposals = parseRegisterLines([
+        'newPerson: Npc-Ahmose | Adviser',
+        'newPerson: Character-Chephren | Smuggler',
+        'person: Cast-Chephren | worried',
+        'newPerson: Supporting-Cast-Anne-Marie | Guard',
+    ].join('\n'), start);
+    const result = checkedRegisterEvents(start, proposals, { taken: ['Ahmose'] });
+    assert.deepEqual(Object.keys(result.register.people).sort(), ['anne-marie', 'npc-chephren']);
+    assert.equal(result.register.people['npc-chephren'].name, 'Npc-Chephren');
+    assert.equal(result.register.people['npc-chephren'].manner, 'worried');
+    assert.equal(result.register.people['anne-marie'].name, 'Anne-Marie');
 });

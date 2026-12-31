@@ -454,6 +454,7 @@ function normaliseInput(parsedOrText, ctx) {
             aliases: ctx?.speakerAliases ?? {},
             silenced: ctx?.silenced ?? [],
             newSpeakers: ctx?.newSpeakers === true,
+            establishedNames: ctx?.establishedNames,
             epilogue: ctx?.kind === 'epilogue',
             writeForPlayer: Boolean(ctx?.writeForPlayer),
             spoken: ctx?.spoken ?? '',
