@@ -264,6 +264,7 @@
 - I added four stories to **Boxes & Kitties**: help Mecha-Kris keep his flat or find a missing delivery robot, then try two quieter stories about opening a workroom and finding who a parcel belongs to.
 - Turn any character in your library into a campaign or a kamige with **Make from a character**: pick the opening and the lorebooks, and bring friends or a whole group along.
 - In **Kamige™ Maker**, **Load save** opened from the Hall now shows its slot label, chapter, scene and date as separate readable lines that wrap even long titles, with the delete button beside the slot instead of stranded below. Swiping between pages no longer leaves a strip of a character sprite behind above the choices card. The art badge now stays visible while art is being drawn in both modes, including on phones, and **Use downloaded art**, **Draw the first scene (Quick Image Gen)** and **Create missing art as I play** now apply to every story on the account. Answers to Beau's meter question now rename the Bonds meters without changing their scores, and named NPCs keep their authored capitalisation, join the cast for Workshop and automatic art, and appear in a natural viewer-facing pose.
+- **Boxes & Kitties** and **Kamige Maker** keep characters’ names, sprites and Bonds when the model adds an NPC prefix, and changing expressions keeps transparent sprites unframed and opaque portraits framed.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -565,6 +566,7 @@
 - PR #1421 (2026-12-30) `fix(i18n): correct the French interface wording`
 - PR #1422 (2026-12-30) `test(agents): count the tracker kit from its own list`
 - PR #1424 (2026-12-31) `fix(boxes-and-kitties): repair saves, art switches and NPCs`
+- PR #1425 (2026-12-31) `fix(bk): preserve npc identity when models add prefixes`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
