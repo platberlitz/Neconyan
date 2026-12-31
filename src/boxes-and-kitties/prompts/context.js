@@ -58,7 +58,7 @@ function carrySceneSpeakers({ state, world, speakers, names }) {
         if (line.tag !== 'say' || Object.hasOwn(speakers, id) || state.npcs?.[id]?.alive !== true) continue;
         const person = cast.get(id);
         if (!person?.name) continue;
-        speakers[id] = { alive: true, name: person.name };
+        speakers[id] = { alive: true, savedName: person.name };
         names[id] = person.name;
     }
 }

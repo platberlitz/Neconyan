@@ -86,7 +86,7 @@ export const EXPRESSION_ALIASES = Object.freeze({
 
 export const EXPRESSION_LIST_TEXT = EXPRESSIONS.join(', ');
 
-export const CHARACTER_NAME_GUIDANCE = 'Use each character’s name exactly as given in the story. Never add role prefixes such as Npc-, Character- or Cast- to names in prose or when introducing someone. In @say and @aside, use the exact supplied speaker ID for an established character, even if that ID contains a prefix; use only the character’s name for someone new.';
+export const CHARACTER_NAME_GUIDANCE = "Use each character's name exactly as given in the story. Never add role prefixes such as Npc-, Character- or Cast- to names in prose or when introducing someone. In @say and @aside, use the exact supplied speaker ID for an established character, even if that ID contains a prefix; use only the character's name for someone new.";
 
 export const EXPRESSION_GUIDANCE = [
     `Supported expressions (${EXPRESSIONS.length}): ${EXPRESSION_LIST_TEXT}.`,
@@ -155,8 +155,8 @@ function isPlayerSpokenEcho(lineText, spokenText) {
 }
 
 const TAG_LINE = /^\s*@([a-z][a-z-]*)\b\s*([^:\n]*?)\s*:\s?(.*)$/i;
-const SAY_HEAD = /^([\p{L}\p{N}][\p{L}\p{M}\p{N} _'.’–—-]{0,79}?)(?:\s*\(\s*([a-z][a-z -]{0,28})\s*\))?$/iu;
-const REVERSED_SAY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)\s+([\p{L}\p{N}][\p{L}\p{M}\p{N} _'.’–—-]{0,79})$/iu;
+const SAY_HEAD = /^([\p{L}\p{N}][\p{L}\p{M}\p{N} _'.\u2019\u2013\u2014-]{0,79}?)(?:\s*\(\s*([a-z][a-z -]{0,28})\s*\))?$/iu;
+const REVERSED_SAY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)\s+([\p{L}\p{N}][\p{L}\p{M}\p{N} _'.\u2019\u2013\u2014-]{0,79})$/iu;
 const EXPR_HEAD = /^(?:(?:pc|player)\s*)?(?:\(\s*([a-z][a-z -]{0,28})\s*\))?$/i;
 const EXPR_ONLY_HEAD = /^\(\s*([a-z][a-z -]{0,28})\s*\)$/i;
 const THINK_BLOCK = /<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi;
@@ -589,7 +589,7 @@ export function parseNarration(text, options = {}) {
                 continue;
             }
             const expression = normaliseExpression(parsedHead.rawExpr, 'neutral');
-            lines.push({ tag: 'aside', speaker, ...(known.name ? { speakerName: known.name } : {}), expression, text: body });
+            lines.push({ tag: 'aside', speaker, ...(known.savedName ? { speakerName: known.savedName } : {}), expression, text: body });
             continue;
         }
         if (tag === 'player' || tag === 'pc') {
@@ -627,7 +627,7 @@ export function parseNarration(text, options = {}) {
                 continue;
             }
             const expression = normaliseExpression(parsedHead.rawExpr, 'neutral');
-            lines.push({ tag: 'say', speaker, ...(known.name ? { speakerName: known.name } : {}), expression, text: body });
+            lines.push({ tag: 'say', speaker, ...(known.savedName ? { speakerName: known.savedName } : {}), expression, text: body });
             continue;
         }
         flags.push('unknown-tag');

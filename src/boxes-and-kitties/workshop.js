@@ -298,13 +298,21 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             }));
         }
         const met = new Set(loaded.state?.met ?? []);
+        const spoken = new Set();
+        for (const scene of [loaded.state?.opening, ...(loaded.state?.turns ?? [])]) {
+            for (const line of scene?.lines ?? []) {
+                if (line.tag === 'say' && line.text?.trim()) spoken.add(line.speaker);
+            }
+        }
         for (const npc of world?.sealed?.cast ?? []) {
-            if (!npc?.id || !met.has(npc.id) || shownCast.has(npc.id) || !/^[a-z0-9_-]{1,48}$/.test(npc.id)) continue;
+            if (!npc?.id || shownCast.has(npc.id) || !/^[a-z0-9_-]{1,48}$/.test(npc.id)) continue;
+            const metNpc = met.has(npc.id);
+            if (!metNpc && !spoken.has(npc.id)) continue;
             shownCast.add(npc.id);
-            const known = loaded.state?.register?.people?.[npc.id];
+            const known = metNpc ? loaded.state?.register?.people?.[npc.id] : null;
             const legacyName = canonicalNpcName(known?.name, npc.name, npc.id);
             const name = canonicalNpcName(stripNpcNamePrefix(known?.name), npc.name, npc.id);
-            const role = known?.role || npc.role || '';
+            const role = metNpc ? known?.role || npc.role || '' : '';
             castPeople.push(person(`cast:${npc.id}`, {
                 tag: 'cast', name, role,
                 ...castArt({ id: npc.id, name, legacyName, role }), autoSave: false,

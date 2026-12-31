@@ -103,7 +103,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let phoneTalk = null;
     const talkFocus = beat => { if (talkBeat !== beat) { talkBeat = beat; renderGm(); } };
     let reader = null;
-    // The card a typed line was pointed to, until the next one is said.
     let pointed = null;
     const ensureTalk = () => (talkLoading ??= Promise.all([import('./table-talk.js'), actions?.ensurePlayStyles?.()]).then(([{ createTalk }]) => {
         if (destroyed) return;
@@ -189,7 +188,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const menu = h('div', { class: 'bk-menu', role: 'menu', hidden: true });
     let menuLoading = null;
     let menuOpening = false;
-    // Only a full view may replace the table's: a bare state has no art.
     const onViewUpdate = next => {
         const fresh = next?.campaign?.state ? next.campaign : next;
         if (!destroyed && fresh?.state && fresh.id === view.id) update(fresh);
@@ -281,7 +279,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return image;
     }
     const crestDisc = h('span', { class: 'bk-crest-disc', dataset: { bkPortrait: 'false', bkFrame: gm.frame === 'portrait' ? 'portrait' : 'sprite' } }, [fallbackCrestIcon()]);
-    // Fetching pictures ahead comes after the first page.
     let sprites = null;
     let spritesLoading = null;
     let pageFaces = [];
@@ -309,7 +306,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
     let shownStageBg = '';
     let stageUpright = null;
-    // A turned phone or another layout can change which drawing suits the stage.
     const stageShape = window.ResizeObserver && new ResizeObserver(() => {
         const upright = stage.clientHeight > stage.clientWidth;
         if (!stage.clientWidth || upright === stageUpright) return;
@@ -574,11 +570,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         confirmId = '';
         choosing = true;
         chosenId = choice.id;
-        // The pager can move the original buttons out of choicesBox.
+        // The pager can move these buttons.
         for (const node of manuscript.querySelectorAll('button.bk-plaque, .bk-talk-chip, .bk-shop-chip, .bk-reroll, .bk-act-speak-pill, .bk-free-action-pill, .bk-say-pill, .bk-free-action-submit')) {
             if (node.dataset.choiceId) {
                 node.dataset.bkState = node.dataset.choiceId === chosenId ? 'chosen' : 'locked';
-                // Keep the odds in the layout so locked cards don't change size.
+                // Preserve locked card sizes.
                 if (node.dataset.bkState === 'locked') {
                     node.querySelector('.bk-odds')?.append(h('span', { class: 'bk-locked', text: 'Locked' }));
                 }
@@ -615,7 +611,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
     }
 
-    // The grand roll plays first; the strip, story and announcer wait for it.
     async function showRuling(n, ruling, choice, pending) {
         pendingRuling = pending;
         if (pending.check && grand()) {
@@ -688,7 +683,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
 
     const seqBody = extra => ({ seq: view.state.seq, ...extra });
     const reroll = () => !sending() && view.state.phase === 'awaiting-choice' ? intent(() => api.reroll(view.id, seqBody())) : undefined;
-    // A background note can move the count mid-press: sent again if still valid.
+    // Retry a still-valid choice after a background revision.
     const who = state => String(state.party?.active?.map(member => member.id));
     const again = (send, body, key, part, party = who(view.state)) => intent(() => send(view.id, body).catch(error => {
         const now = error?.code === 'stale_seq' && error.body?.state;
@@ -756,7 +751,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (side && !destroyed) await side.confirmForfeit(intent, words);
     }
 
-    // The ruling is said before its narration, whichever comes first.
     function announceRuling(turnNumber, ruling, choice) {
         if (!(Number(turnNumber) > announcedTurn) || rollHeld === Number(turnNumber)) return;
         announcedTurn = Number(turnNumber);
@@ -946,7 +940,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         unfitted = false;
         const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
-        // A check from the server alone (a reload, another device), never for our own choice.
+        // Checks we did not start.
         const pc = pendingRuling || choosing || submittingFreeAction || view.state.phase !== 'narrating' ? null : view.state.pendingCheck;
         if (Number.isInteger(pc?.roll) && !turns.some(turn => turn.n === pc.turn)) {
             const { choiceId, ...check } = pc;
@@ -987,7 +981,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         storyPages.render({ ...shared, hasChoices: choicesBox.childNodes.length > 0, phoneTalk });
     }
 
-    // A late piece of the table redraws the same choices, once a press under way lands.
     let pressed = false;
     let owed = false;
     let unfitted = false;
@@ -1016,13 +1009,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     function drawChoices() {
         const state = view.state;
         const offered = state.phase === 'awaiting-choice' ? (state.choices?.offered || []) : [];
-        // A kamige scene may offer only people to talk to, or only a question.
         const people = state.kamige && state.phase === 'awaiting-choice' ? (state.choices?.talks?.length || 0) + (state.kamige.deduction ? 1 : 0) : 0;
         const any = offered.length + people > 0;
         const dealt = any && state.mode !== 'dialogue';
         const setKey = JSON.stringify([state.turn, state.choices?.set, offered]);
         const sameSet = dealt && setKey === lastSetKey;
-        // Choices back after a talk or a telling are dealt afresh.
         if (!dealt && lastSetKey) lastSetKey = '-';
         owed = pressed && sameSet;
         if (owed) return;
@@ -1077,7 +1068,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         if (!any) return;
-        // A find waiting for room in a full bag holds the story until the player decides.
+        // Pause for a decision when the bag is full.
         const full = !battle && Boolean(state.trade?.held?.length);
         const busy = sending();
         const locked = busy || full;
@@ -1136,7 +1127,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             node.dataset.bkChoiceIndex = String(index + 1);
             return confirmable(node, choice);
         });
-        // A found lead's other ways past its lock ride beside the set, as the encounter card does.
         const routes = battle ? [] : state.choices?.leads || [];
         const leads = routes.length
             ? h('div', { class: 'bk-lead-routes', role: 'group', 'aria-label': 'Lead' }, [
@@ -1277,7 +1267,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     const renderPartyPips = () => callSide('renderPartyPips');
     const renderNotice = () => callSide('renderNotice');
 
-    // A running battle takes the plate, sheet and deck.
     function loadBattleView() {
         battleLoading ??= Promise.all([
             import('./battle.js'),
@@ -1359,7 +1348,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         });
         const focus = stageFocusFor(beat, kind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
-        // Keep the loaded image and its fitted box with the actor when it changes places.
+        // Keep the fitted image when an actor changes slots.
         if ((a && a.actorId === secondaryActorSlot.dataset.bkActorId) || (b && b.actorId === primaryActorSlot.dataset.bkActorId)) {
             [primaryActorSlot, secondaryActorSlot] = [secondaryActorSlot, primaryActorSlot];
             [primaryActorImg, secondaryActorImg] = [secondaryActorImg, primaryActorImg];
@@ -1372,7 +1361,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         paintActor(secondaryActorSlot, secondaryActorImg, b, focus[1], art);
         const pictured = [!primaryActorSlot.hidden && a, !secondaryActorSlot.hidden && b].filter(Boolean);
         const unpictured = narrationCast?.filter(person => !pictured.some(actor => actor.id === person.id));
-        // NVL Overlay has room for one person, so the row names everybody.
+        // NVL Overlay fits one picture, but names everyone.
         const oneFrame = narrationCast && pictured.length > 1 && bkRoot?.dataset.bkLayout === 'nvl-overlay';
         const names = (unpictured?.length || oneFrame) && !pictureless ? [...pictured, ...unpictured].map(person => person.name) : [];
         const castKey = names.join('\n');
@@ -1509,7 +1498,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         return stage.clientHeight > stage.clientWidth ? upright : wide;
     }
 
-    // A special-moment picture fills the stage; its code loads only when one exists.
     function syncMoment() {
         if (moments || !view.moment) {
             moments?.update(view, choosing || submittingFreeAction);
@@ -1570,7 +1558,6 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         checkLevel();
     }
 
-    // A fast reply can land before the choice returns or while its dice still roll.
     function checkLevel() {
         bonds?.refresh(destroyed || choosing || rolling || isStoryWaiting());
         const up = view.state.levels?.latest;

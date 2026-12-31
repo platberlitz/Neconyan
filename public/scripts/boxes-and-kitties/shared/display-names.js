@@ -8,7 +8,7 @@ export function speakerDisplayName(raw) {
 }
 
 // Only strip explicit role tags. A hyphen inside a name is part of the name.
-const ROLE_PREFIX = /^(?:(?:npc|non[- ]player character|character|cast|supporting[- ]cast)\s*[-_–—]\s*)+(?=[\p{L}\p{N}])/iu;
+const ROLE_PREFIX = /^(?:(?:npc|non[- ]player character|character|cast|supporting[- ]cast)\s*[-_\u2013\u2014]\s*)+(?=[\p{L}\p{N}])/iu;
 const GM_AVATAR = /^(?:npc-)?gm-avatar$/i;
 
 export function stripNpcNamePrefix(raw) {

@@ -15,7 +15,7 @@ import { EVENT_TYPES } from '../src/boxes-and-kitties/store/event-types.js';
 import { applyPreview, event } from '../src/boxes-and-kitties/rules/preview.js';
 import { ENEMY_TEMPLATES } from '../src/boxes-and-kitties/rules/tables/battle-v1.js';
 import { parseNarration, renderLines } from '../src/boxes-and-kitties/prompts/narration-format.js';
-import { baseContext } from '../src/boxes-and-kitties/prompts/context.js';
+import { baseContext, openingContext } from '../src/boxes-and-kitties/prompts/context.js';
 import { createStoryStreamParser } from '../src/boxes-and-kitties/story-stream.js';
 import { speakerOf } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
@@ -219,7 +219,7 @@ test('custom narration retains the saved opening and previous-turn speaker in th
         turn: 1,
         scene: { location: 'moor', npcsPresent: [] },
         npcs: { 'royal-adviser': { alive: true }, 'distant-guard': { alive: true } },
-        assets: { 'cast:royal-adviser': { assetId: 'adviser-art', url: '/api/boxes-and-kitties/campaigns/sample/assets/adviser-art' } },
+        assets: { 'cast:royal-adviser': { assetId: 'adviser-art', url: '/api/boxes-and-kitties/campaigns/abcdefghijklmnopqrst/assets/adviser-art' } },
         opening: { lines: previousLines },
         register: emptyCampaignRegister(),
     };
@@ -261,4 +261,39 @@ test('custom narration retains the saved opening and previous-turn speaker in th
         assert.ok(!ctx.speakers['royal-adviser']);
         assert.ok(!parseNarration(source, ctx).lines.some(line => line.tag === 'say'));
     }
+});
+
+test('a fresh custom opening uses present cast and can introduce genuinely new people', () => {
+    const campaign = { frozen: { worldMode: 'custom' } };
+    const world = { sealed: { cast: [
+        { id: 'royal-adviser', name: 'Ahmose', location: 'moor' },
+        { id: 'distant-guard', name: 'Minne', location: 'waystation' },
+    ] } };
+    const state = {
+        turn: 0,
+        scene: { location: 'moor', npcsPresent: ['royal-adviser'] },
+        npcs: { 'royal-adviser': { alive: true }, 'distant-guard': { alive: true } },
+        register: emptyCampaignRegister(),
+    };
+    const ctx = openingContext({ campaign, world, state });
+    const options = { ...ctx, aliases: ctx.speakerAliases };
+    const source = [
+        '@narrate: The harbour lantern flares against the fog.',
+        '@say Npc-Ahmose: The lantern is lit.',
+        '@say Ahmose: The safe channel lies beyond the steps.',
+        '@say Npc-Minne: I left the waystation.',
+        '@say Npc-Ferryman: Mind your footing.',
+    ].join('\n');
+    const quotes = parseNarration(source, options).lines.filter(line => line.tag === 'say');
+    assert.deepEqual(quotes.map(line => line.speaker), ['royal-adviser', 'royal-adviser', 'ferryman']);
+    assert.deepEqual(implicitIntroductions(quotes, state.register, ctx.names).map(({ data }) => [data.id, data.name]), [
+        ['ferryman', 'Ferryman'],
+    ]);
+    const events = [];
+    const stream = createStoryStreamParser({ ...options, deltaIntervalMs: 0, onEvent: evt => events.push(evt) });
+    stream.push(source);
+    stream.flush();
+    assert.deepEqual(events.filter(evt => evt.type === 'beat-start' && evt.tag === 'say').map(evt => [evt.speaker, evt.speakerName]), [
+        ['royal-adviser', 'Ahmose'], ['royal-adviser', 'Ahmose'], ['ferryman', 'Ferryman'],
+    ]);
 });
