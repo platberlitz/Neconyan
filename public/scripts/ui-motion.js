@@ -200,15 +200,17 @@ function play(element, frames, { duration, easing = easeOut, closing = false, li
 }
 
 /** Reveal newly rendered content once, never individual streaming tokens. */
-export function revealUi(element, { distance = 6, duration = UI_MOTION_TIMING.revealMs, holdWhileBusy = false } = {}) {
+export function revealUi(element, { distance = 6, duration = UI_MOTION_TIMING.revealMs, holdWhileBusy = false, transform = false, fromOpacity = 0 } = {}) {
     if (!element) return;
     // Restarting an arrival that is already under way would blink it back to transparent.
     if (activeMotions.get(element)?.closing === false) return;
     finishUiMotion(element);
     if (prefersReducedUiMotion() || !isVisible(element) || typeof element.animate !== 'function') return;
     const frames = distance
-        ? [{ opacity: 0, translate: `0 ${distance}px` }, { opacity: 1, translate: '0 0' }]
-        : [{ opacity: 0 }, { opacity: 1 }];
+        ? transform
+            ? [{ opacity: fromOpacity, transform: `translateY(${distance}px)` }, { opacity: 1, transform: 'translateY(0)' }]
+            : [{ opacity: fromOpacity, translate: `0 ${distance}px` }, { opacity: 1, translate: '0 0' }]
+        : [{ opacity: fromOpacity }, { opacity: 1 }];
     play(element, frames, { duration, holdWhileBusy });
 }
 

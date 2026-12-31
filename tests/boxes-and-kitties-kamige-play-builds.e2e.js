@@ -312,14 +312,22 @@ for (const [size, viewport] of Object.entries(SIZES)) {
         expect(stored(id).sealed).toBe(true);
         expect(stored(id).parts).toEqual(parts);
 
-        // Playing it also keeps it, so this comes after Keep.
-        await tap(page.locator(`${ROOT} .bk-back:visible`));
+        await tap(page.locator(`${BUILDER} .bk-bld-primary`));
         await expect(page.locator(BUILDER)).toBeHidden();
-        // Leaving the Maker restores the Story step of setup. Play opens Game Master below.
+        await setupOpen(page);
+        await tap(page.locator(`${ROOT} .bk-setup .bk-asset-studio-open`));
+        await expect(page.locator(`${ROOT} .bk-ws-row`).first()).toBeVisible({ timeout: 30000 });
+        await tap(page.locator(`${ROOT} .bk-ws-head .bk-back`));
+        await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
         const storyStep = page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step="story"]`);
+        await goToSetupStep(page, 'story', phone);
         await expect(storyStep).toHaveAttribute('aria-current', 'step');
         await expect(storyStep).toBeVisible();
-        await tap(page.locator(`${ROOT} .bk-back:visible`));
+        await expect(page.locator(`${ROOT} .bk-scn-gallery [data-bk-scn-tab="mine"]`)).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-build-id="${copy}"]`)).toBeVisible();
+        await expect(page.locator(`${ROOT} .bk-scn-gallery .bk-scn-pick[aria-checked="true"]`)).toHaveCount(0);
+        await begin();
+        await tap(page.locator(`${ROOT} .bk-table-view .bk-back`).filter({ visible: true }).first());
         await expect(page.locator(`${ROOT} .bk-hall`)).toBeVisible();
         await reload();
         await gallery('surprise');

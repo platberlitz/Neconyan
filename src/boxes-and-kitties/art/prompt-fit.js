@@ -125,15 +125,19 @@ export const DRAFT_COMPLETE_MAX_CHARS = 2400;
 export const DRAFT_EXPRESSION_MAX_CHARS = 220;
 export const DRAFT_NEGATIVE_MAX_CHARS = 400;
 export const LOOK_MAX_CHARS = 600;
+export const NPC_SPRITE_POSE_LINE = 'Pose the character with their head turned comfortably toward the viewer, face directed at the viewer with natural direct eye contact, a relaxed three-quarter torso with shoulders angled, and weight naturally shifted.';
 
 /** Puts written words between lines that must arrive; only the written words are ever shortened. */
-export function wrapWritten({ before = [], text = '', after = [], limit = 0 }) {
+export function wrapWritten({ before = [], text = '', after = [], limit = 0, requireFixed = false }) {
     const base = flat(text, DRAFT_COMPLETE_MAX_CHARS);
     const join = body => [...before, ended(body), ...after].filter(Boolean).join(' ');
     let prompt = join(base);
     let trimmed = false;
     if (limit && prompt.length > limit) {
         const bare = join('');
+        if (requireFixed && bare.length > limit) {
+            throw new StoreError(400, 'prompt_too_long', 'This image provider\'s prompt limit is too short for the required sprite pose and framing rules. Choose a provider or model with a longer prompt limit.');
+        }
         const room = Math.max(0, limit - bare.length - 2);
         prompt = room ? join(base.slice(0, room).trim()) : bare.slice(0, limit).trim();
         trimmed = true;
@@ -149,7 +153,7 @@ export function wrapWritten({ before = [], text = '', after = [], limit = 0 }) {
  * look, the player's cues and the cut-out rules are added here, so they are
  * the same from picture to picture whatever the model wrote.
  */
-export function composeDraftPrompt({ draft, expression = 'neutral', editMode = false, identityLine = '', keySpec = '', safe = false, cues = '', wearing = '', limit = 0 }) {
+export function composeDraftPrompt({ draft, expression = 'neutral', editMode = false, identityLine = '', keySpec = '', safe = false, cues = '', wearing = '', limit = 0, npcPose = false }) {
     const base = flat(draft?.positive, DRAFT_COMPLETE_MAX_CHARS);
     const look = flat(draft?.look, LOOK_MAX_CHARS * 2);
     const mood = flat(expression || 'neutral', 40) || 'neutral';
@@ -165,11 +169,13 @@ export function composeDraftPrompt({ draft, expression = 'neutral', editMode = f
             cueLine(cues),
             safe ? SAFE_CLOTHING_LINE : '',
             facePose ? `Expression and pose: ${ended(facePose)}` : `Expression and pose: clearly ${mood}.`,
+            npcPose ? NPC_SPRITE_POSE_LINE : '',
             'Show the whole standing figure from head to toe with both feet in frame, centred.',
             keySpec ? `Isolated against a ${keySpec} with crisp clean silhouette edges, no floor, no cast shadows, no gradients and no scenery.` : '',
             LETTERING_LINE,
         ],
         limit,
+        requireFixed: npcPose,
     });
 }
 

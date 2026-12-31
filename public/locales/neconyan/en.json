@@ -38343,5 +38343,10 @@
   "scoped.hopper.profile": "Profile",
   "scoped.hopper.new_profile": "New profile",
   "scoped.prompting_lab.baseline_set": "Set",
-  "scoped.prompting_lab.kind_reply": "Reply"
+  "scoped.prompting_lab.kind_reply": "Reply",
+  "Downloaded art is used in every story.": "Downloaded art is used in every story.",
+  "Downloaded art is turned off for every story.": "Downloaded art is turned off for every story.",
+  "Applies to every story, including new campaigns. While automatic drawing is off, the story model chooses scenes and characters from your installed art packs; explicit Asset Studio choices stay intact.": "Applies to every story, including new campaigns. While automatic drawing is off, the story model chooses scenes and characters from your installed art packs; explicit Asset Studio choices stay intact.",
+  "Automatic Quick Image Gen turned off for every story.": "Automatic Quick Image Gen turned off for every story.",
+  "Switched to downloaded art. Automatic drawing is off for every story.": "Switched to downloaded art. Automatic drawing is off for every story."
 }

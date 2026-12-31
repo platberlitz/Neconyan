@@ -71,6 +71,7 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
     const genreLabels = new Map(genres.map(genre => [genre.id, genre]));
     let tab = mine.some(card => card.id === initialScenario) ? 'mine' : 'bundled';
     let selected = [...bundled, ...mine].find(card => card.id === initialScenario)?.id || bundled[0]?.id || mine[0]?.id || '';
+    let activeBuild = '';
     let confirming = '';
     let busy = false;
     let surpriseCard = null;
@@ -205,13 +206,27 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
     }
 
     function pick(id, origin = 'programmatic') {
+        activeBuild = '';
         selected = id;
         confirming = '';
         render();
         onPick?.(current(), { origin });
     }
 
+    function showActiveBuild(id) {
+        activeBuild = id || '';
+        if (!activeBuild) return;
+        selected = activeBuild;
+        confirming = '';
+        tab = 'mine';
+        srp.onTab?.(false);
+        for (const other of tabButtons) other.setAttribute('aria-selected', String(other.dataset.bkScnTab === tab));
+        render();
+        void loadBuilds();
+    }
+
     function showTab(id) {
+        if (id !== 'mine') activeBuild = '';
         tab = id;
         confirming = '';
         srp.onTab?.(id === 'surprise');
@@ -238,16 +253,22 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
         render(tab === 'mine' && JSON.stringify(builds) !== was);
     }
 
-    async function refresh(keepId = selected, quiet = false) {
+    async function refresh(keepId = selected, quiet = false, stillCurrent = () => true) {
         if (!api) return;
         void loadBuilds();
         if (kamige) return;
         const fresh = await api.scenarios();
         bundled = Array.isArray(fresh?.bundled) ? fresh.bundled : bundled;
         mine = Array.isArray(fresh?.mine) ? fresh.mine : [];
-        selected = all().some(card => card.id === keepId) || (surpriseCard && keepId === surpriseCard.id) ? keepId : (bundled[0]?.id || '');
+        const current = stillCurrent();
+        const wanted = current ? keepId : selected;
+        const build = activeBuild && wanted === activeBuild;
+        if (!build) activeBuild = '';
+        selected = build || wanted === ''
+            ? wanted
+            : all().some(card => card.id === wanted) || (surpriseCard && wanted === surpriseCard.id) ? wanted : (bundled[0]?.id || '');
         render();
-        if (!quiet) onPick?.(current(), { origin: 'programmatic' });
+        if (current && !quiet) onPick?.(current(), { origin: 'programmatic' });
     }
 
     async function guarded(work, failure) {
@@ -663,6 +684,7 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
             render();
             surprise?.refreshArt?.();
         },
+        showActiveBuild,
         showMine(id) {
             showTab('mine');
             return refresh(id);

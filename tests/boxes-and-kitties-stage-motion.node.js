@@ -89,6 +89,7 @@ test('stage-motion.js drives animations via ui-motion.js and never calls raw ele
     const source = fs.readFileSync(path.join(ROOT_DIR, 'public/scripts/boxes-and-kitties/components/stage-motion.js'), 'utf8');
     assert.match(source, /from '\.\.\/\.\.\/ui-motion\.js'/);
     assert.doesNotMatch(source, /\.animate\s*\(/);
+    assert.match(source, /transform: true/);
 });
 
 test('stage & battle motion guards honour off, lite, hidden document, reduced-motion, and baseline suppression', () => {

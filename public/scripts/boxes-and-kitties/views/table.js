@@ -5,6 +5,7 @@ import { distinctSprites, expressionFor, gmName, spriteFor } from '../shared/gm-
 import { paintActor } from '../shared/actor-art.js';
 import { personaNameOf, personaPortraitOf, personaSpriteArtOf, speakerOf, stageActorsForBeat, stageFocusFor } from '../shared/beats.js';
 import { setImageSource } from '../../loaded-images.js';
+import { canonicalNpcName } from '../shared/display-names.js';
 import { createStoryPages, latestTurn, shortLandscapeMedia } from './story-pages.js';
 import {
     choiceCountLabel,
@@ -30,8 +31,11 @@ const DRAWER_TITLES = Object.freeze({ journal: 'Journal', items: 'Items', chatro
 
 function namesFor(view) {
     const names = {};
+    for (const person of Object.values(view.state?.register?.people || {})) {
+        if (person?.id && person?.name) names[person.id] = canonicalNpcName(person.name, person.id);
+    }
     for (const item of view.state?.sheet?.inventory || []) names[item.key] = item.name;
-    for (const npc of [...(view.state?.npcs || []), ...(view.state?.adventure?.targets?.npcs || [])]) names[npc.id] = npc.name;
+    for (const npc of [...(view.state?.npcs || []), ...(view.state?.adventure?.targets?.npcs || [])]) names[npc.id] = canonicalNpcName(npc.name, npc.id);
     for (const m of [...(view.state?.party?.active || []), ...(view.state?.party?.reserve || [])]) {
         if (m?.name) { names[m.id] = m.name; if (m.castId) names[m.castId] = m.name; }
     }
@@ -234,14 +238,26 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         h('div', { class: 'bk-menu-wrap' }, [menuButton, menu]),
     ]);
 
-    /** On a phone the difficulty gives way when the title or the turn is cut beside it. */
     function fitTopbar() {
-        delete topbar.dataset.bkShort;
-        if ([topTitle.parentElement, topTitle, topMeta].some(node => node.scrollWidth > node.clientWidth + 1)) topbar.dataset.bkShort = '';
+        const over = () => {
+            delete topbar.dataset.bkShort;
+            if ([topTitle.parentElement, topTitle, topMeta].some(node => node.scrollWidth > node.clientWidth + 1)) topbar.dataset.bkShort = '';
+        };
+        delete topbar.dataset.bkBadgeWrap;
+        if (!artBadge.hidden && globalThis.matchMedia?.('(max-width: 768px)').matches) topbar.dataset.bkBadgeWrap = '';
+        over();
+        if (artBadge.hidden || topbar.dataset.bkBadgeWrap !== undefined) return;
+        const bar = topbar.getBoundingClientRect();
+        const badge = artBadge.getBoundingClientRect();
+        if (artBadge.scrollWidth <= artBadge.clientWidth + 1 && badge.right <= bar.right + 1 && topbar.scrollWidth <= topbar.clientWidth + 1) return;
+        topbar.dataset.bkBadgeWrap = '';
+        over();
     }
     const topbarFit = window.ResizeObserver && new ResizeObserver(fitTopbar);
     topbarFit?.observe(topbar);
     topbarFit?.observe(topTitle);
+    topbarFit?.observe(topMeta);
+    topbarFit?.observe(artBadge);
 
     const strip = h('div', { class: 'bk-strip', 'aria-label': 'At a glance' });
     const stripFit = window.ResizeObserver && new ResizeObserver(fitStrip);
@@ -301,10 +317,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderTop();
         moments?.update(view, choosing || submittingFreeAction);
     });
-    const secondaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
-    const secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [secondaryActorImg]);
-    const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
-    const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
+    let secondaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
+    let secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [secondaryActorImg]);
+    let primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
+    let primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
     const stageCrest = h('div', { class: 'bk-stage-crest', hidden: true });
     const castSpace = h('div', { class: 'bk-stage-cast-space', 'aria-hidden': 'true' });
     const castNames = h('div', { class: 'bk-stage-cast' });
@@ -754,6 +770,12 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         actions.sealed(view.id, view);
     }
 
+    function paintArtBadge(pending) {
+        artBadge.hidden = pending <= 0;
+        artBadge.textContent = pending > 1 ? `Drawing art (${pending})` : 'Drawing art...';
+        if (topbar.isConnected) fitTopbar();
+    }
+
     function renderTop() {
         const state = view.state;
         topTitle.textContent = view.world?.title || view.title || 'Boxes & Kitties';
@@ -765,9 +787,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         scene?.nameChapter(topMeta, act, state.turn, round);
         topClocks.textContent = clockLine('Doom', state.clocks?.doom);
         topClocks.dataset.bkSurface = clockUrgent(state.clocks?.doom) ? 'true' : 'false';
-        const artPending = Number(view.artJobs?.pendingCount) || 0;
-        artBadge.hidden = artPending <= 0;
-        artBadge.textContent = artPending > 1 ? `Drawing art (${artPending})` : 'Drawing art...';
+        paintArtBadge(Number(view.artJobs?.pendingCount) || 0);
         const continuedFromSave = Boolean(view.frozen?.origin?.continuedFromSave || view.save?.continuedFromSave);
         tierBadge.textContent = tierDisplayLabel(view.frozen?.tier, { kittyless, continuedFromSave });
         tierBadge.dataset.bkTier = view.frozen?.tier || '';
@@ -1339,6 +1359,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         });
         const focus = stageFocusFor(beat, kind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
+        // Keep the loaded image and its fitted box with the actor when it changes places.
+        if ((a && a.actorId === secondaryActorSlot.dataset.bkActorId) || (b && b.actorId === primaryActorSlot.dataset.bkActorId)) {
+            [primaryActorSlot, secondaryActorSlot] = [secondaryActorSlot, primaryActorSlot];
+            [primaryActorImg, secondaryActorImg] = [secondaryActorImg, primaryActorImg];
+            primaryActorSlot.classList.replace('bk-actor-secondary', 'bk-actor-primary');
+            secondaryActorSlot.classList.replace('bk-actor-primary', 'bk-actor-secondary');
+            stageActors.prepend(secondaryActorSlot);
+        }
         const art = { view, broken, sprites, failed: pictureFailed, load: (url) => spritesLoading.then(() => !destroyed && sprites?.load(url)) };
         paintActor(primaryActorSlot, primaryActorImg, a, focus[0], art);
         paintActor(secondaryActorSlot, secondaryActorImg, b, focus[1], art);
@@ -1356,7 +1384,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const crest = !narrationCast && a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;
         stageCrest.hidden = !crest;
-        const beside = Boolean(crest && b?.role === 'player' && (narrated || bkRoot?.dataset.bkDevice === 'phone'));
+        const beside = Boolean(crest && b?.role === 'player' && (narrated || kind === 'choices' || bkRoot?.dataset.bkDevice === 'phone'));
         stageActors.dataset.bkCrest = String(beside);
         if (crest && !beside) secondaryActorSlot.hidden = true;
         if (crest && stageCrest.dataset.bkActorId !== crest.actorId) {
@@ -1365,7 +1393,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(kind === 'choices' && b.role === 'player'))));
         primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
-        secondaryActorSlot.dataset.bkSolo = keepB || narrated ? 'keep' : 'drop';
+        secondaryActorSlot.dataset.bkSolo = keepB || narrated || beside ? 'keep' : 'drop';
         stageActors.dataset.bkDuo = String(Boolean(a && b));
         Object.assign(stage.dataset, {
             bkHasPrimaryActor: String(Boolean(a)),
@@ -1515,6 +1543,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         const sameState = stateKey === renderedStateKey;
         view = next;
         renderedStateKey = stateKey;
+        paintArtBadge(Number(view.artJobs?.pendingCount) || 0);
         renderNotice();
         syncMoment();
         hearing?.refresh();
@@ -1616,11 +1645,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         onArtProgress: info => {
             if (destroyed || !info) return;
             const pending = Number(info.pendingCount) || 0;
-            artBadge.hidden = pending <= 0;
-            artBadge.textContent = pending > 1 ? `Drawing art (${pending})` : 'Drawing art...';
+            paintArtBadge(pending);
+            if (pending > 0 || info.status === 'done' || info.status === 'failed') follower?.poke();
             if (info.status === 'done') {
                 say('New artwork is ready.');
-                follower?.poke();
             } else if (info.status === 'failed' && info.error) {
                 say(info.error);
             }

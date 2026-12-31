@@ -3,8 +3,10 @@ import '../../fetch-patch.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { canonicalNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 import { loadCampaign, readCampaignAsset, readPersona, readWorld } from '../store/campaign-store.js';
+import { BK_AUTO_ART_MAX, normaliseAutoArtSettings } from '../store/art-settings.js';
 import { readCampaignCast } from '../store/cast.js';
 import { StoreError, newId } from '../store/paths.js';
 import { GENRES } from '../content/genres.js';
@@ -14,7 +16,7 @@ import { gmFilePath, readGmPack, readGmSource } from '../gms.js';
 import { notePortrait, personaDetail } from '../personas.js';
 import { readSafeCastCard } from '../cast-library.js';
 import { sanitiseText } from '../prompts/sanitise.js';
-import { ART_CUE_MAX_CHARS, DRAFT_NEGATIVE_MAX_CHARS, LOOK_MAX_CHARS, SAFE_CLOTHING_LINE, SAFE_CLOTHING_NEGATIVE, SPRITE_COMBINED_CUE_MAX_CHARS, applyPromptOverride, assemblePrompt, combineArtCues, combineSpriteArtCues, composeDraftPrompt, cueLine, mergeNegatives, promptLimitsFor, wantsSafeClothing, withoutNudity, wrapWritten } from './prompt-fit.js';
+import { ART_CUE_MAX_CHARS, DRAFT_NEGATIVE_MAX_CHARS, LOOK_MAX_CHARS, NPC_SPRITE_POSE_LINE, SAFE_CLOTHING_LINE, SAFE_CLOTHING_NEGATIVE, SPRITE_COMBINED_CUE_MAX_CHARS, applyPromptOverride, assemblePrompt, combineArtCues, combineSpriteArtCues, composeDraftPrompt, cueLine, mergeNegatives, promptLimitsFor, wantsSafeClothing, withoutNudity, wrapWritten } from './prompt-fit.js';
 import { LETTERING_LINE, LETTERING_NEGATIVE, visiblePictureWords, visiblePlace, withoutSpeech } from './picture-words.js';
 import { lookKey, promptStyle, savedLook } from './picture-brief.js';
 import { cleanAndEncodeSpriteWebp, encodeBackgroundWebp } from './sprite-cleanup.js';
@@ -494,6 +496,7 @@ export function buildSpritePrompt({
     limits = null,
     draft = null,
     appearanceLimit = MAX_APPEARANCE_DATA_CHARS,
+    npcPose = false,
 } = {}) {
     const actor = cleanSnippet(subject || actorName || campaign?.frozen?.gm?.displayName || 'expressive tabletop character', 220);
     const roleLabel = cleanSnippet(actorRole, 60);
@@ -509,7 +512,7 @@ export function buildSpritePrompt({
         : 'solid flat pure bright chroma-key magenta (#FF00FF) background';
     if (draft) {
         const required = editMode ? EDIT_NEGATIVE : SPRITE_NEGATIVE;
-        const { prompt, fit } = composeDraftPrompt({ draft: { ...draft, look: safe ? withoutNudity(draft.look).text : draft.look }, expression: mood, editMode, keySpec, safe, cues, limit: limits?.prompt });
+        const { prompt, fit } = composeDraftPrompt({ draft: { ...draft, look: safe ? withoutNudity(draft.look).text : draft.look }, expression: mood, editMode, keySpec, safe, cues, limit: limits?.prompt, npcPose });
         const { negative, dropped } = mergeNegatives([required, safe ? SAFE_CLOTHING_NEGATIVE : '', cleanSnippet(draft?.negative, DRAFT_NEGATIVE_MAX_CHARS), userNegative], limits?.negative);
         return { prompt, negative, appearance: details, fit: { ...fit, safeClothing: safe, negativeDropped: dropped } };
     }
@@ -526,7 +529,8 @@ export function buildSpritePrompt({
             cueLine(cues),
             safe ? SAFE_CLOTHING_LINE : '',
         ], [
-            `Update the pose and facial expression to look clearly ${mood}.`,
+            npcPose ? `Update the facial expression to look clearly ${mood}.` : `Update the pose and facial expression to look clearly ${mood}.`,
+            npcPose ? NPC_SPRITE_POSE_LINE : '',
             'Keep the same framing, figure size and crop as the reference, so the whole figure still shows from head to toe.',
             `Place the character cleanly isolated against a ${keySpec} with crisp silhouette edges, no floor, no cast shadows, no gradients and no scenery.`,
             LETTERING_LINE,
@@ -538,6 +542,7 @@ export function buildSpritePrompt({
         cueLine(cues),
         safe ? SAFE_CLOTHING_LINE : '',
         'Show the whole standing figure from head to toe with both feet in frame, centred, filling most of the picture height, small even margin above the head.',
+        npcPose ? NPC_SPRITE_POSE_LINE : '',
     ], [
         worldLine(campaign, world, '', names),
         `Isolated on a single ${keySpec}, completely uniform flat backdrop colour with crisp clean silhouette edges, no cast shadows, no floor, no scenery, no glow halo and no borders.`,
@@ -734,20 +739,7 @@ function decodeRunnerOutput(result) {
     throw new StoreError(502, 'qig_empty_output', 'Quick Image Gen returned an empty image.');
 }
 
-export const BK_AUTO_ART_MAX = 4;
-
-export function normaliseAutoArtSettings(input, fallback = null) {
-    const base = fallback && typeof fallback === 'object' ? fallback : {};
-    const src = input && typeof input === 'object' ? input : {};
-    const rawLimit = src.limit !== undefined ? src.limit : base.limit;
-    const parsedLimit = Number.isInteger(rawLimit) ? rawLimit : BK_AUTO_ART_MAX;
-    const limit = Math.max(1, Math.min(BK_AUTO_ART_MAX, parsedLimit));
-    return {
-        backgrounds: src.backgrounds !== undefined ? Boolean(src.backgrounds) : Boolean(base.backgrounds),
-        sprites: src.sprites !== undefined ? Boolean(src.sprites) : Boolean(base.sprites),
-        limit,
-    };
-}
+export { BK_AUTO_ART_MAX, normaliseAutoArtSettings };
 
 // Only what can be seen of a story's people reaches a picture prompt: never
 // their manner, their history or anything the story is still keeping back.
@@ -991,7 +983,7 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             const worldNpc = (world?.sealed?.cast ?? []).find(entry => entry.id === id || entry.id === member?.castId || entry.id === castCard?.id) || null;
             const regPerson = resolveRegisterPerson(state, id, member?.name || castCard?.name || '');
             resolvedFromServer = Boolean(member || castCard || worldNpc || regPerson);
-            actorName = cleanSnippet(member?.name || castCard?.name || worldNpc?.name || regPerson?.name || actorName, 80) || id;
+            actorName = cleanSnippet(canonicalNpcName(member?.name, castCard?.name, worldNpc?.name, regPerson?.name, id), 80) || id;
             actorRole = cleanSnippet(member?.role || worldNpc?.role || regPerson?.role || actorRole, 60) || 'party companion';
             if (!actorTraits) {
                 actorTraitsMeta = {};
@@ -1015,7 +1007,7 @@ export function resolveSlotPromptContext(campaign, world, state, slot, overrides
             const castCard = resolveCampaignCastCard(castData, { castId: stateNpc?.castId, id, avatar: stateNpc?.avatar });
             const regPerson = resolveRegisterPerson(state, id, worldNpc?.name || stateNpc?.name || castCard?.name || '');
             resolvedFromServer = Boolean(worldNpc || stateNpc || castCard || regPerson);
-            actorName = cleanSnippet(worldNpc?.name || stateNpc?.name || castCard?.name || regPerson?.name || actorName, 80) || id;
+            actorName = cleanSnippet(canonicalNpcName(worldNpc?.name, stateNpc?.name, castCard?.name, regPerson?.name, actorName, id), 80) || id;
             actorRole = cleanSnippet(worldNpc?.role || stateNpc?.role || regPerson?.role || actorRole, 60) || 'story character';
             if (!actorTraits) {
                 actorTraitsMeta = {};
@@ -1078,6 +1070,7 @@ function slotsCalled(name, { campaign, world, state, persona, castData }) {
     if (same(campaign?.frozen?.gm?.displayName)) slots.push('gm:neutral');
     for (const [id, member] of Object.entries(state?.party?.members ?? {})) if (same(member?.name)) slots.push(`party:${id}`);
     for (const member of [...(world?.sealed?.cast ?? []), ...(castData?.members ?? [])]) if (member?.id && same(member.name)) slots.push(`cast:${member.id}`);
+    for (const person of Object.values(state?.register?.people ?? {})) if (person?.id && same(person.name)) slots.push(`cast:${person.id}`);
     return [...new Set(slots)];
 }
 
@@ -1388,6 +1381,7 @@ export function prepareCampaignQigRequest({
         : null;
 
     const limits = promptLimitsFor(settings);
+    const npcPose = Boolean(cleanKind === 'sprite' && !isGmOutfit && targetSlot && targetSlot.startsWith('cast:'));
     const build = (draft = null) => (isGmOutfit
         ? buildGmGenreOutfitPrompt({
             campaign: loaded.campaign,
@@ -1422,6 +1416,7 @@ export function prepareCampaignQigRequest({
                 backdropColor: keyName,
                 editMode: Boolean(editReference),
                 appearanceLimit: maxDetails,
+                npcPose,
             })
             : isMoment ? buildMomentPrompt({
                 campaign: loaded.campaign,
@@ -1487,6 +1482,7 @@ export function prepareCampaignQigRequest({
             role: isGmOutfit ? 'Game Master' : slotContext.actorRole,
             faces: writerFaces?.length ? writerFaces : [isGmOutfit ? outfitGroup.expression : slotContext.expression],
             safe: wantsSafeClothing(effectiveStyleNote),
+            ...(npcPose ? { npcPose: true } : {}),
         } : {}),
         people,
         cues: effectiveStyleNote,

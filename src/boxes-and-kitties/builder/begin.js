@@ -28,6 +28,7 @@ import { linesMissing, unfinishedParts, withPlainLines } from './kamige-run.js';
 import { kamigeProblems, kamigeReasons, missingProblems } from './kamige-reasons.js';
 import { BUILD_COUNTS, isLooseSurprise } from './model.js';
 import { campaignBible, campaignOpeningDirection } from './notes.js';
+import { syncMeterNamesFromInterview } from '../../../public/scripts/boxes-and-kitties/shared/meter-names.js';
 
 export const PREMISE_FIRST_MESSAGE = 'This build needs its premise before it can be played. Open it and write the premise first.';
 export const PART_LABELS = Object.freeze({
@@ -230,18 +231,23 @@ export function chatroomTerms(_root, room) {
 export async function playPlanFor(root, id, directories = null) {
     const found = store.requireBuild(root, id);
     if (found.readOnly) throw new StoreError(409, 'build_newer', `${found.notice}. Update Neconyan to play it.`);
-    const cast = await verifyInvitedCast(root, found.build, directories);
-    if (cast.problems.length) throw castMissingError(cast.problems, { sealed: found.build.sealed });
-    const { castSelection, sheet, levels, persona, chatroom, invited } = found.build.setup;
-    const gm = resolveAsker(root, found.build)?.gm ?? null;
+    let build = found.build;
+    if (build.kind === 'kamige' && build.brief?.kamige?.meters?.length && build.interview) {
+        const synced = syncMeterNamesFromInterview(build.brief.kamige.meters, build.interview, null, { onlyChanged: false });
+        if (synced.changed) build = { ...build, brief: { ...build.brief, kamige: { ...build.brief.kamige, meters: synced.meters } } };
+    }
+    const cast = await verifyInvitedCast(root, build, directories);
+    if (cast.problems.length) throw castMissingError(cast.problems, { sealed: build.sealed });
+    const { castSelection, sheet, levels, persona, chatroom, invited } = build.setup;
+    const gm = resolveAsker(root, build)?.gm ?? null;
     // What Begin holds the setup against. It stays on the server.
-    const people = found.build.kind === 'kamige' ? castForBegin(found.build, cast.people) : null;
+    const people = build.kind === 'kamige' ? castForBegin(build, cast.people) : null;
     let plan;
     try {
-        plan = playPlan(found.build, { gm, invited: cast.invited });
+        plan = playPlan(build, { gm, invited: cast.invited });
     } catch (error) {
         if (!people || !['build_invalid', 'build_unfinished'].includes(error?.code)) throw error;
-        throw await leftOutError(found.build, cast.invited, directories) ?? error;
+        throw await leftOutError(build, cast.invited, directories) ?? error;
     }
     return { ...plan, people, castRef: castSelection, sheet: sheet ?? null, levels: levels ?? null, persona: persona ?? null, room: { ...chatroom, invited } };
 }

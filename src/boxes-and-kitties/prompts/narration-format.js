@@ -9,6 +9,7 @@
 // reports flags. An empty result means the call failed.
 
 import { KAOMOJI_RE, hasAnyFaceGlyph, hasKaomoji, stripKaomoji as stripKaomojiBase } from './house-voice.js';
+import { speakerDisplayName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 export const EXPRESSIONS = Object.freeze([
     'neutral', 'pleased', 'smug', 'flustered', 'worried', 'shocked',
@@ -403,7 +404,7 @@ const RESERVED_SPEAKERS = new Set(['gm', 'pc', 'player', 'narrator', 'narration'
 
 /** A speaker the story names for the first time: an id from the name, never a reserved one. */
 export function newSpeakerOf(rawName) {
-    const name = clean(rawName).replace(/\s+/g, ' ').slice(0, 60).trim();
+    const name = speakerDisplayName(clean(rawName).replace(/\s+/g, ' ').slice(0, 60).trim());
     const id = name.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 48);
     if (!id || !/\p{L}/u.test(name) || RESERVED_SPEAKERS.has(id)) return null;

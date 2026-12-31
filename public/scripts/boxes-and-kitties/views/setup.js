@@ -108,6 +108,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     const initialMatchOutfit = typeof initialMatchGmOutfit === 'boolean'
         ? initialMatchGmOutfit
         : (settings?.matchGmOutfitToGenre !== false);
+    const autoArtOf = value => ({
+        backgrounds: value?.backgrounds === true,
+        sprites: value?.sprites === true,
+        limit: Number.isInteger(value?.limit) ? Math.max(1, Math.min(4, value.limit)) : 4,
+    });
     const draft = {
         scenarioId: '',
         tier: settings?.defaultTier || 'alley-cat',
@@ -123,8 +128,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         personaMode: personaModeOf(settings),
         useArtPacks: initialArtPacks,
         matchGmOutfitToGenre: initialMatchOutfit,
-        openingArt: false,
-        autoArt: false,
+        openingArt: settings?.openingArt === true,
+        autoArtSettings: autoArtOf(settings?.autoArt),
+        autoArt: Boolean(settings?.autoArt?.backgrounds || settings?.autoArt?.sprites),
         loreBooks: [],
         lorePathfinder: true,
         webSearch: savedWebMode,
@@ -136,6 +142,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         views: Object.fromEntries(TRACKER_VIEWS.map(view => [view.id, true])),
     };
     let card = null;
+    let selectionVersion = 0;
     let beginning = false;
     let stockPowers = false;
     const opened = { ...draft, polishMode: draft.prose?.polishMode, groundedInline: draft.prose?.groundedInline === true, groundedInlineText: String(draft.prose?.groundedInlineText ?? '') };
@@ -297,6 +304,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             renderArtPrompt();
             renderGmOutfitHint();
             refreshTerms();
+            void saveGlobalPref({ useArtPacks: draft.useArtPacks });
         },
     });
     const useArtPacksRow = h('label', { class: 'bk-accept', for: 'bk-setup-use-art-packs' }, [
@@ -336,6 +344,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         onchange: event => {
             draft.openingArt = Boolean(event.target.checked);
             refreshTerms();
+            void saveGlobalPref({ openingArt: draft.openingArt });
         },
     });
     const openingArtRow = h('label', { class: 'bk-accept', for: 'bk-setup-opening-art' }, [
@@ -350,7 +359,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         checked: draft.autoArt,
         onchange: event => {
             draft.autoArt = Boolean(event.target.checked);
+            draft.autoArtSettings = { ...draft.autoArtSettings, backgrounds: draft.autoArt, sprites: draft.autoArt };
             refreshTerms();
+            void saveGlobalPref({ autoArt: draft.autoArtSettings });
         },
     });
     const autoArtRow = h('label', { class: 'bk-accept', for: 'bk-setup-auto-art' }, [
@@ -369,8 +380,10 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     }
 
     function pickScenario(picked, meta = null) {
+        selectionVersion += 1;
         card = picked || null;
         draft.scenarioId = card?.id || '';
+        gallery.showActiveBuild?.(card?.source === 'build' ? card.id : '');
         const locks = card?.locks || {};
         if (card && (locks.tier || kamige) && card.recommendedTier) draft.tier = card.recommendedTier;
         if (card && (locks.length || card.source === 'surprise') && card.length) draft.length = card.length;
@@ -445,6 +458,11 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         draft.webSearch = values.webSearch === 'auto' || values.webSearch === 'always' ? values.webSearch : 'off';
         draft.chatroom = values.chatroomEnabled === true;
         draft.chatroomStyle = typeof values.chatroomStyle === 'string' && values.chatroomStyle ? values.chatroomStyle : 'in-world';
+        draft.useArtPacks = values.useArtPacks !== false;
+        draft.openingArt = values.openingArt === true;
+        draft.autoArtSettings = autoArtOf(values.autoArt);
+        draft.autoArt = Boolean(draft.autoArtSettings.backgrounds || draft.autoArtSettings.sprites);
+        onUseArtPacksChange?.(draft.useArtPacks);
         syncGlobalControls();
     }
 
@@ -723,6 +741,9 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
     syncGlobalControls = () => {
         webControl.select?.(draft.webSearch);
         roomBox.checked = draft.chatroom;
+        useArtPacksInput.checked = draft.useArtPacks !== false;
+        openingArtInput.checked = draft.openingArt === true;
+        autoArtInput.checked = draft.autoArt === true;
         if (roomStyleRow) {
             const list = currentRoomStyles();
             const missing = isRoomStyleMissing();
@@ -814,10 +835,8 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             ...(simple() ? {} : { levels: draft.levels === 'off' ? { enabled: false } : { pace: draft.levels, ...(card.source === 'build' ? { startLevel: draft.startLevel } : {}) }, chatroom: draft.chatroom }),
             writeForPlayer: draft.personaMode !== 'off',
             personaMode: draft.personaMode,
-            useArtPacks: Boolean(draft.useArtPacks),
             matchGmOutfitToGenre: Boolean(draft.matchGmOutfitToGenre),
             ...(draft.openingArt ? { openingArt: { background: true, gm: !/^(house|bundled)$/.test(picker.current()?.kind) } } : {}),
-            ...(draft.autoArt ? { autoArt: { backgrounds: true, sprites: true, limit: 4 } } : {}),
             ...(powersPanel.draftId() ? { powersDraftId: powersPanel.draftId(), powersRevision: powersPanel.revision() } : {}),
             ...(sheetEditor ? await sheetEditor.forBegin() : {}),
             castSelection,
@@ -851,15 +870,16 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
                     });
                 }
             }
-            if (card.source === 'bundled' || card.prebuilt) {
-                progressCard.setActive(true);
-                progressCard.setLabel('Setting the table...');
-                await actions.begin({ scenarioId: draft.scenarioId, ...body });
-            } else if (card.source === 'build') {
+            if (card.source === 'build') {
+                if (!card.draftId) throw new Error('This build is not ready to play yet. Open it again from the Maker.');
                 // A complete build's world is ready: no model writes it.
                 progressCard.setActive(true);
                 progressCard.setLabel(card.build?.missing ? progressText(null, true) : 'Setting the table...');
                 await actions.beginSurprise(card.draftId, body, step => { progressCard.setLabel(progressText(step, true)); });
+            } else if (card.source === 'bundled' || card.prebuilt) {
+                progressCard.setActive(true);
+                progressCard.setLabel('Setting the table...');
+                await actions.begin({ scenarioId: draft.scenarioId, ...body });
             } else if (card.source === 'surprise') {
                 progressCard.setActive(true);
                 progressCard.setLabel(progressText(null));
@@ -1406,11 +1426,24 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             builderId: builder?.state.build.id,
         };
     };
-    section.bkRefreshArt = () => Promise.all([api?.overview(), gallery.refresh(undefined, true)]).then(([fresh]) => {
-        picker.setGms(fresh?.gms);
-        card = gallery.current() || card;
-        renderArtPrompt();
-        renderGmOutfitHint();
-    }).catch(() => {});
+    section.bkRefreshArt = () => {
+        const version = selectionVersion;
+        const preserve = Boolean(card && (card.source === 'build' || card.source === 'surprise' || card.draftId));
+        const keepId = preserve ? undefined : (card ? card.id : '');
+        return Promise.all([
+            api?.overview(),
+            gallery.refresh(keepId, true, () => version === selectionVersion && !preserve),
+        ]).then(([fresh]) => {
+            picker.setGms(fresh?.gms);
+            if (version !== selectionVersion) return;
+            const refreshed = gallery.current();
+            if (!preserve && card && keepId === card.id && refreshed && refreshed.id === card.id) {
+                card = { ...card, ...refreshed };
+                draft.scenarioId = card.id;
+            }
+            renderArtPrompt();
+            renderGmOutfitHint();
+        }).catch(() => {});
+    };
     return section;
 }

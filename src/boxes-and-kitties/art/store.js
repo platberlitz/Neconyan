@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { canonicalNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 
 import { clone } from '../rules/canonical.js';
 import { commitEvents, loadCampaign, readPersona, readWorld } from '../store/campaign-store.js';
@@ -417,10 +418,15 @@ export function describeAvailableSlots(campaign, world, state, persona = null) {
     }
 
     const castMap = new Map((world?.sealed?.cast ?? []).map(entry => [entry.id, entry]));
-    for (const npcId of (state?.met ?? [])) {
-        if (!SLOT_KEY_PATTERN.test(npcId) || !castMap.has(npcId)) continue;
+    const seenCastSlots = new Set();
+    const castIds = new Set([...(state?.met ?? []), ...(state?.scene?.npcsPresent ?? [])]);
+    for (const npcId of castIds) {
+        if (!SLOT_KEY_PATTERN.test(npcId) || seenCastSlots.has(npcId)) continue;
         const npc = castMap.get(npcId);
-        sprites.push({ slot: `cast:${npcId}`, label: `Cast: ${npc.name || npcId}`, kind: 'sprite' });
+        const person = state?.register?.people?.[npcId];
+        if (!npc && !person) continue;
+        seenCastSlots.add(npcId);
+        sprites.push({ slot: `cast:${npcId}`, label: `Cast: ${canonicalNpcName(person?.name, npc?.name, npcId)}`, kind: 'sprite' });
     }
 
     const battleActors = state?.battle?.actors && typeof state.battle.actors === 'object'

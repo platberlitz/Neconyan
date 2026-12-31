@@ -106,8 +106,8 @@ export function manualHeadBox(focus) {
 
 const FULL = { minX: 0, maxX: 1, minY: 0, maxY: 1 };
 
-export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false, apart = false, floor = 0, plate = null, grow = 1 }) {
-    const maxW = own ? (duo ? 0.52 : 0.96) : phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : 0.5);
+export function safeStageFit({ nw, nh, head, bounds, target, anchorX, anchorTop, stageW, stageH, dockRef, phone, duo, side = 0, crop = false, own = false, apart = false, floor = 0, plate = null, grow = 1, besideBadge = false }) {
+    const maxW = own ? (duo ? 0.52 : 0.96) : phone ? (duo ? 0.52 : 0.86) : (duo ? 0.4 : besideBadge ? 0.54 : 0.5);
     const room = Math.max(1, (Number.isFinite(dockRef) ? dockRef : stageH) - anchorTop);
     const [lo, hi] = duo ? (side ? [0.45, 0.98] : [0.02, 0.55]) : [0.02, 0.98];
     const place = (left, from, to) => {
@@ -156,9 +156,9 @@ export function faceSpot({ layout, phone, duo, index = 0, bias = 'left' }) {
     return { spot, two, apart: apart || besidePage };
 }
 
-export function fitFigure({ layout, phone, duo, index = 0, bias = 'left', size = 1, stageW, stageH, ...art }) {
+export function fitFigure({ layout, phone, duo, picturePair = duo, index = 0, bias = 'left', size = 1, stageW, stageH, ...art }) {
     const { spot, two, apart } = faceSpot({ layout, phone, duo, index, bias });
-    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), floor: floorReference(layout, phone, stageH), phone, duo: two, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay', apart, own: !phone && (layout === 'casebook-column' || layout === 'tactical-minimal') });
+    return safeStageFit({ ...art, target: spot.head * stageH * size, anchorX: spot.ax * stageW, anchorTop: spot.ay * stageH, stageW, stageH, dockRef: dockReference(layout, phone, stageH), floor: floorReference(layout, phone, stageH), phone, duo: two && picturePair, besideBadge: two && !picturePair, side: spot.ax > 0.5 ? 1 : 0, crop: phone && layout === 'nvl-overlay', apart, own: !phone && (layout === 'casebook-column' || layout === 'tactical-minimal') });
 }
 
 /** Two figures on a pair layout share one head size: the smaller one either can reach, so the other only shrinks. */

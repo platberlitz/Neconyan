@@ -256,6 +256,16 @@ describe('interruptible UI motion', () => {
         expect(animations[0].frames.every(frame => Object.keys(frame).every(key => ['opacity', 'translate'].includes(key)))).toBe(true);
     });
 
+    test('a reveal with transform set slides with transform so placement translate stays free', () => {
+        const { element, animations } = surface();
+        motion.revealUi(element, { distance: 10, transform: true });
+        expect(animations[0].frames.every(frame => Object.keys(frame).every(key => ['opacity', 'transform'].includes(key)))).toBe(true);
+        expect(animations[0].frames[0].transform).toBe('translateY(10px)');
+        expect(animations[0].frames[1].transform).toBe('translateY(0)');
+        expect(animations[0].frames.some(frame => 'translate' in frame)).toBe(false);
+        animations[0].onfinish();
+    });
+
     test('a second reveal leaves an arrival under way alone, and plays again once it settles', () => {
         const { element, animations } = surface();
         motion.revealUi(element);

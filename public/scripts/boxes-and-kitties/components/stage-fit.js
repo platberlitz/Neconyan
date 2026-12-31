@@ -17,7 +17,6 @@ function savedHead(art, src) {
     return null;
 }
 
-/** One head box per character and outfit. */
 function figureOf(slot, img, url, art) {
     const info = readImageBounds(img, url);
     const core = coreHeadFor(url);
@@ -35,7 +34,6 @@ function figureOf(slot, img, url, art) {
     return { info, ...figure, head: manual || figure.head };
 }
 
-/** New art stays hidden until its fit is written. */
 export function createStageFit({ stage, slots = [], getArt = () => null, onFaces = null }) {
     if (!stage) return Object.freeze({ refit() {}, destroy() {} });
     let frame = 0;
@@ -54,15 +52,17 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
     let facesFor = '';
     let faceEnd = 0;
     const placed = new Map();
+    const glides = new WeakMap();
+    const calm = () => Boolean(root?.matches?.('[data-bk-perf="lite"], [data-bk-motion="off"]')
+        || globalThis.document?.body?.classList?.contains('reduced-motion')
+        || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
-    /** Where the title and the names end, for the layout that puts the portrait and the story below them. */
     const markPlate = active => {
         const style = stage.parentElement?.style;
         if (!style || !plateEl) return;
         const set = (name, value) => {
             if (style.getPropertyValue(name) !== value) style.setProperty(name, value);
         };
-        // The room for the names stays while somebody speaks, so nothing moves from page to page.
         const key = active ? [stage.clientWidth, getComputedStyle(document.documentElement).fontSize, plateEl.querySelector('.bk-scene-title')?.textContent].join('|') : '';
         if (key !== namesFor) style.removeProperty('--bk-names-end');
         namesFor = key;
@@ -81,7 +81,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         for (const edge of ['top', 'left', 'right']) namesEl.style.removeProperty(edge);
     };
 
-    /** A head estimated from the drawing's outline ends well above the real chin. */
     const faceOf = ({ slot, head, initials = false }) => {
         const box = slot.getBoundingClientRect();
         const [x, y, size] = HEAD_VARS.map(name => Number.parseFloat(slot.style.getPropertyValue(name)) || 0);
@@ -89,7 +88,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         return { left: box.left + x - size * wide, right: box.left + x + size * wide, top: box.top + y, bottom: box.top + y + size * tall, chin: box.top + y + size * (head?.chin ?? (head?.guess ? tall : 1)) };
     };
 
-    /** The party's tiles and the Game Master's round portrait, where the layout shows them. */
     const smallPortraits = () => [...stage.querySelectorAll('.bk-pip-portrait, .bk-crest:has(> [data-bk-portrait="true"])')]
         .filter(node => shown(node) && getComputedStyle(node).opacity !== '0' && getComputedStyle(node).visibility !== 'hidden')
         .map(node => node.getBoundingClientRect())
@@ -114,7 +112,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         return best;
     };
 
-    /** In a cramped Casebook, move only the tiles that sit over a face. */
     const clearPartyFaces = (faces, active) => {
         const tiles = [...partyPips?.children ?? []];
         for (const tile of tiles) tile.style.removeProperty('translate');
@@ -149,7 +146,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         wrappedHeadings.clear();
     };
 
-    /** Wrap a blocked heading without adding height to its original grid row. */
     const wrapHeading = (node, range, room, occupied) => {
         node.style.blockSize = `${node.getBoundingClientRect().height}px`;
         node.style.overflowWrap = 'normal';
@@ -161,7 +157,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         return { box, spot };
     };
 
-    /** Move only covered labels around the painted art, keeping its size and layer. */
     const clearPaintedLabels = (writing, bleed = false, jobs = []) => {
         const visible = node => shown(node) && getComputedStyle(node).visibility === 'visible' && Number(getComputedStyle(node).opacity) > 0;
         const art = [...stage.querySelectorAll('.bk-crest, .bk-stage-crest')].filter(visible).map(node => node.getBoundingClientRect());
@@ -221,7 +216,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         return true;
     };
 
-    /** Where the faces end, for a notice above the story, in their normal position. */
     const markFaces = (jobs, phone, layout) => {
         const style = stage.parentElement?.style;
         if (!style) return;
@@ -242,7 +236,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         if (faces.length || small.length) onFaces?.([...faces, ...small]);
     };
 
-    /** Names a figure would cover move clear of the faces and of a Persona's initials; the figures stay where they are. */
     const clearNames = (jobs, writing) => {
         if (!namesEl || !namesHome) return;
         if ((!writing && root?.dataset.bkLayout === 'nvl-overlay') || !shown(namesEl) || slots.every(slot => getComputedStyle(slot).visibility === 'hidden')) return;
@@ -346,7 +339,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
 
     const choosing = () => table?.dataset.bkPageKind === 'choices';
 
-    /** The story box while the reader chooses, measured from a slot. */
     const choicesOver = slot => {
         if (!choosing() || !shown(story)) return null;
         const [box, own] = [story.getBoundingClientRect(), slot.getBoundingClientRect()];
@@ -359,7 +351,6 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         return [...words.getClientRects()];
     });
 
-    /** Initials stand where the face would: beside a partner, level with it and clear of the title. */
     const placeInitials = (slot, look) => {
         const index = slot.classList.contains('bk-actor-secondary') ? 1 : 0;
         slot.dataset.bkFit = 'initials';
@@ -394,10 +385,10 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         markPlate(layout === 'nvl-overlay' || (kamige && ((phone && layout === 'storybook-folio') || narrowPortrait)));
         const bias = root?.dataset.bkSpriteBias || 'left';
         const grow = Number(root?.dataset.bkSpriteSize) || 1;
-        // A crest beside the Persona takes a figure's place.
+        // Initials and crests take a place, but only pictures share the size limit.
+        const picturePair = present.length > 1;
         const duo = present.length + slots.filter(slot => slot.dataset.bkInitials && shown(slot)).length > 1 || slots[0]?.parentElement?.dataset.bkCrest === 'true';
-        // A pair shares one head size: a placed figure waits while its partner's picture loads.
-        const waiting = duo && present.some(slot => !ready(slot.querySelector('img')));
+        const waiting = picturePair && present.some(slot => !ready(slot.querySelector('img')));
         const jobs = [];
         for (const slot of slots) {
             const img = slot.querySelector('img');
@@ -408,7 +399,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             }
             const url = img.src;
             const speaker = d.bkSpeaker || '';
-            if (!ready(img)) {
+            if (!ready(img) || waiting) {
                 // The last picture stays until the next arrives.
                 const placed = d.bkFit === 'head' && d.bkFitSig?.startsWith(`${layout}|${phone}|`) && d.bkFitSig.includes(`|${speaker}|`);
                 if (!placed) d.bkFit = 'pending';
@@ -416,12 +407,11 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             }
             if (!d.bkFit) d.bkFit = 'pending';
             const index = slot.classList.contains('bk-actor-secondary') ? 1 : 0;
-            if (waiting && d.bkFit === 'head' && d.bkFitSig?.includes(`|${url}|${speaker}|`)) continue;
             const r = slot.getBoundingClientRect();
             const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;
             const plate = p?.width && p.bottom - r.top < r.height / 2 ? { left: p.left - r.left, right: p.right - r.left, bottom: p.bottom - r.top } : null;
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
-            jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, grow, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
+            jobs.push({ slot, url, speaker, layout, phone, duo, picturePair, index, bias, grow, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
         }
         const aside = phone && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages' ? table?.querySelector('.bk-page[data-bk-active="true"] .bk-aside-box') : null;
         const asideTop = shown(aside) ? aside.getBoundingClientRect().top - stage.getBoundingClientRect().top : null;
@@ -454,18 +444,35 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const d = slot.dataset;
             const { top, at, over, face, lift } = facing(fit, jobs[i]);
             jobs[i].lift = lift;
-            // Shading starts below eyes that reach into the box.
             if (!phone && layout === 'standing-stage' && lift && face.top - lift + face.height > over.top) shade = Math.max(shade, Math.ceil(face.top - lift + 0.75 * face.height - over.top));
-            // The pair's shared head size changes only when a partner comes, goes or differs.
-            const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, jobs[i].grow, Math.round(stageW), Math.round(stageH), asideTop === null ? '' : Math.round(asideTop), url, speaker, plate && Object.values(plate).map(Math.round), lift].join('|');
+            const sig = [layout, phone, duo, picturePair, fit.pair, index, bias, jobs[i].grow, Math.round(stageW), Math.round(stageH), asideTop === null ? '' : Math.round(asideTop), url, speaker, plate && Object.values(plate).map(Math.round), lift].join('|');
             if (d.bkFitSig === sig && d.bkFit === 'head') return;
-            // Only the same person in the same layout glides.
             const who = [layout, phone, speaker].join('|');
-            if (d.bkFit === 'head' && placed.get(slot) === who && !d.bkFitSig.endsWith(`|${lift}`)) d.bkFitGlide = '';
+            const sprite = slot.querySelector('.bk-actor-sprite');
+            const prior = sprite ? glides.get(sprite) : null;
+            const moving = d.bkFit === 'head' && placed.get(slot) === who
+                && (!d.bkFitSig.endsWith(`|${lift}`) || d.bkFitSig.split('|', 5).join('|') !== sig.split('|', 5).join('|') || prior?.playState === 'running');
+            const from = moving && sprite?.style ? getComputedStyle(sprite).translate : '';
+            if (moving) d.bkFitGlide = '';
             else delete d.bkFitGlide;
             [fit.left, top - lift, fit.width, fit.height].forEach((v, n) => slot.style.setProperty(VARS[n], `${v}px`));
+            if (sprite?.style) {
+                const to = `${fit.left}px ${top - lift}px`;
+                const carried = from && from !== 'none' ? from : '';
+                prior?.cancel();
+                sprite.style.translate = to;
+                if (carried && carried !== to && !calm() && typeof sprite.animate === 'function') {
+                    const glide = sprite.animate([{ translate: carried }, { translate: to }], {
+                        duration: 240,
+                        easing: getComputedStyle(stage).getPropertyValue('--bk-ease').trim() || 'ease',
+                    });
+                    glides.set(sprite, glide);
+                    const clear = () => { if (glides.get(sprite) === glide) glides.delete(sprite); };
+                    glide.onfinish = () => { glide.cancel(); clear(); };
+                    glide.oncancel = clear;
+                }
+            }
             at[1] -= lift;
-            // A raised picture fades out behind the see-through box.
             const foot = (fit.cutout ? bounds?.maxY ?? 1 : 1) * fit.height;
             const fade = Math.min(64, Math.max(0, top - lift + foot - (over?.top ?? 0)));
             if (lift) d.bkLifted = '';

@@ -2,6 +2,7 @@ import { publicKamigeEffects } from '../rules/kamige.js';
 import { publicKamige } from './public-kamige.js';
 import { RECENT_TURNS_KEPT, TRACKER_VIEWS } from '../rules/constants.js';
 import { clone } from '../rules/canonical.js';
+import { canonicalNpcName } from '../../../public/scripts/boxes-and-kitties/shared/display-names.js';
 import { normaliseProseSettings } from '../prompts/banned-names.js';
 import { cloneStorySettings } from '../prompts/story-controls.js';
 import { normaliseTropeGuardSettings } from '../prompts/trope-guard.js';
@@ -308,8 +309,10 @@ function publicNpcs(state, world, art = null) {
     const cast = castById(world);
     const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
     const resolvedSprites = art?.actorSprites && typeof art.actorSprites === 'object' ? art.actorSprites : {};
+    const people = state.register?.people ?? {};
     return (state.scene?.npcsPresent ?? []).map(id => {
         const member = cast.get(id) ?? {};
+        const person = people[id] ?? {};
         const npc = state.npcs?.[id] ?? {};
         const override = assigned[`cast:${id}`];
         const expression = state.scene?.npcExpressions?.[id] ?? null;
@@ -317,8 +320,8 @@ function publicNpcs(state, world, art = null) {
         const memberSprite = isArtPlaceholder(member.sprite) ? null : (member.sprite || null);
         const entry = {
             id,
-            name: text(member.name, id),
-            role: text(member.role),
+            name: text(canonicalNpcName(person.name, member.name, id), id),
+            role: text(person.role || member.role),
             sprite: (resolvedSprite && SPRITE_PATH.test(resolvedSprite) ? resolvedSprite : null)
                 ?? (override?.url && SPRITE_PATH.test(override.url) ? override.url : null)
                 ?? memberSprite,
@@ -350,17 +353,20 @@ function invitedCastPortraitMap(campaignId, cast) {
  */
 function publicCast(state, world, invitedCastPortraits = null) {
     const cast = castById(world);
+    const people = state.register?.people ?? {};
     const assigned = state.assets && typeof state.assets === 'object' ? state.assets : {};
     const present = new Set(state.scene?.npcsPresent ?? []);
-    return (state.met ?? []).filter(id => cast.has(id) && id !== state.avatar?.id).map(id => {
-        const member = cast.get(id);
+    const known = new Set([...(state.met ?? []), ...present]);
+    return [...known].filter(id => (cast.has(id) || people[id]) && id !== state.avatar?.id).map(id => {
+        const member = cast.get(id) ?? {};
+        const person = people[id] ?? {};
         const npc = state.npcs?.[id] ?? {};
         const override = assigned[`cast:${id}`];
         const linkedPortrait = invitedCastPortraits?.get(id) ?? null;
         const entry = {
             id,
-            name: text(member.name, id),
-            role: text(member.role),
+            name: text(canonicalNpcName(person.name, member.name, id), id),
+            role: text(person.role || member.role),
             alive: npc.alive !== false,
             present: present.has(id),
             disposition: dispositionWord(npc.disposition ?? 0),
@@ -378,10 +384,12 @@ function publicCast(state, world, invitedCastPortraits = null) {
  * The Campaign Register of a custom world: the people, places, clocks, foes,
  * facts and items the story has entered so far. Foe numbers stay sealed.
  */
-function publicRegister(register) {
+function publicRegister(register, world = null) {
     const pick = (map, fields) => Object.values(map ?? {}).map(entry => Object.fromEntries(fields.map(key => [key, entry?.[key] ?? null])));
+    const cast = castById(world);
     return {
-        people: pick(register.people, ['id', 'name', 'role', 'look', 'manner', 'where', 'main']),
+        people: pick(register.people, ['id', 'name', 'role', 'look', 'manner', 'where', 'main'])
+            .map(person => ({ ...person, name: person.name || cast.get(person.id)?.name ? canonicalNpcName(person.name, cast.get(person.id)?.name, person.id) : person.name })),
         places: pick(register.places, ['id', 'name', 'description', 'kind', 'mood']),
         clocks: pick(register.clocks, ['id', 'label', 'size', 'filled', 'direction']),
         foes: pick(register.foes, ['id', 'name', 'look', 'role']),
@@ -638,7 +646,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             } : null,
             journal: (state.journal ?? []).map(String),
             revealedFacts: publicFacts(state, world),
-            ...(state.register ? { register: publicRegister(state.register) } : {}),
+            ...(state.register ? { register: publicRegister(state.register, world) } : {}),
             opening: state.opening ? {
                 text: text(state.opening.text),
                 source: state.opening.source ?? null,

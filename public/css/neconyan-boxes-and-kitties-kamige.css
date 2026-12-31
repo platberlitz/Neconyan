@@ -79,9 +79,10 @@
   #bk-root[data-bk-kind='kamige'] .bk-tabs .bk-tab:not([hidden]) { position: relative; flex-direction: column; gap: 0.125rem; padding: 0.25rem 0; font-size: 0.75rem; }
 }
 
-/* The strip's art badge gives way before the chapter and turn do; a card of words alone keeps the height of any other card. */
+/* The strip gives an active art badge its own row below the controls. */
 @media (max-width: 768px) {
-  #bk-root[data-bk-kind='kamige'] .bk-topbar > [data-bk-art-progress] { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; clip-path: inset(50%); }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar > [data-bk-art-progress] { flex: 0 0 auto; max-width: 100%; padding-inline: 0.375rem; font-size: 0.6875rem; white-space: nowrap; }
+  #bk-root[data-bk-kind='kamige'] .bk-topbar[data-bk-badge-wrap] > [data-bk-art-progress] { flex: 0 0 100%; order: 1; white-space: normal; }
   #bk-root[data-bk-kind='kamige'] .bk-topbar-titles { min-width: min-content; }
   #bk-root .bk-plaque.bk-plaque-plain { min-height: 3.5rem; }
   /* A question with four answers fits above the page buttons. */
@@ -285,8 +286,9 @@
 .bk-saves li { display: flex; gap: 0.375rem; min-width: 0; }
 .bk-saves .bk-save-slot.menu_button { display: flex; flex: 1 1 auto; align-items: center; justify-content: flex-start; gap: 0.75rem; width: auto; min-width: 0; min-height: 60px; margin: 0; padding: 0.375rem 0.5rem; text-align: start; white-space: normal; }
 .bk-saves .bk-save-picture { display: grid; flex: 0 0 72px; place-items: center; width: 72px; height: 48px; border-radius: 6px; background: var(--neco-raised); object-fit: cover; }
-.bk-saves .bk-save-copy { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; font-weight: 400; line-height: 1.3; }
+.bk-saves .bk-save-copy { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; overflow-wrap: anywhere; font-weight: 400; line-height: 1.3; }
 .bk-saves .bk-save-scene { display: flex; flex-wrap: wrap; column-gap: 0.5rem; }
+.bk-saves .bk-save-scene > span { min-width: 0; max-width: 100%; }
 .bk-saves .bk-save-date { color: var(--neco-muted); font-size: 0.8125rem; }
 .bk-saves .bk-save-delete { display: inline-grid; flex: 0 0 44px; align-self: center; place-items: center; width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--neco-ink); cursor: pointer; }
 .bk-saves :is(.bk-save-slot, .bk-save-delete):focus-visible { outline: 2px solid var(--neco-ginger); outline-offset: 2px; }

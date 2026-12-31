@@ -55,7 +55,7 @@ async function mount({ kamige = true, builds = [ENTRY], tab = 'mine', onPlay = a
     if (tab === 'surprise') for (let i = 0; i < 20 && !root.querySelector('.bk-srp-draw'); i++) await settle();
     const card = id => root.querySelectorAll('.bk-scn-card').filter(node => node.dataset.buildId === id).at(-1);
     return {
-        root, opened, card,
+        view, root, opened, card,
         posts: () => calls.filter(([method]) => method !== 'GET'),
         actions: id => card(id).querySelectorAll('.bk-scn-action').map(node => node.textContent),
         status: () => root.querySelector('.bk-scn-status').textContent,
@@ -171,5 +171,22 @@ describe('playing a kamige that is not finished', () => {
         await press(root.querySelector(`[data-bk-build-play='${ID}']`));
         expect(opened).toEqual([{ id: ID, refused }]);
         expect(posts()).toEqual([]);
+    });
+});
+
+describe('active build selection and empty refresh', () => {
+    test('a delayed refresh keeps an intentionally empty selection empty', async () => {
+        const { root, view } = await mount();
+        await view.refresh('', true);
+        expect(view.current()).toBeNull();
+        expect(root.querySelectorAll('.bk-scn-pick[aria-checked="true"]')).toHaveLength(0);
+    });
+
+    test('showing the active build moves the gallery to Mine without selecting a bundled story', async () => {
+        const { root, view } = await mount();
+        view.showActiveBuild(ID);
+        expect(root.querySelector('[data-bk-scn-tab="mine"]').getAttribute('aria-selected')).toBe('true');
+        expect(root.querySelectorAll(`.bk-scn-card[data-build-id="${ID}"]`).length).toBeGreaterThan(0);
+        expect(root.querySelectorAll('.bk-scn-pick[aria-checked="true"]')).toHaveLength(0);
     });
 });

@@ -10,15 +10,9 @@ import { ART_MANIFEST } from '../src/boxes-and-kitties/art/manifest.js';
 import { artPickTargets, matchCampaignArt } from '../src/boxes-and-kitties/art/match.js';
 import { artPacksRoot, artTesting, chapterDir, PACK_RECEIPT_FILE } from '../src/boxes-and-kitties/art/packs.js';
 import artPickModule from '../src/boxes-and-kitties/modules/art-pick.js';
-import {
-    beginCampaign,
-    getCampaign,
-    listCampaignArtAssets,
-    listCampaignArtJobs,
-    rememberDirectories,
-    setTable,
-    testing,
-} from '../src/boxes-and-kitties/service.js';
+import { beginCampaign, getCampaign, listCampaignArtAssets, listCampaignArtJobs, rememberDirectories, setTable, testing, getSettings, putSettings } from '../src/boxes-and-kitties/service.js';
+import { readAccountArtSettings } from '../src/boxes-and-kitties/store/art-settings.js';
+import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 
 const TINY_PNG = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
@@ -290,4 +284,145 @@ test('switching mid-campaign stops automatic drawing and hands the choice to the
     assert.match(after.art.sceneBg, /bg-ch-cellar/);
     const assets = await listCampaignArtAssets(accountRoot, id);
     assert.equal((assets.body ?? assets).packDefaults.hasGenrePacks, true);
+});
+
+test('global art settings reject malformed booleans and keep separate kinds and cap', async t => {
+    const { accountRoot } = makeAccount(t);
+    const initial = await getSettings(accountRoot);
+    assert.equal(initial.values.openingArt, false);
+    assert.deepEqual(initial.values.autoArt, AUTO_OFF);
+    await assert.rejects(putSettings(accountRoot, { revision: initial.revision, patch: { openingArt: 'false' } }), { code: 'bad_opening_art' });
+    let fresh = await getSettings(accountRoot);
+    await assert.rejects(putSettings(accountRoot, { revision: fresh.revision, patch: { autoArt: { backgrounds: 'false', sprites: true } } }), { code: 'bad_auto_art' });
+    fresh = await getSettings(accountRoot);
+    await assert.rejects(putSettings(accountRoot, { revision: fresh.revision, patch: { autoArt: { backgrounds: true, sprites: true, limit: 9 } } }), { code: 'bad_auto_art' });
+    fresh = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: fresh.revision, patch: { autoArt: { backgrounds: true, sprites: false, limit: 2 }, useArtPacks: false, openingArt: true } });
+    fresh = await getSettings(accountRoot);
+    assert.equal(fresh.values.useArtPacks, false);
+    assert.equal(fresh.values.openingArt, true);
+    assert.deepEqual(fresh.values.autoArt, { backgrounds: true, sprites: false, limit: 2 });
+    await putSettings(accountRoot, { revision: fresh.revision, patch: { autoArt: { sprites: true } } });
+    fresh = await getSettings(accountRoot);
+    assert.deepEqual(fresh.values.autoArt, { backgrounds: true, sprites: true, limit: 2 });
+});
+
+test('malformed saved art settings never opt into spending and accounts stay isolated', async t => {
+    const { accountRoot, dataRoot } = makeAccount(t);
+    const secondRoot = path.join(dataRoot, 'second-user');
+    fs.mkdirSync(secondRoot, { recursive: true });
+    fs.mkdirSync(featureRoot(accountRoot), { recursive: true });
+    fs.writeFileSync(path.join(featureRoot(accountRoot), 'settings.json'), JSON.stringify({
+        schema: 'bk.settings/1',
+        revision: 0,
+        values: { useArtPacks: 'false', openingArt: 'true', autoArt: { backgrounds: 'true', sprites: 'true', limit: '3' } },
+    }));
+    const parsed = readAccountArtSettings(featureRoot(accountRoot));
+    assert.equal(parsed.useArtPacks, true);
+    assert.equal(parsed.openingArt, false);
+    assert.deepEqual(parsed.autoArt, { backgrounds: false, sprites: false, limit: 4 });
+    const updated = await getSettings(secondRoot);
+    await putSettings(secondRoot, { revision: updated.revision, patch: { useArtPacks: false, openingArt: true, autoArt: { backgrounds: true, sprites: false, limit: 2 } } });
+    const other = readAccountArtSettings(featureRoot(secondRoot));
+    assert.deepEqual(other, { useArtPacks: false, openingArt: true, autoArt: { backgrounds: true, sprites: false, limit: 2 } });
+    assert.deepEqual(readAccountArtSettings(featureRoot(accountRoot)), { useArtPacks: true, openingArt: false, autoArt: { backgrounds: false, sprites: false, limit: 4 } });
+});
+
+test('old saves follow global art switches while explicit legacy campaigns keep their choices', async t => {
+    const { accountRoot } = makeAccount(t);
+    const first = await beginCampaign(accountRoot, { ...BEGIN });
+    await testing.idle();
+    const oldId = first.body.campaign.id;
+    const legacy = await beginCampaign(accountRoot, {
+        ...BEGIN,
+        useArtPacks: false,
+        autoArt: { backgrounds: false, sprites: true, limit: 2 },
+    });
+    await testing.idle();
+    const legacyId = legacy.body.campaign.id;
+    let settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { useArtPacks: false, autoArt: { backgrounds: true, sprites: false, limit: 3 } } });
+    await testing.idle();
+    const oldView = await getCampaign(accountRoot, oldId);
+    assert.equal(oldView.state.table.useArtPacks, false);
+    assert.deepEqual(oldView.state.table.autoArt, { backgrounds: true, sprites: false, limit: 3 });
+    const legacyView = await getCampaign(accountRoot, legacyId);
+    assert.equal(legacyView.state.table.useArtPacks, false);
+    assert.deepEqual(legacyView.state.table.autoArt, { backgrounds: false, sprites: true, limit: 2 });
+    settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { useArtPacks: true, autoArt: { backgrounds: false, sprites: true, limit: 4 } } });
+    await testing.idle();
+    const switched = await getCampaign(accountRoot, oldId);
+    assert.equal(switched.state.table.useArtPacks, true);
+    assert.deepEqual(switched.state.table.autoArt, { backgrounds: false, sprites: true, limit: 4 });
+    const legacyStill = await getCampaign(accountRoot, legacyId);
+    assert.deepEqual(legacyStill.state.table.autoArt, { backgrounds: false, sprites: true, limit: 2 });
+});
+
+test('a global Kamige follows account art switches after Begin', async t => {
+    const { accountRoot } = makeAccount(t);
+    let settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { useArtPacks: false, autoArt: { backgrounds: true, sprites: false, limit: 2 } } });
+    const begun = await beginCampaign(accountRoot, {
+        scenarioId: 'twelve-for-supper',
+        tier: 'alley-cat',
+        length: 'short',
+        character: { name: 'Rowan', archetype: 'scout' },
+        accept: true,
+    });
+    assert.equal(begun.status, 201);
+    await testing.idle();
+    const id = begun.body.campaign.id;
+    let view = await getCampaign(accountRoot, id);
+    assert.equal(view.state.table.useArtPacks, false);
+    assert.deepEqual(view.state.table.autoArt, { backgrounds: true, sprites: false, limit: 2 });
+    settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { useArtPacks: true, autoArt: { backgrounds: false, sprites: true, limit: 3 } } });
+    await testing.idle();
+    view = await getCampaign(accountRoot, id);
+    assert.equal(view.state.table.useArtPacks, true);
+    assert.deepEqual(view.state.table.autoArt, { backgrounds: false, sprites: true, limit: 3 });
+});
+
+test('disabling one global art kind cancels its pending job without starting another or waiting for a reload', async t => {
+    const { accountRoot, dataRoot } = makeAccount(t);
+    installChapter(dataRoot, 'genre-cosmic-horror');
+    let started = 0;
+    let aborted = 0;
+    testing.setQig({
+        settings: QIG_READY,
+        runner: ({ signal } = {}) => new Promise((resolve, reject) => {
+            started += 1;
+            signal?.addEventListener('abort', () => {
+                aborted += 1;
+                reject(Object.assign(new Error('stopped'), { name: 'AbortError' }));
+            }, { once: true });
+        }),
+    });
+    testing.setNarrator(narratorPicking(() => 'bg-ch-cellar'));
+    let settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { useArtPacks: false, autoArt: { backgrounds: true, sprites: false, limit: 4 } } });
+    const begun = await beginCampaign(accountRoot, { ...BEGIN, openingArt: { background: true, gm: false } });
+    assert.equal(begun.status, 201);
+    const id = begun.body.campaignId ?? begun.body.campaign.id;
+    await testing.idle();
+    const wait = async check => {
+        for (let i = 0; i < 300 && !(await check()); i += 1) await new Promise(resolve => setTimeout(resolve, 10));
+    };
+    await wait(() => started > 0);
+    assert.ok(started > 0);
+    const beforeToggle = started;
+    settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { autoArt: { backgrounds: false, sprites: true, limit: 4 } } });
+    await testing.idle();
+    await wait(async () => (await listCampaignArtJobs(accountRoot, id)).pendingCount === 0);
+    assert.equal((await listCampaignArtJobs(accountRoot, id)).pendingCount, 0);
+    assert.ok(aborted > 0);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(started, beforeToggle);
+    const view = await getCampaign(accountRoot, id);
+    assert.deepEqual(view.state.table.autoArt, { backgrounds: false, sprites: true, limit: 4 });
+    settings = await getSettings(accountRoot);
+    await putSettings(accountRoot, { revision: settings.revision, patch: { autoArt: { backgrounds: false, sprites: false, limit: 4 } } });
+    await testing.idle();
 });

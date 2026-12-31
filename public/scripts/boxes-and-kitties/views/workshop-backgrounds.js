@@ -3,6 +3,7 @@ import { button, clear, h, icon, sectionTitle } from '../ui.js';
 import { pictureButton } from '../components/picture-view.js';
 import { createWorkingCard } from '../components/working.js';
 import { errText, exportArt, fileInput, keepFocus, patchTable, readImage } from './asset-studio.js';
+import { putSettingsPatch } from '../components/settings-patch.js';
 
 const SOURCES = [['pack', 'Art Pack', 'fa-images'], ['qig', 'Quick Image Gen', 'fa-wand-magic-sparkles'], ['upload', 'Custom Upload', 'fa-upload']];
 const sourceLabel = source => source === 'qig' ? 'Quick Image Gen' : source === 'upload' ? 'Custom Upload' : 'Pack default';
@@ -218,19 +219,24 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
         ]);
     }
 
+    async function saveGlobalArt(patch) {
+        const current = await api.settings();
+        return putSettingsPatch(api, current, patch);
+    }
+
     function autoArtControls() {
         const auto = data.autoArt || {};
         const usage = data.artJobs || {};
         const toggle = (key, label) => {
             const input = h('input', { type: 'checkbox', checked: Boolean(auto[key]), disabled: busy || !canMutate() });
             input.addEventListener('change', () => run('Updating automatic art...', async () => {
-                const change = { [key]: input.checked, limit: 4 };
-                const res = await patchTable(api, campaignId, data, { autoArt: change });
-                const next = data.autoArt = res?.campaign?.state?.table?.autoArt || { ...auto, ...change };
+                const change = { ...auto, [key]: input.checked, limit: auto.limit || 4 };
+                await saveGlobalArt({ autoArt: change });
+                const next = data.autoArt = change;
                 await refresh();
                 say(next.backgrounds || next.sprites
                     ? 'Automatic Quick Image Gen updated (backgrounds capped at 4 per story; missing sprite expressions reuse your Library first and draw up to 3 new images per turn via your image provider).'
-                    : 'Automatic Quick Image Gen turned off for this story.');
+                    : 'Automatic Quick Image Gen turned off for every story.');
             }));
             return h('label', { class: 'bk-as-check' }, [input, h('span', { text: label })]);
         };
@@ -270,11 +276,11 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                     className: 'bk-as-use-downloaded',
                     disabled: busy || !canMutate(),
                     onclick: () => run('Switching to downloaded art...', async () => {
-                        const change = { backgrounds: false, sprites: false };
-                        const res = await patchTable(api, campaignId, data, { useArtPacks: true, autoArt: change });
-                        data.autoArt = res?.campaign?.state?.table?.autoArt || { ...auto, ...change };
+                        const change = { ...auto, backgrounds: false, sprites: false, limit: auto.limit || 4 };
+                        await saveGlobalArt({ useArtPacks: true, autoArt: change });
+                        data.autoArt = change;
                         await refresh();
-                        say('Switched to downloaded art. Automatic drawing is off for this story.');
+                        say('Switched to downloaded art. Automatic drawing is off for every story.');
                     }),
                 }),
             ]),

@@ -6,7 +6,7 @@ import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, goToChoicesPage, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
+    ROOT, assertArtBadgeUnclipped, assertArtBadgeUnclippedAtLargeText, beginCampaign, goToChoicesPage, layoutProblems, measureArtBadgeTopbar, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 const PHONE_GAME_PRESETS = [
@@ -204,39 +204,58 @@ test('phone zero-scroll layouts, elevated sprites, wireframes, Casebook inline c
 
         if (preset === 'casebook-column') {
             await goToChoicesPage(page, true);
-            await settleCssTransitions(page);
-            const choiceGeo = await page.evaluate(() => {
-                const scroller = document.querySelector('#bk-root .bk-scroll');
-                const manuscript = document.querySelector('#bk-root .bk-manuscript');
-                const mRect = manuscript?.getBoundingClientRect();
-                const plaques = [...document.querySelectorAll('#bk-root .bk-plaques .bk-plaque')];
-                return {
-                    scrollHeight: scroller ? scroller.scrollHeight : 0,
-                    clientHeight: scroller ? scroller.clientHeight : 0,
-                    indices: plaques.map(p => p.dataset.bkChoiceIndex),
-                    insideColumn: plaques.every(p => {
-                        const r = p.getBoundingClientRect();
-                        return mRect && r.left >= mRect.left - 2 && r.right <= mRect.right + 2;
-                    }),
-                    rerollVisible: Boolean(document.querySelector('#bk-root .bk-reroll')?.getBoundingClientRect().height >= 44),
-                    sayVisible: Boolean(document.querySelector('#bk-root .bk-say-pill')?.getBoundingClientRect().height >= 44),
-                };
-            });
-            expect(choiceGeo.scrollHeight).toBeLessThanOrEqual(choiceGeo.clientHeight + 2);
-            expect(choiceGeo.indices.length).toBeGreaterThanOrEqual(2);
-            expect(choiceGeo.indices[0]).toBe('1');
-            expect(choiceGeo.insideColumn).toBe(true);
-            expect(choiceGeo.rerollVisible).toBe(true);
-            expect(choiceGeo.sayVisible).toBe(true);
-            await saveScreen(page, info, 'phone-casebook-column-choices');
+            const choicePages = page.locator(`${ROOT} .bk-story-pager .bk-page--choices`);
+            const pageCount = await choicePages.count();
+            expect(pageCount).toBeGreaterThan(0);
+            const indices = [];
+            let rerollVisible = false;
+            let sayVisible = false;
+            for (let i = 0; i < pageCount; i += 1) {
+                const active = choicePages.nth(i);
+                await expect(active).toHaveAttribute('data-bk-active', 'true');
+                await expect.poll(() => active.evaluate(slide => Math.abs(
+                    slide.getBoundingClientRect().left - slide.parentElement.getBoundingClientRect().left,
+                ))).toBeLessThanOrEqual(4);
+                await settleCssTransitions(page);
+                const choiceGeo = await active.evaluate(slide => {
+                    const scroller = document.querySelector('#bk-root .bk-scroll');
+                    const mRect = slide.closest('.bk-manuscript')?.getBoundingClientRect();
+                    const plaques = [...slide.querySelectorAll('.bk-plaques .bk-plaque')];
+                    return {
+                        scrollHeight: scroller ? scroller.scrollHeight : 0,
+                        clientHeight: scroller ? scroller.clientHeight : 0,
+                        indices: plaques.map(p => p.dataset.bkChoiceIndex),
+                        insideColumn: plaques.every(p => {
+                            const r = p.getBoundingClientRect();
+                            return mRect && r.left >= mRect.left - 2 && r.right <= mRect.right + 2;
+                        }),
+                        rerollVisible: Boolean(slide.querySelector('.bk-reroll')?.getBoundingClientRect().height >= 44),
+                        sayVisible: Boolean(slide.querySelector('.bk-say-pill')?.getBoundingClientRect().height >= 44),
+                    };
+                });
+                expect(choiceGeo.scrollHeight).toBeLessThanOrEqual(choiceGeo.clientHeight + 2);
+                expect(choiceGeo.insideColumn, `choices page ${i + 1} stays within the column`).toBe(true);
+                indices.push(...choiceGeo.indices);
+                rerollVisible ||= choiceGeo.rerollVisible;
+                sayVisible ||= choiceGeo.sayVisible;
+                if (i === 0) await saveScreen(page, info, 'phone-casebook-column-choices');
+                if (i + 1 < pageCount) await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-next`), true);
+            }
+            expect(indices.length).toBeGreaterThanOrEqual(2);
+            expect(indices[0]).toBe('1');
+            expect(rerollVisible).toBe(true);
+            expect(sayVisible).toBe(true);
         }
     }
 
     // Verify distinct preset geometry on phone (stage height & manuscript placement genuinely differ).
     expect(measured['phantom-stage'].stageRect.height).toBeGreaterThan(measured['cinema-dock'].stageRect.height + 120);
     expect(measured['cinema-dock'].stageRect.height).toBeGreaterThan(measured['casebook-column'].stageRect.height + 30);
-    // The no-model notice sits in the manuscript here, so compare where the story itself starts.
-    expect(measured['phantom-stage'].bubbleRect.top).toBeGreaterThan(measured['casebook-column'].bubbleRect.top + 80);
+    const phantom = measured['phantom-stage'];
+    const casebook = measured['casebook-column'];
+    // Phantom overlays the stage; Casebook starts below it in a separate row.
+    expect(phantom.stageRect.bottom - phantom.bubbleRect.top).toBeGreaterThan(80);
+    expect(casebook.bubbleRect.top).toBeGreaterThanOrEqual(casebook.stageRect.bottom);
 
     // 3. Test compact phone viewport (360x780) zero-scroll on Phantom Stage.
     await pickPresetAndReturn(page, true, 'phantom-stage');
@@ -618,10 +637,12 @@ function measureCasebookTrack(page) {
 
 async function fillActivePage(page) {
     await page.evaluate(() => {
-        const bubble = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"] .bk-bubble');
+        const active = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
         const extra = document.createElement('p');
         extra.textContent = 'The lantern light pools on wet stone while the harbour bells count the hour. '.repeat(18);
-        bubble.append(extra);
+        active.querySelector('.bk-bubble').append(extra);
+        // The synthetic paragraph bypasses the fitter. Model its full-content fallback.
+        active.classList.add('bk-page--full-content');
     });
     await settleCssTransitions(page);
 }
@@ -704,6 +725,9 @@ test('phone Casebook Column active page fills the track down to the pager', asyn
     await goToFirstStoryPage(page, phone);
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'casebook-column');
     await expect(page.locator(`${ROOT} .bk-story-pager`)).not.toHaveAttribute('data-bk-tape', 'true');
+    const fitted = await measureCasebookTrack(page);
+    expect(fitted.overflowY).toBe('clip');
+    expect(fitted.scrollable).toBe(false);
     await fillActivePage(page);
     const track = await measureCasebookTrack(page);
     await saveScreen(page, info, 'phone-casebook-track');
@@ -732,40 +756,71 @@ for (const phone of [true, false]) {
     test(`${phone ? 'phone' : 'desktop'} table stays inside the screen while art is drawing`, async ({ app }, info) => {
         test.setTimeout(phone ? 420000 : 240000);
         const { page } = await openAccount(app, { phone });
+        // The mock only changes campaign snapshots, so read them through polling instead of the live stream.
+        await page.evaluate(() => { window.EventSource = undefined; });
+        let pending = 0;
         await page.route(url => /\/api\/boxes-and-kitties\/campaigns\/[^/]+$/.test(url.pathname), async route => {
             if (route.request().method() !== 'GET') return route.continue();
             const response = await route.fetch();
             const body = await response.json();
-            body.artJobs = { ...(body.artJobs || {}), pendingCount: 2 };
+            body.artJobs = { ...(body.artJobs || {}), pendingCount: pending };
             await route.fulfill({ response, json: body });
         });
         await openMode(page);
         await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
         await waitForChoices(page);
         const badge = page.locator(`${ROOT} .bk-topbar [data-bk-art-progress]`);
+        await expect(badge).toBeHidden({ timeout: 8000 });
+        const idleNormal = await measureArtBadgeTopbar(page);
+        pending = 2;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toBeVisible({ timeout: 8000 });
+        await expect(badge).toHaveText('Drawing art (2)');
+        const activeFit = await assertArtBadgeUnclipped(page, 'Drawing art (2)');
+        if (phone) {
+            expect(activeFit.wrapped, JSON.stringify(activeFit)).toBe(true);
+            expect(activeFit.ownRow, JSON.stringify(activeFit)).toBe(true);
+            expect(await measureArtBadgeTopbar(page), 'active badge keeps the phone topbar layout').toEqual(idleNormal);
+        }
         for (const preset of phone ? PHONE_GAME_PRESETS : ['phantom-stage']) {
             await pickPresetAndReturn(page, phone, preset);
             await expect(badge).toBeVisible();
             await expect(badge).toHaveText('Drawing art (2)');
-            const fit = await page.evaluate(() => {
-                const view = document.querySelector('#bk-root .bk-table-view');
-                const bar = view.querySelector('.bk-topbar');
-                const menu = bar.querySelector('.bk-menu-button').getBoundingClientRect();
-                return {
-                    docOverflowX: document.documentElement.scrollWidth - innerWidth,
-                    viewWidth: Math.round(view.getBoundingClientRect().width),
-                    viewOverflowX: view.scrollWidth - view.clientWidth,
-                    barOverflowX: bar.scrollWidth - bar.clientWidth,
-                    menuRight: Math.round(menu.right),
-                    width: innerWidth,
-                };
-            });
+            const fit = await assertArtBadgeUnclipped(page, 'Drawing art (2)');
             const detail = `${preset} ${JSON.stringify(fit)}`;
             expect(fit.docOverflowX, detail).toBeLessThanOrEqual(0);
             expect(fit.viewOverflowX, detail).toBeLessThanOrEqual(0);
             expect(fit.barOverflowX, detail).toBeLessThanOrEqual(0);
             expect(fit.menuRight, detail).toBeLessThanOrEqual(fit.width);
-            if (phone) expect(fit.viewWidth, detail).toBe(fit.width);
+            if (phone) {
+                expect(fit.viewWidth, detail).toBe(fit.width);
+                expect(fit.wrapped, detail).toBe(true);
+                expect(fit.ownRow, detail).toBe(true);
+                expect(await measureArtBadgeTopbar(page), `${preset} active badge keeps the phone topbar layout`).toEqual(idleNormal);
+            }
+        }
+        pending = 3;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toHaveText('Drawing art (3)', { timeout: 8000 });
+        pending = 0;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toBeHidden({ timeout: 8000 });
+        expect(await measureArtBadgeTopbar(page), 'cleared badge restores the topbar').toEqual(idleNormal);
+        await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+        try {
+            const idleLarge = await measureArtBadgeTopbar(page);
+            pending = 3;
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+            await expect(badge).toHaveText('Drawing art (3)', { timeout: 8000 });
+            const large = await assertArtBadgeUnclippedAtLargeText(page, 'Drawing art (3)', { expectWrapped: phone, expectOwnRow: phone, keepFont: true });
+            expect(parseFloat(large.fontSize)).toBeGreaterThan(14);
+            if (phone) expect(await measureArtBadgeTopbar(page), 'large active badge keeps the phone topbar layout').toEqual(idleLarge);
+            pending = 0;
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+            await expect(badge).toBeHidden({ timeout: 8000 });
+            expect(await measureArtBadgeTopbar(page), 'large cleared badge restores the topbar').toEqual(idleLarge);
+        } finally {
+            await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
         }
         await saveScreen(page, info, `${phone ? 'phone' : 'desktop'}-art-badge-topbar`);
     });

@@ -1,7 +1,7 @@
 /* global document, localStorage, window, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, assertArtBadgeUnclipped, assertArtBadgeUnclippedAtLargeText, goToChoicesPage, goToSetupStep, layoutProblems, measureArtBadgeTopbar, openAccount, openMode, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
 import { atRest, closeStageCard, follow, openKamige, phase, playOne, scrollCue, scrollsOn, settled, setupCue, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Kamige Maker (milestone V3): the sixth mode opens its own Hall, and chapter one of both bundled
@@ -84,6 +84,72 @@ for (const phone of [true, false]) {
         await expect(bar).not.toContainText('Kamige');
         await expect(button).toHaveAttribute('aria-pressed', 'false');
         await expect(page.locator(`${ROOT} .bk-new-game`)).toContainText('New game');
+    });
+
+    test(`art progress stays visible in the Kamige topbar on ${size}`, async ({ app }, info) => {
+        test.setTimeout(240000);
+        let pending = 0;
+        const { page } = await openAccount(app, { phone });
+        // The mock only changes campaign snapshots, so read them through polling instead of the live stream.
+        await page.evaluate(() => { window.EventSource = undefined; });
+        await page.route(url => /\/api\/boxes-and-kitties\/campaigns\/[^/]+$/.test(url.pathname), async route => {
+            if (route.request().method() !== 'GET') return route.continue();
+            const response = await route.fetch();
+            const body = await response.json();
+            body.artJobs = { ...(body.artJobs || {}), pendingCount: pending };
+            await route.fulfill({ response, json: body });
+        });
+        await openKamige(page);
+        await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
+        const card = page.locator(`${GALLERY} button`).filter({ hasText: 'Kneading You' }).first();
+        await press(page, card, phone);
+        await expect.poll(() => setupCue(page)).toBe('');
+        await goToSetupStep(page, 'character', phone);
+        await page.locator('#bk-setup-name').fill('Wren Ashdown');
+        await goToSetupStep(page, 'terms', phone);
+        await press(page, page.locator('#bk-setup-accept'), phone);
+        await press(page, page.locator(`${ROOT} .bk-begin`), phone);
+        await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
+        const badge = page.locator(`${ROOT} .bk-topbar [data-bk-art-progress]`);
+        await expect(badge).toBeHidden({ timeout: 8000 });
+        const idleNormal = await measureArtBadgeTopbar(page);
+        pending = 2;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toBeVisible({ timeout: 8000 });
+        await expect(badge).toHaveText('Drawing art (2)');
+        const fit = await assertArtBadgeUnclipped(page, 'Drawing art (2)');
+        expect(fit.badgeWidth).toBeGreaterThan(24);
+        if (phone) {
+            expect(fit.wrapped, JSON.stringify(fit)).toBe(true);
+            expect(fit.ownRow, JSON.stringify(fit)).toBe(true);
+            expect(await measureArtBadgeTopbar(page), 'active badge keeps the phone topbar layout').toEqual(idleNormal);
+        } else {
+            expect(fit.wrapped, JSON.stringify(fit)).toBe(false);
+        }
+        await screenshot(page, info, `kamige-art-progress-${size}`);
+        pending = 3;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toHaveText('Drawing art (3)', { timeout: 8000 });
+        pending = 0;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toBeHidden({ timeout: 8000 });
+        expect(await measureArtBadgeTopbar(page), 'cleared badge restores the topbar').toEqual(idleNormal);
+        await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+        try {
+            const idleLarge = await measureArtBadgeTopbar(page);
+            pending = 2;
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+            await expect(badge).toHaveText('Drawing art (2)', { timeout: 8000 });
+            const large = await assertArtBadgeUnclippedAtLargeText(page, 'Drawing art (2)', { expectWrapped: phone, expectOwnRow: phone, keepFont: true });
+            expect(parseFloat(large.fontSize)).toBeGreaterThan(14);
+            if (phone) expect(await measureArtBadgeTopbar(page), 'large active badge keeps the phone topbar layout').toEqual(idleLarge);
+            pending = 0;
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+            await expect(badge).toBeHidden({ timeout: 8000 });
+            expect(await measureArtBadgeTopbar(page), 'large cleared badge restores the topbar').toEqual(idleLarge);
+        } finally {
+            await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        }
     });
 
     for (const story of STORIES) {

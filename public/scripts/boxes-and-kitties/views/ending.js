@@ -1,4 +1,5 @@
 import { setImageSource } from '../../loaded-images.js';
+import { canonicalNpcName } from '../shared/display-names.js';
 import { button, h, heading, icon, inKamige, sectionTitle } from '../ui.js';
 import { showPicture } from '../components/picture-view.js';
 import { tray } from '../components/tray.js';
@@ -24,8 +25,11 @@ function sealCode(seal) {
 
 export function namesFor(chronicle) {
     const names = {};
+    for (const person of Object.values(chronicle?.register?.people || {})) {
+        if (person?.id && person?.name) names[person.id] = canonicalNpcName(person.name, person.id);
+    }
     for (const item of chronicle?.character?.inventory || []) names[item.key] = item.name;
-    for (const npc of chronicle?.npcs || []) names[npc.id] = npc.name;
+    for (const npc of chronicle?.npcs || []) names[npc.id] = canonicalNpcName(npc.name, npc.id);
     for (const m of [...(chronicle?.party?.active || []), ...(chronicle?.party?.reserve || [])]) {
         if (m?.name) { names[m.id] = m.name; if (m.castId) names[m.castId] = m.name; }
     }
