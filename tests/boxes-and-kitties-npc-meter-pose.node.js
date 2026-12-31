@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { speakerDisplayName } from '../public/scripts/boxes-and-kitties/shared/display-names.js';
+import { canonicalNpcName, speakerDisplayName } from '../public/scripts/boxes-and-kitties/shared/display-names.js';
 import { meterNamesForQuestion, syncMeterNamesFromInterview } from '../public/scripts/boxes-and-kitties/shared/meter-names.js';
 import { newSpeakerOf } from '../src/boxes-and-kitties/prompts/narration-format.js';
 import { NPC_SPRITE_POSE_LINE, composeDraftPrompt } from '../src/boxes-and-kitties/art/prompt-fit.js';
@@ -89,4 +89,18 @@ test('NPC sprite prompts ask for a viewer-facing head and relaxed three-quarter 
     const npcFits = composeDraftPrompt({ draft, expression: 'smug', keySpec: 'solid flat magenta background', npcPose: true, limit: 2000 });
     assert.ok(npcFits.prompt.includes(NPC_SPRITE_POSE_LINE));
     assert.ok(npcFits.prompt.includes('no lettering'));
+});
+
+test('old saves keep the authored NPC spelling over a lowercase register collision', () => {
+    assert.equal(canonicalNpcName('mira', 'Mira', 'mira'), 'Mira');
+    const target = findMissingSpriteTarget('/tmp', 'aaaaaaaaaaaaaaaaaaaa', {
+        sealed: { cast: [{ id: 'mira', name: 'Mira', role: 'smith' }] },
+    }, {
+        scene: { npcsPresent: ['mira'] },
+        register: { people: { mira: { id: 'mira', name: 'mira', role: 'smith' } } },
+        assets: {},
+        table: { useArtPacks: false },
+    }, {}, { dataRoot: '/tmp', castMembers: [] });
+    assert.equal(target?.slot, 'cast:mira');
+    assert.equal(target.actorName, 'Mira');
 });
