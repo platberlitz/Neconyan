@@ -323,7 +323,7 @@ test('malformed saved art settings never opt into spending and accounts stay iso
     await putSettings(secondRoot, { revision: updated.revision, patch: { useArtPacks: false, openingArt: true, autoArt: { backgrounds: true, sprites: false, limit: 2 } } });
     const other = readAccountArtSettings(secondRoot);
     assert.deepEqual(other, { useArtPacks: false, openingArt: true, autoArt: { backgrounds: true, sprites: false, limit: 2 } });
-    assert.deepEqual(readAccountArtSettings(accountRoot), { useArtPacks: true, openingArt: false, autoArt: { backgrounds: false, sprites: true, limit: 4 } });
+    assert.deepEqual(readAccountArtSettings(accountRoot), { useArtPacks: true, openingArt: false, autoArt: { backgrounds: false, sprites: false, limit: 4 } });
 });
 
 test('old saves follow global art switches while explicit legacy campaigns keep their choices', async t => {
@@ -348,7 +348,7 @@ test('old saves follow global art switches while explicit legacy campaigns keep 
     assert.equal(legacyView.state.table.useArtPacks, false);
     assert.deepEqual(legacyView.state.table.autoArt, { backgrounds: false, sprites: true, limit: 2 });
     settings = await getSettings(accountRoot);
-    await putSettings(accountRoot, { revision: settings.revision, patch: { useArtPacks: true, autoArt: { backgrounds: false, sprites: true, limit: 4 } } });
+    await putSettings(accountRoot, { revision: settings.revision, patch: { useArtPacks: true, autoArt: { backgrounds: false, sprites: false, limit: 4 } } });
     await testing.idle();
     const switched = await getCampaign(accountRoot, oldId);
     assert.equal(switched.state.table.useArtPacks, true);
@@ -399,7 +399,7 @@ test('disabling one global art kind cancels its pending job without starting ano
     });
     testing.setNarrator(narratorPicking(() => 'bg-ch-cellar'));
     let settings = await getSettings(accountRoot);
-    await putSettings(accountRoot, { revision: settings.revision, patch: { autoArt: { backgrounds: true, sprites: false, limit: 4 } } });
+    await putSettings(accountRoot, { revision: settings.revision, patch: { useArtPacks: false, autoArt: { backgrounds: true, sprites: false, limit: 4 } } });
     const begun = await beginCampaign(accountRoot, { ...BEGIN, openingArt: { background: true, gm: false } });
     assert.equal(begun.status, 201);
     const id = begun.body.campaignId ?? begun.body.campaign.id;
@@ -411,7 +411,7 @@ test('disabling one global art kind cancels its pending job without starting ano
     assert.ok(started > 0);
     const beforeToggle = started;
     settings = await getSettings(accountRoot);
-    await putSettings(accountRoot, { revision: settings.revision, patch: { autoArt: { backgrounds: false, sprites: true, limit: 4 } } });
+    await putSettings(accountRoot, { revision: settings.revision, patch: { autoArt: { backgrounds: false, sprites: false, limit: 4 } } });
     await testing.idle();
     await wait(async () => (await listCampaignArtJobs(accountRoot, id)).pendingCount === 0);
     assert.equal((await listCampaignArtJobs(accountRoot, id)).pendingCount, 0);

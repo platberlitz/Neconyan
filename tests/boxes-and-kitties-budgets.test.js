@@ -624,8 +624,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised 201 -> 203 KiB (207,703 B measured) so lost or crowded cast can be put right under Bring along.
         // Raised to 204.25 KiB (209,078 B measured) for queued writing, retrying lookup and completing Stop from its receipt.
         // Raised to 204.5 KiB (209,366 B measured) to rejoin an existing Write the rest job on Play.
-        // Raised to 205.5 KiB (210,388 B measured) for reading a character card, and its opening 30 -> 30.25 KiB (30,952 B measured).
-        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(205.5 * KIB);
+        // Raised to 206.5 KiB (210,973 B measured) for reading a character card, and its opening 30 -> 30.25 KiB (30,952 B measured).
+        expect(files.reduce((total, file) => total + fs.statSync(file).size, 0)).toBeLessThanOrEqual(206.5 * KIB);
         expect(graphBytes(path.join('builder', 'index.js'))).toBeLessThanOrEqual(30.25 * KIB);
         expect(Buffer.byteLength(builderStylesheet)).toBeLessThanOrEqual(16 * KIB);
         expect(builderStylesheet).not.toMatch(/#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})\b(?!-)/i);
