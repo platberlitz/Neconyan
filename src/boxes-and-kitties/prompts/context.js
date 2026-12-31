@@ -39,6 +39,30 @@ function castById(world) {
     return new Map((world?.sealed?.cast ?? []).map(person => [person.id, person]));
 }
 
+function carrySceneSpeakers({ state, world, speakers, names }) {
+    const location = state?.scene?.location;
+    if (!location || state.kamige || state.mode === 'battle') return;
+    if (state.current?.effects?.some(effect => effect.type === 'scene.move')) return;
+    const prior = state.turns?.at(-1);
+    const lines = prior
+        ? (prior.n === state.turn - 1 && prior.location === location ? prior.lines : null)
+        : (state.turn === 1 ? state.opening?.lines : null);
+    if (!lines?.length) return;
+
+    // Open narration can keep a speaker from the same scene, even when the
+    // world normally places them elsewhere. Use the saved speaker ID and
+    // the world's spelling; a name mentioned in prose is not enough.
+    const cast = castById(world);
+    for (const line of lines) {
+        const id = line.speaker;
+        if (line.tag !== 'say' || Object.hasOwn(speakers, id) || state.npcs?.[id]?.alive !== true) continue;
+        const person = cast.get(id);
+        if (!person?.name) continue;
+        speakers[id] = { alive: true, name: person.name };
+        names[id] = person.name;
+    }
+}
+
 function repairLegacySpeakers({ state, world, cast, speakers, names, aliases }) {
     const authored = new Set([...(world?.sealed?.cast ?? []), ...(cast?.members ?? [])].map(person => person.id));
     const technical = new Set([state?.avatar?.id, ...Object.entries(state?.party?.members ?? {})
@@ -615,6 +639,8 @@ function personaAliasesFor(pcName, speakers, names, existingAliases = {}) {
  */
 export function baseContext({ campaign, world, state, persona = null, gm = null, cast = null, accountSettings = null }) {
     const { speakers, names } = speakersFor(state, world);
+    const newSpeakers = isCustomWorld(campaign?.frozen);
+    if (newSpeakers) carrySceneSpeakers({ state, world, speakers, names });
     const resolvedPersona = personaFor(state, world, persona, campaign?.keepsakes);
     const tropeGuard = tropeGuardFor(state);
     const pcName = resolvedPersona?.name || state?.sheet?.name || '';
@@ -672,7 +698,7 @@ export function baseContext({ campaign, world, state, persona = null, gm = null,
         allowNames: allowNamesFor(state, world, resolvedPersona, cast),
         writeForPlayer: personaModeOf(state?.table) !== 'off',
         personaMode: personaModeOf(state?.table),
-        newSpeakers: isCustomWorld(campaign?.frozen),
+        newSpeakers,
         establishedNames,
         speakers,
         names,

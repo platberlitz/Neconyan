@@ -17,6 +17,7 @@ import { ENEMY_TEMPLATES } from '../src/boxes-and-kitties/rules/tables/battle-v1
 import { parseNarration, renderLines } from '../src/boxes-and-kitties/prompts/narration-format.js';
 import { baseContext } from '../src/boxes-and-kitties/prompts/context.js';
 import { createStoryStreamParser } from '../src/boxes-and-kitties/story-stream.js';
+import { speakerOf } from '../public/scripts/boxes-and-kitties/shared/beats.js';
 
 const SAMPLE = [
     { type: 'npc.introduced', data: { name: 'Nahida', role: 'Dendro Archon', look: 'small, white hair', manner: 'gentle' } },
@@ -202,4 +203,62 @@ test('new speech uses the available authored cast over a saved implicit prefix d
         ...state, scene: { npcsPresent: ['npc-ahmose'] },
     } });
     assert.ok(absent.speakers['npc-ahmose'], 'the saved register actor is retained when no authored match is available');
+});
+
+test('custom narration retains the saved opening and previous-turn speaker in the same scene', () => {
+    const campaign = { frozen: { worldMode: 'custom' } };
+    const world = { sealed: { cast: [
+        { id: 'royal-adviser', name: 'Ahmose', location: 'waystation' },
+        { id: 'distant-guard', name: 'Minne', location: 'waystation' },
+    ] } };
+    const previousLines = [
+        { tag: 'narrate', text: 'Minne is still at the waystation.' },
+        { tag: 'say', speaker: 'royal-adviser', speakerName: 'Ahmose', text: 'Keep the lantern high.' },
+    ];
+    const state = {
+        turn: 1,
+        scene: { location: 'moor', npcsPresent: [] },
+        npcs: { 'royal-adviser': { alive: true }, 'distant-guard': { alive: true } },
+        assets: { 'cast:royal-adviser': { assetId: 'adviser-art', url: '/api/boxes-and-kitties/campaigns/sample/assets/adviser-art' } },
+        opening: { lines: previousLines },
+        register: emptyCampaignRegister(),
+    };
+    const source = [
+        '@narrate: The harbour lantern flares against the fog.',
+        '@say Npc-Ahmose: The lantern is lit.',
+        '@say Ahmose: The safe channel lies beyond the steps.',
+        '@say Npc-Minne: I left the waystation.',
+    ].join('\n');
+    const expected = [['royal-adviser', 'Ahmose', 'The lantern is lit.'], ['royal-adviser', 'Ahmose', 'The safe channel lies beyond the steps.']];
+    for (const current of [state, { ...state, turn: 2, turns: [{ n: 1, location: 'moor', lines: previousLines }] }]) {
+        const ctx = baseContext({ campaign, world, state: current });
+        const options = { ...ctx, aliases: ctx.speakerAliases };
+        const lines = parseNarration(source, options).lines;
+        const nameAndText = line => [line.speaker, line.speakerName, line.text];
+        assert.deepEqual(lines.filter(line => line.tag === 'say').map(nameAndText), expected);
+        assert.deepEqual(implicitIntroductions(lines, current.register, ctx.names), []);
+        const firstQuote = lines.find(line => line.tag === 'say');
+        assert.equal(current.assets[`cast:${firstQuote.speaker}`].assetId, 'adviser-art');
+        const onStage = speakerOf(firstQuote, { art: { actorSprites: { 'cast:royal-adviser': current.assets['cast:royal-adviser'].url } } });
+        assert.equal(onStage.name, 'Ahmose');
+        assert.equal(onStage.portraitUrl, current.assets['cast:royal-adviser'].url);
+
+        const events = [];
+        const stream = createStoryStreamParser({ ...options, deltaIntervalMs: 0, onEvent: evt => events.push(evt) });
+        stream.push(source);
+        stream.flush();
+        assert.deepEqual(events.filter(evt => evt.type === 'beat-start' && evt.tag === 'say').map(evt => [evt.speaker, evt.speakerName]), expected.map(line => line.slice(0, 2)));
+    }
+
+    const unavailable = [
+        { ...state, npcs: { 'royal-adviser': { alive: false } } },
+        { ...state, current: { effects: [{ type: 'scene.move', location: 'moor' }] } },
+        { ...state, turn: 2, turns: [{ n: 1, location: 'waystation', lines: previousLines }] },
+        { ...state, kamige: {} },
+    ];
+    for (const current of unavailable) {
+        const ctx = baseContext({ campaign, world, state: current });
+        assert.ok(!ctx.speakers['royal-adviser']);
+        assert.ok(!parseNarration(source, ctx).lines.some(line => line.tag === 'say'));
+    }
 });

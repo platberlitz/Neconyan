@@ -589,7 +589,7 @@ export function parseNarration(text, options = {}) {
                 continue;
             }
             const expression = normaliseExpression(parsedHead.rawExpr, 'neutral');
-            lines.push({ tag: 'aside', speaker, expression, text: body });
+            lines.push({ tag: 'aside', speaker, ...(known.name ? { speakerName: known.name } : {}), expression, text: body });
             continue;
         }
         if (tag === 'player' || tag === 'pc') {
@@ -627,7 +627,7 @@ export function parseNarration(text, options = {}) {
                 continue;
             }
             const expression = normaliseExpression(parsedHead.rawExpr, 'neutral');
-            lines.push({ tag: 'say', speaker, expression, text: body });
+            lines.push({ tag: 'say', speaker, ...(known.name ? { speakerName: known.name } : {}), expression, text: body });
             continue;
         }
         flags.push('unknown-tag');
