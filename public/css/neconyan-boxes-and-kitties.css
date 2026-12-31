@@ -655,8 +655,8 @@ body.reduced-motion #bk-root :is(.bk-plaque, .bk-card, .bk-spine):hover { transl
   #bk-root .bk-setup-body { padding: 1rem; }
   #bk-root :is(.bk-options, .bk-gm-characters, .bk-persona-picker) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #bk-root .bk-topbar { gap: .375rem; padding-inline: .25rem .5rem; }
-  #bk-root .bk-topbar[data-bk-badge-wrap]{display:grid;grid-template-columns:auto minmax(0,1fr) repeat(4,auto);height:auto}
-  #bk-root .bk-topbar[data-bk-badge-wrap]>[data-bk-art-progress]{grid-column:1/-1;order:1;justify-content:center;white-space:normal;text-align:center}
+  #bk-root .bk-topbar[data-bk-badge-wrap]{flex-wrap:wrap;height:auto}
+  #bk-root .bk-topbar[data-bk-badge-wrap]>[data-bk-art-progress]{flex:0 0 100%;order:1;justify-content:center;white-space:normal;text-align:center}
   #bk-root .bk-topbar-title { font-size: 1rem; }
   #bk-root .bk-topbar-clocks { display: none; }
   #bk-root .bk-tier-badge { min-height: 1.625rem; padding-inline: .5rem; font-size: .75rem; white-space: nowrap; }
