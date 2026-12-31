@@ -72,6 +72,16 @@ for (const device of ['phone', 'desktop']) {
         await settle(page);
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `after-${device}-builder-play-setup`);
+        await press(page, page.locator(`${ROOT} .bk-setup .bk-asset-studio-open`), phone);
+        await expect(page.locator(`${ROOT} .bk-ws-row`).first()).toBeVisible({ timeout: 30000 });
+        await press(page, page.locator(`${ROOT} .bk-ws-head .bk-back`), phone);
+        await expect(page.locator(`${ROOT} .bk-setup`)).toBeVisible();
+        await goToSetupStep(page, 'story', phone);
+        await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step='story']`)).toHaveAttribute('aria-current', 'step');
+        await expect(page.locator(`${ROOT} .bk-scn-gallery [data-bk-scn-tab='mine']`)).toHaveAttribute('aria-selected', 'true');
+        await expect(page.locator(`${ROOT} .bk-scn-gallery .bk-scn-card[data-build-id='${made.id}']`)).toBeVisible();
+        await expect(page.locator(`${ROOT} .bk-scn-gallery .bk-scn-pick[aria-checked='true']`)).toHaveCount(0);
+        await goToSetupStep(page, 'gm', phone);
         await goToSetupStep(page, 'rules', phone);
         await expect(page.locator(`${ROOT} .bk-option[data-bk-group='tier'][data-bk-option='feral']`)).toHaveAttribute('aria-checked', 'true');
         await expect(page.locator(`${ROOT} .bk-option[data-bk-group='length'][data-bk-option='short']`)).toHaveAttribute('aria-checked', 'true');
