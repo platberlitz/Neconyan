@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, openAccount, openMode, openWebKitAccount, press, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, goToChoicesPage, openAccount, openMode, openWebKitAccount, press, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -87,7 +87,7 @@ async function drawArt(page) {
 
 // Serves the four synthetic speakers, optionally 300 ms late, and rewrites the opening turn.
 // Install it before the mode opens: the Hall shows a real GM picture the stage would reuse.
-async function stageFixture(page) {
+async function stageFixture(page, resident = '') {
     const art = Object.fromEntries(Object.entries(await drawArt(page)).map(([k, v]) => [k, Buffer.from(v, 'base64')]));
     const control = { delay: 300 };
     const serve = key => async route => {
@@ -96,6 +96,17 @@ async function stageFixture(page) {
     };
     await page.route('**/img/boxes-and-kitties/core/gm-*.webp', serve('gm'));
     for (const { id } of CAST) await page.route(`**/img/boxes-and-kitties/core/${id}.webp`, serve(id));
+    const gmUrl = '/img/boxes-and-kitties/core/gm-beau-resident.webp';
+    const pcUrl = '/img/boxes-and-kitties/core/resident-persona.webp';
+    if (resident) {
+        await page.route(`**${pcUrl}`, serve('npc-beta'));
+        const pending = new Promise(resolve => { control.release = resolve; });
+        await page.route(`**${gmUrl}`, async route => {
+            await pending;
+            if (resident === 'failed') await route.fulfill({ status: 503 });
+            else await serve('gm')(route);
+        });
+    }
     await page.route(STREAM, route => route.abort());
     await page.route(CAMPAIGN_GET, async route => {
         if (route.request().method() !== 'GET') return route.continue();
@@ -107,6 +118,12 @@ async function stageFixture(page) {
             ? { tag: 'narrate', text: `The lantern quay shifts under the tide, beat ${i + 1}.` }
             : { tag: 'say', speaker: who, expression: 'neutral', text: `"Hold the rope steady," line ${i + 1}.` }));
         body.state.turns = [{ n: 1, outcome: 'SUCCESS', narration: lines.map(l => l.text).join('\n\n'), lines }];
+        if (resident) {
+            body.state.kamige = { scene: { present: [] } };
+            body.frozen.gm.sprites = { neutral: gmUrl };
+            body.art = { ...body.art, actorSprites: { 'pc:neutral': pcUrl } };
+            body.state.turns[0].lines = lines.slice(0, 1);
+        }
         return route.fulfill({ response, json: body });
     });
     return control;
@@ -291,6 +308,55 @@ async function goToFirstPage(page, phone) {
     await expect(prev).toBeDisabled();
 }
 
+async function runResidentCheck(page, control, phone, outcome) {
+    try {
+        await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
+        await waitForChoices(page);
+        await goToFirstPage(page, phone);
+        // Folio stages both actors on Choices.
+        await page.locator(ROOT).evaluate(root => { root.dataset.bkLayout = 'storybook-folio'; });
+        const persona = page.locator(`${ROOT} .bk-actor-slot[data-bk-actor-id="pc"]`);
+        await expect(persona).toHaveClass(/bk-actor-primary/);
+        await settleStage(page);
+        await page.evaluate(() => {
+            const frames = [];
+            const original = document.querySelector('#bk-root .bk-actor-slot[data-bk-actor-id="pc"] img');
+            const recording = { frames, running: true };
+            window.__bkResident = recording;
+            const sample = () => {
+                if (!recording.running) return;
+                const slot = document.querySelector('#bk-root .bk-actor-slot[data-bk-actor-id="pc"]');
+                const img = slot?.querySelector('img');
+                const opacity = img ? Number(getComputedStyle(slot).opacity) * Number(getComputedStyle(img).opacity) : 0;
+                const box = img?.getBoundingClientRect();
+                frames.push({
+                    side: slot?.classList.contains('bk-actor-secondary') ? 'secondary' : 'primary',
+                    painted: img === original && img.complete && img.naturalWidth > 0 && Boolean(box?.width && box?.height) && opacity > 0.05,
+                });
+                requestAnimationFrame(sample);
+            };
+            sample();
+        });
+        await goToChoicesPage(page, phone);
+        await expect(persona).toHaveClass(/bk-actor-secondary/);
+        await expect.poll(() => page.evaluate(() => window.__bkResident.frames.filter(frame => frame.side === 'secondary').length)).toBeGreaterThan(1);
+        control.release();
+        const gm = page.locator(`${ROOT} .bk-actor-slot[data-bk-actor-id="gm"]`);
+        if (outcome === 'failed') await expect(gm).toBeHidden();
+        else await expect(gm).toHaveAttribute('data-bk-fit', 'head');
+        await goToFirstPage(page, phone);
+        await expect(persona).toHaveClass(/bk-actor-primary/);
+        await expect.poll(() => page.evaluate(() => window.__bkResident.frames.at(-1)?.side)).toBe('primary');
+        const frames = await page.evaluate(() => {
+            window.__bkResident.running = false;
+            return window.__bkResident.frames;
+        });
+        expect(frames.filter(frame => !frame.painted), 'resident Persona stays painted in every sampled frame').toEqual([]);
+    } finally {
+        control.release();
+    }
+}
+
 async function runSteadyCheck(page, control, { phone, tag }) {
     await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
     await waitForChoices(page);
@@ -324,6 +390,14 @@ for (const phone of [true, false]) {
         await openMode(page);
         await runSteadyCheck(page, control, { phone, tag });
     });
+    test(`resident Persona stays painted when the GM ${phone ? 'loads late' : 'fails to load'} (${tag})`, async ({ app }) => {
+        test.setTimeout(240000);
+        const { page } = await openAccount(app, { phone });
+        const outcome = phone ? 'late' : 'failed';
+        const control = await stageFixture(page, outcome);
+        await openMode(page);
+        await runResidentCheck(page, control, phone, outcome);
+    });
 }
 
 for (const phone of [true, false]) {
@@ -334,6 +408,17 @@ for (const phone of [true, false]) {
         const { browser, page } = await openWebKitAccount(app, { phone, beforeMode: async page => { control = await stageFixture(page); } });
         try {
             await runSteadyCheck(page, control, { phone, tag });
+        } finally {
+            await browser.close();
+        }
+    });
+    test(`resident Persona stays painted when the GM ${phone ? 'fails to load' : 'loads late'} (${tag})`, async ({ app }) => {
+        test.setTimeout(420000);
+        let control;
+        const outcome = phone ? 'failed' : 'late';
+        const { browser, page } = await openWebKitAccount(app, { phone, beforeMode: async page => { control = await stageFixture(page, outcome); } });
+        try {
+            await runResidentCheck(page, control, phone, outcome);
         } finally {
             await browser.close();
         }

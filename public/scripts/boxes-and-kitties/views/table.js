@@ -317,10 +317,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         renderTop();
         moments?.update(view, choosing || submittingFreeAction);
     });
-    const secondaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
-    const secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [secondaryActorImg]);
-    const primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
-    const primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
+    let secondaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
+    let secondaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-secondary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [secondaryActorImg]);
+    let primaryActorImg = h('img', { class: 'bk-actor-sprite', alt: '', decoding: 'async', draggable: 'false' });
+    let primaryActorSlot = h('div', { class: 'bk-actor-slot bk-actor-primary', dataset: { bkActorState: 'empty', bkFit: 'pending' }, hidden: true }, [primaryActorImg]);
     const stageCrest = h('div', { class: 'bk-stage-crest', hidden: true });
     const castSpace = h('div', { class: 'bk-stage-cast-space', 'aria-hidden': 'true' });
     const castNames = h('div', { class: 'bk-stage-cast' });
@@ -1359,6 +1359,14 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         });
         const focus = stageFocusFor(beat, kind, [a, b]);
         lastResolvedActors = { primary: a, secondary: b };
+        // Keep the loaded image and its fitted box with the actor when it changes places.
+        if ((a && a.actorId === secondaryActorSlot.dataset.bkActorId) || (b && b.actorId === primaryActorSlot.dataset.bkActorId)) {
+            [primaryActorSlot, secondaryActorSlot] = [secondaryActorSlot, primaryActorSlot];
+            [primaryActorImg, secondaryActorImg] = [secondaryActorImg, primaryActorImg];
+            primaryActorSlot.classList.replace('bk-actor-secondary', 'bk-actor-primary');
+            secondaryActorSlot.classList.replace('bk-actor-primary', 'bk-actor-secondary');
+            stageActors.prepend(secondaryActorSlot);
+        }
         const art = { view, broken, sprites, failed: pictureFailed, load: (url) => spritesLoading.then(() => !destroyed && sprites?.load(url)) };
         paintActor(primaryActorSlot, primaryActorImg, a, focus[0], art);
         paintActor(secondaryActorSlot, secondaryActorImg, b, focus[1], art);

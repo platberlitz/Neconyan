@@ -195,7 +195,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 209 KiB', () => {
+    test('keeps the table view and its components under 209.75 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -236,7 +236,8 @@ describe('Boxes & Kitties budgets', () => {
             // Then to 208.375 KiB (213,508 B measured) so a strip that wrapped gives its rows to the words while the card shows.
             // Then to 208.75 KiB (213,655 B measured) so the strip gives way at large text too.
             // Raised to 209 KiB (213,935 B measured) for the whole phone drawing badge and glide cleanup.
-            .toBeLessThanOrEqual(209 * KIB);
+            // Then to 209.75 KiB (214,644 B) to keep a loaded sprite when its stage slot changes.
+            .toBeLessThanOrEqual(209.75 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -487,7 +488,8 @@ describe('Boxes & Kitties budgets', () => {
         // Stayed within 1931.875 KiB (1,978,178 B measured) with the steady labels, pager controls and progress together.
         // Raised to 1944.75 KiB (1,991,018 B measured) for the live art badge, global art switches, meter-name answers, named register NPC cast art and NPC pose prompts.
         // Raised to 1945.5 KiB (1,991,979 B measured) for the wrapping phone badge and cleared sprite glides.
-        expect(total).toBeLessThanOrEqual(1945.5 * KIB);
+        // Then to 1946.25 KiB (1,992,858 B) for the same stage slot hand-off.
+        expect(total).toBeLessThanOrEqual(1946.25 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {
