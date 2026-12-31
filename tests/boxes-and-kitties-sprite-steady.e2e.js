@@ -122,13 +122,14 @@ async function startSampler(page) {
             const stage = document.querySelector('#bk-root .bk-stage')?.getBoundingClientRect();
             for (const slot of document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')) {
                 const img = slot.querySelector('img.bk-actor-sprite');
-                if (slot.hidden || !img || getComputedStyle(slot).display === 'none') continue;
+                if (slot.hidden || slot.dataset.bkInitials || !img || getComputedStyle(slot).display === 'none') continue;
                 // Layout box without the speaking `scale`, which is deliberate emphasis, not a jump.
                 const box = slot.getBoundingClientRect();
                 const shifted = getComputedStyle(img).translate;
                 const [tx = 0, ty = 0] = !shifted || shifted === 'none' ? [] : shifted.split(' ').map(value => Number.parseFloat(value));
                 const r = { left: box.left + img.offsetLeft + tx, top: box.top + img.offsetTop + ty, width: img.offsetWidth, height: img.offsetHeight };
-                const glide = img.getAnimations().some(a => /translate|inset|left|top|width|height/.test(a.transitionProperty || ''));
+                const glide = img.getAnimations().some(a => /translate|inset|left|top|width|height/.test(a.transitionProperty || '')
+                    || a.effect?.getKeyframes().some(frame => 'translate' in frame));
                 s.samples.push({
                     action: s.action, page: pageIndex(), slot: slot.classList.contains('bk-actor-secondary') ? 'secondary' : 'primary',
                     speaker: slot.dataset.bkSpeaker || '', src: img.getAttribute('src') || '', fit: slot.dataset.bkFit || '',
@@ -142,12 +143,12 @@ async function startSampler(page) {
     });
 }
 
-// Waits until every visible actor is fitted, fully shown and no longer animating.
+// Waits until every visible picture is fitted, fully shown and no longer animating.
 async function settleStage(page) {
     await expect.poll(() => page.evaluate(() => {
         const slots = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')]
-            .filter(slot => !slot.hidden && getComputedStyle(slot).display !== 'none' && slot.querySelector('img.bk-actor-sprite'));
-        return slots.every(slot => {
+            .filter(slot => !slot.hidden && !slot.dataset.bkInitials && getComputedStyle(slot).display !== 'none' && slot.querySelector('img.bk-actor-sprite'));
+        return slots.length > 0 && slots.every(slot => {
             const img = slot.querySelector('img.bk-actor-sprite');
             return slot.dataset.bkFit === 'head' && img.complete && img.naturalWidth > 0
                 && getComputedStyle(slot).opacity === '1' && img.getAnimations().length === 0 && slot.getAnimations().length === 0;
@@ -163,7 +164,7 @@ async function readSettled(page) {
         const stage = document.querySelector('#bk-root .bk-stage').getBoundingClientRect();
         const ms = document.querySelector('#bk-root .bk-manuscript').getBoundingClientRect();
         const actors = [...document.querySelectorAll('#bk-root .bk-stage-actors .bk-actor-slot')]
-            .filter(slot => !slot.hidden && getComputedStyle(slot).display !== 'none' && slot.querySelector('img.bk-actor-sprite'))
+            .filter(slot => !slot.hidden && !slot.dataset.bkInitials && getComputedStyle(slot).display !== 'none' && slot.querySelector('img.bk-actor-sprite'))
             .map(slot => {
                 const r = slot.querySelector('img.bk-actor-sprite').getBoundingClientRect();
                 return { speaker: slot.dataset.bkSpeaker, cutout: slot.dataset.bkCutout, x: r.left, y: r.top, w: r.width, h: r.height };

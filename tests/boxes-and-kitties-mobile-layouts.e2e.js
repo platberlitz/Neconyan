@@ -6,7 +6,7 @@ import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, assertArtBadgeUnclipped, assertArtBadgeUnclippedAtLargeText, beginCampaign, goToChoicesPage, layoutProblems, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
+    ROOT, assertArtBadgeUnclipped, assertArtBadgeUnclippedAtLargeText, beginCampaign, goToChoicesPage, layoutProblems, measureArtBadgeTopbar, openAccount, openMode, openStudioTab, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
 const PHONE_GAME_PRESETS = [
@@ -618,10 +618,12 @@ function measureCasebookTrack(page) {
 
 async function fillActivePage(page) {
     await page.evaluate(() => {
-        const bubble = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"] .bk-bubble');
+        const active = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
         const extra = document.createElement('p');
         extra.textContent = 'The lantern light pools on wet stone while the harbour bells count the hour. '.repeat(18);
-        bubble.append(extra);
+        active.querySelector('.bk-bubble').append(extra);
+        // The synthetic paragraph bypasses the fitter. Model its full-content fallback.
+        active.classList.add('bk-page--full-content');
     });
     await settleCssTransitions(page);
 }
@@ -704,6 +706,9 @@ test('phone Casebook Column active page fills the track down to the pager', asyn
     await goToFirstStoryPage(page, phone);
     await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', 'casebook-column');
     await expect(page.locator(`${ROOT} .bk-story-pager`)).not.toHaveAttribute('data-bk-tape', 'true');
+    const fitted = await measureCasebookTrack(page);
+    expect(fitted.overflowY).toBe('clip');
+    expect(fitted.scrollable).toBe(false);
     await fillActivePage(page);
     const track = await measureCasebookTrack(page);
     await saveScreen(page, info, 'phone-casebook-track');
@@ -734,7 +739,7 @@ for (const phone of [true, false]) {
         const { page } = await openAccount(app, { phone });
         // The mock only changes campaign snapshots, so read them through polling instead of the live stream.
         await page.evaluate(() => { window.EventSource = undefined; });
-        let pending = 2;
+        let pending = 0;
         await page.route(url => /\/api\/boxes-and-kitties\/campaigns\/[^/]+$/.test(url.pathname), async route => {
             if (route.request().method() !== 'GET') return route.continue();
             const response = await route.fetch();
@@ -746,6 +751,18 @@ for (const phone of [true, false]) {
         await beginCampaign(page, { phone, tier: 'alley-cat', length: 'short' });
         await waitForChoices(page);
         const badge = page.locator(`${ROOT} .bk-topbar [data-bk-art-progress]`);
+        await expect(badge).toBeHidden({ timeout: 8000 });
+        const idleNormal = await measureArtBadgeTopbar(page);
+        pending = 2;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expect(badge).toBeVisible({ timeout: 8000 });
+        await expect(badge).toHaveText('Drawing art (2)');
+        const activeFit = await assertArtBadgeUnclipped(page, 'Drawing art (2)');
+        if (phone) {
+            expect(activeFit.wrapped, JSON.stringify(activeFit)).toBe(true);
+            expect(activeFit.ownRow, JSON.stringify(activeFit)).toBe(true);
+            expect(await measureArtBadgeTopbar(page), 'active badge keeps the phone topbar layout').toEqual(idleNormal);
+        }
         for (const preset of phone ? PHONE_GAME_PRESETS : ['phantom-stage']) {
             await pickPresetAndReturn(page, phone, preset);
             await expect(badge).toBeVisible();
@@ -756,17 +773,36 @@ for (const phone of [true, false]) {
             expect(fit.viewOverflowX, detail).toBeLessThanOrEqual(0);
             expect(fit.barOverflowX, detail).toBeLessThanOrEqual(0);
             expect(fit.menuRight, detail).toBeLessThanOrEqual(fit.width);
-            if (phone) expect(fit.viewWidth, detail).toBe(fit.width);
+            if (phone) {
+                expect(fit.viewWidth, detail).toBe(fit.width);
+                expect(fit.wrapped, detail).toBe(true);
+                expect(fit.ownRow, detail).toBe(true);
+                expect(await measureArtBadgeTopbar(page), `${preset} active badge keeps the phone topbar layout`).toEqual(idleNormal);
+            }
         }
         pending = 3;
         await page.evaluate(() => window.dispatchEvent(new Event('online')));
         await expect(badge).toHaveText('Drawing art (3)', { timeout: 8000 });
-        const large = await assertArtBadgeUnclippedAtLargeText(page, 'Drawing art (3)', { expectWrapped: phone });
-        expect(parseFloat(large.fontSize)).toBeGreaterThan(14);
-        await assertArtBadgeUnclipped(page, 'Drawing art (3)');
         pending = 0;
         await page.evaluate(() => window.dispatchEvent(new Event('online')));
         await expect(badge).toBeHidden({ timeout: 8000 });
+        expect(await measureArtBadgeTopbar(page), 'cleared badge restores the topbar').toEqual(idleNormal);
+        await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
+        try {
+            const idleLarge = await measureArtBadgeTopbar(page);
+            pending = 3;
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+            await expect(badge).toHaveText('Drawing art (3)', { timeout: 8000 });
+            const large = await assertArtBadgeUnclippedAtLargeText(page, 'Drawing art (3)', { expectWrapped: phone, expectOwnRow: phone, keepFont: true });
+            expect(parseFloat(large.fontSize)).toBeGreaterThan(14);
+            if (phone) expect(await measureArtBadgeTopbar(page), 'large active badge keeps the phone topbar layout').toEqual(idleLarge);
+            pending = 0;
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+            await expect(badge).toBeHidden({ timeout: 8000 });
+            expect(await measureArtBadgeTopbar(page), 'large cleared badge restores the topbar').toEqual(idleLarge);
+        } finally {
+            await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+        }
         await saveScreen(page, info, `${phone ? 'phone' : 'desktop'}-art-badge-topbar`);
     });
 }

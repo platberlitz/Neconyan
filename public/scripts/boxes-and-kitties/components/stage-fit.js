@@ -385,10 +385,10 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
         markPlate(layout === 'nvl-overlay' || (kamige && ((phone && layout === 'storybook-folio') || narrowPortrait)));
         const bias = root?.dataset.bkSpriteBias || 'left';
         const grow = Number(root?.dataset.bkSpriteSize) || 1;
-        // A crest beside the Persona takes a figure's place.
+        // Initials and crests take a place, but only pictures share the size limit.
+        const picturePair = present.length > 1;
         const duo = present.length + slots.filter(slot => slot.dataset.bkInitials && shown(slot)).length > 1 || slots[0]?.parentElement?.dataset.bkCrest === 'true';
-        // A pair shares one head size: a placed figure waits while its partner's picture loads.
-        const waiting = duo && present.some(slot => !ready(slot.querySelector('img')));
+        const waiting = picturePair && present.some(slot => !ready(slot.querySelector('img')));
         const jobs = [];
         for (const slot of slots) {
             const img = slot.querySelector('img');
@@ -412,7 +412,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;
             const plate = p?.width && p.bottom - r.top < r.height / 2 ? { left: p.left - r.left, right: p.right - r.left, bottom: p.bottom - r.top } : null;
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
-            jobs.push({ slot, url, speaker, layout, phone, duo, index, bias, grow, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
+            jobs.push({ slot, url, speaker, layout, phone, duo, picturePair, index, bias, grow, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
         }
         const aside = phone && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages' ? table?.querySelector('.bk-page[data-bk-active="true"] .bk-aside-box') : null;
         const asideTop = shown(aside) ? aside.getBoundingClientRect().top - stage.getBoundingClientRect().top : null;
@@ -446,7 +446,7 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const { top, at, over, face, lift } = facing(fit, jobs[i]);
             jobs[i].lift = lift;
             if (!phone && layout === 'standing-stage' && lift && face.top - lift + face.height > over.top) shade = Math.max(shade, Math.ceil(face.top - lift + 0.75 * face.height - over.top));
-            const sig = [layout, phone, fit.pair ? `${duo}@${fit.pair}` : duo, index, bias, jobs[i].grow, Math.round(stageW), Math.round(stageH), asideTop === null ? '' : Math.round(asideTop), url, speaker, plate && Object.values(plate).map(Math.round), lift].join('|');
+            const sig = [layout, phone, duo, picturePair, fit.pair, index, bias, jobs[i].grow, Math.round(stageW), Math.round(stageH), asideTop === null ? '' : Math.round(asideTop), url, speaker, plate && Object.values(plate).map(Math.round), lift].join('|');
             if (d.bkFitSig === sig && d.bkFit === 'head') return;
             const who = [layout, phone, speaker].join('|');
             const sprite = slot.querySelector('.bk-actor-sprite');
