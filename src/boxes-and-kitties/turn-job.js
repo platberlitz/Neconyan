@@ -779,6 +779,18 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
         limits: jobContext.limits ?? null,
         orchestration: profile?.id ?? 'swift',
     };
+    if (data.decisionScene) {
+        const scene = loaded.world.sealed?.kamige?.chart?.scenes.find(entry => entry.id === data.decisionScene);
+        if (scene) {
+            const location = loaded.world.sealed.locations.find(entry => entry.id === scene.place)?.name;
+            ctx.history.scene = [
+                ctx.history.scene,
+                'After showing the result of the chosen action, establish the next scene before the player sees the same question again.',
+                'Give this new decision a concrete situation of its own. Use the aim as private guidance; leave unrevealed facts, dialogue and the player\'s answer for play.',
+                `Next scene: ${scene.title}${location ? ` (${location})` : ''}. Aim: ${scene.goal}`,
+            ].join('\n');
+        }
+    }
     const attached = await attachEvidence(jobContext, options, 'turn', state, ctx, ctx.loreScan);
     jobContext.onStep?.({ step: 'turn', phase: 'narrating', label: 'Writing what happens' });
     const namespace = `bk:${loaded.campaign.id}:turn-${data.turn}`;

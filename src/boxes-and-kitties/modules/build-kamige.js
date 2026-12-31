@@ -222,7 +222,7 @@ const WORDS = {
         done: withFactIds,
     },
     scenes: {
-        job: 'Write the scenes of a story in three chapters: titles, what each scene is about, the questions put to the player and their answers. Every answer keeps the meaning given for it, because the game has already decided what it does.',
+        job: 'Write the scenes of a story in three chapters: titles, what each scene is about, the questions put to the player and their answers. Ground each menu in a different event in the story, even when two scenes ask for the same kind of decision. Make the player choose what to do about that event. Every answer keeps the meaning given for it, because the game has already decided what it does.',
         maxTokens: LONG_REPLY,
         lay(ctx, story) {
             const blanks = blanksIn(ctx, partValue(ctx, 'scenes'));
@@ -234,10 +234,10 @@ const WORDS = {
                 blanks.ask(scene, 'goal', `${scene.id}.goal`, 'what this scene is about and what it has to reach, for the Game Master', KAMIGE_TABLES.scene.goal, 1, GOAL_AIM);
                 for (const decision of scene.decisions ?? []) {
                     const same = known?.decisions?.find(entry => entry.id === decision.id);
-                    blanks.ask(decision, 'prompt', `${decision.id}.ask`, `a question to the player that means: ${same?.prompt || decision.prompt || 'what do you do?'}`, 160);
+                    blanks.ask(decision, 'prompt', `${decision.id}.ask`, `a question to the player in ${scene.id} (${where}) about what just happened in this scene, that means: ${same?.prompt || decision.prompt || 'what do you do?'}`, 160);
                     for (const option of decision.options) {
                         const meaning = same?.options.find(entry => entry.id === option.id)?.label;
-                        blanks.ask(option, 'label', `${decision.id}.${option.id}`, `an answer ${scene.kind === 'route-lock' && decision.prompt ? `to '${decision.prompt}' ` : ''}that means: ${meaning || option.label || 'one clear choice'}`, 140, 12);
+                        blanks.ask(option, 'label', `${decision.id}.${option.id}`, `an answer ${scene.kind === 'route-lock' && decision.prompt ? `to '${decision.prompt}' ` : ''}that means: ${meaning || option.label || 'one clear choice'}. Say what the player does in this scene.`, 140, 12);
                     }
                 }
             }

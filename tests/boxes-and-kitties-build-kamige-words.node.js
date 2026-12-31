@@ -94,7 +94,9 @@ describe('The words of a kamige', () => {
         assert.match(endings, /a victory on the route of [^\n]*, reached when the two have grown close enough/);
         assert.match(endings, /a defeat on the route of [^\n]*, reached when they have not/);
         assert.match(told('scenes'), /an answer to 'This choice decides whose story you follow[^\n]*that means/);
+        assert.match(told('scenes'), /Ground each menu in a different event in the story/);
         const free = build.parts.scenes.value.scenes.find(scene => scene.kind === 'free-time');
+        assert.ok(told('scenes').includes(`a question to the player in ${free.id}`));
         assert.match(told('script', [free.id]), /may be shown in the narration/);
         assert.match(told('script', [free.id]), /holds only the words spoken, without quotation marks/);
         assert.match(told('testimonies'), /THE FALSE ONE[^\n]*Deny outright something it says/);

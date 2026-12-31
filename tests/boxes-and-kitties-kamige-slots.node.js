@@ -13,7 +13,7 @@ import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
 import { MANUAL_SLOTS, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, slotsNotice, summarizeSlots } from '../src/boxes-and-kitties/store/save-slots.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
-import { playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
+import { kamigeWorld, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
 import { player } from './boxes-and-kitties-kamige-reader.js';
 import { beginStored, openRun } from './boxes-and-kitties-kamige-stored.js';
 import { AT, makeAccount } from './boxes-and-kitties-store-fixture.js';
@@ -279,6 +279,48 @@ describe('Saving and loading a kamige', () => {
         assert.equal(again.id, once.id);
         assert.equal(again.idempotent, true);
         assert.deepEqual(listLiveCampaignIds(account.root), [once.id]);
+    });
+
+    it('moves through three differently answered scenes with the same menu, including after a load', async t => {
+        const account = makeAccount(t);
+        const world = kamigeWorld();
+        const { scenes } = world.sealed.kamige.chart;
+        const path = ['c1s1', 'c1s2a', 'c1s3', 'c1s4'].map(id => scenes.find(scene => scene.id === id));
+        const prompt = 'How do you respond?';
+        const labels = ['Stay close', 'Tell the truth', 'Make a scene'];
+        for (const [index, scene] of path.entries()) {
+            scene.title = ['The torn letter', 'The empty desk', 'The locked window', 'The last lantern'][index];
+            scene.required = [];
+            scene.checked = [];
+            world.sealed.kamige.talks[scene.id] = [];
+            const decision = scene.decisions[0] ?? structuredClone(path[0].decisions[0]);
+            scene.decisions = [{ ...decision, id: `${scene.id}-ask`, prompt }];
+            for (const [n, option] of decision.options.entries()) option.label = labels[n];
+        }
+        let run = beginStored(account, 'test-live-story', { world });
+        const made = {};
+        for (const [index, scene] of path.slice(0, 3).entries()) {
+            const { state } = run;
+            assert.equal(state.kamige.scene.id, scene.id);
+            assert.deepEqual(state.choices.decision, { id: scene.decisions[0].id, prompt });
+            const cards = state.choices.offered.filter(card => card.kind === 'decision');
+            assert.deepEqual(cards.map(card => card.text), labels);
+            if (index === 1) {
+                await save(account, run, '1');
+                run = openRun(account, (await load(account, run.id, '1')).id);
+                assert.deepEqual(run.state.choices, state.choices);
+                assert.deepEqual(run.state.kamige.chose, made);
+            }
+            const choice = cards[index];
+            made[choice.decision.decision] = choice.decision.option;
+            press(run, choice);
+            assert.equal(run.state.turn, state.turn + 1);
+            assert.deepEqual(run.state.kamige.chose, made);
+            assert.equal(run.state.kamige.scene.id, path[index + 1].id);
+            const turn = run.state.turns.at(-1);
+            assert.ok(turn.narration.includes(`Next scene: ${path[index + 1].title}`));
+            assert.deepEqual(turn.effects.filter(effect => effect.type === 'meter.add'), scene.decisions[0].options[index].effects);
+        }
     });
 
     it('keeps an ending that was reached, and no last place', async t => {
