@@ -5,6 +5,7 @@ import { EXPRESSIONS, stripHandover, stripHandoverText } from '../prompts/narrat
 import { enforceHouseVoiceOnText } from '../prompts/house-voice.js';
 import { dataBlock } from '../prompts/sanitise.js';
 import { GM_AVATAR_ID } from '../rules/gm-avatar.js';
+import { makerMenuWords } from '../rules/maker-menu-words.js';
 import { ROUTE_WARNING, decisionsOf } from '../rules/routes.js';
 import { KAMIGE_TABLES } from '../rules/tables/kamige-v1.js';
 import { withFactIds } from '../builder/kamige-draft.js';
@@ -673,40 +674,20 @@ function clean(part, value, checks) {
 }
 
 /** A copied answer is less reliable than the action the chart paired with that option. */
-function repairSceneMenus(value, ctx, advisories) {
-    const keys = new Map();
-    const counts = new Map();
+function repairSceneMenus(value, ctx, asked, advisories) {
+    const story = storyOf(ctx.build, ctx.gm, ctx.invited);
+    const repairs = makerMenuWords(value.scenes, {
+        person: id => story.nameOf(id) !== id ? story.nameOf(id) : null,
+        place: story.placeOf,
+    });
     for (const scene of value.scenes) {
         for (const decision of scene.decisions ?? []) {
-            const labels = decision.options.map(option => tidy(option.label).toLowerCase());
-            const menu = JSON.stringify([...labels].sort());
-            keys.set(decision.id, { menu, identicalButtons: new Set(labels).size !== labels.length });
-            counts.set(menu, (counts.get(menu) ?? 0) + 1);
-        }
-    }
-    let story;
-    for (const scene of value.scenes) {
-        for (const decision of scene.decisions ?? []) {
-            const { menu, identicalButtons } = keys.get(decision.id);
-            if (counts.get(menu) < 2 && !identicalButtons) continue;
-
-            story ??= storyOf(ctx.build, ctx.gm, ctx.invited);
-            const stockScene = story.stock?.chart.scenes.find(entry => entry.id === scene.id);
-            const stock = stockScene?.decisions?.find(entry => entry.id === decision.id);
-            const answers = decision.options.map(option => stock?.options.find(entry => entry.id === option.id)?.label);
-            if (!stock?.prompt || answers.some(isBlank)) continue;
-
-            const place = story.placeOf(scene.place);
-            const prompt = place ? `${place}. ${stock.prompt}` : stock.prompt;
-            decision.prompt = prompt.length <= 160 ? prompt : stock.prompt;
-            for (const [index, option] of decision.options.entries()) {
-                const answer = answers[index];
-                // Only attach a location to an action already defined as spending time.
-                // 'Leave it for another day at the bridge' would change what was meant.
-                const situated = place && (answer.startsWith('Spend it with ') ? `${answer.replace('Spend it with ', 'Spend time with ')} at ${place}`
-                    : answer === 'Keep the time to yourself' ? `Have some time to yourself at ${place}` : '');
-                option.label = situated && situated.length <= 140 ? situated : answer;
-            }
+            if (!asked.has(`${decision.id}.ask`)
+                || decision.options.some(option => !asked.has(`${decision.id}.${option.id}`))) continue;
+            const words = repairs.get(decision.id);
+            if (!words) continue;
+            decision.prompt = words.prompt;
+            for (const option of decision.options) option.label = words.labels.get(option.id);
             advisories.push(`${decision.id}:restored-copied-menu`);
         }
     }
@@ -772,7 +753,7 @@ function wordsModule(part, step) {
             }
             if (ctx.again && !changed && step === undefined) checks.errors.push('value:unchanged');
             if (checks.errors.length) return value;
-            if (part === 'scenes' && !ctx.again) repairSceneMenus(value, ctx, checks.advisories);
+            if (part === 'scenes' && !ctx.again) repairSceneMenus(value, ctx, asked, checks.advisories);
             spec.check?.(value, checks.errors);
             const done = spec.done ? spec.done(value) : value;
             const kept = clean(part, done, checks);

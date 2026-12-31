@@ -565,7 +565,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const decisionWords = choosing ? publicDecisionWords(state, world, id => locationName(world, id)) : null;
     const offered = choosing ? (state.choices?.offered ?? []).map(choice => {
         const view = publicChoice(choice);
-        view.text = decisionWords?.labels.get(view.id) ?? view.text;
+        view.text = decisionWords?.labels?.get(choice.decision?.option) ?? view.text;
         return view;
     }) : [];
     const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;

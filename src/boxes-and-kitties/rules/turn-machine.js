@@ -9,6 +9,7 @@ import { PlayError } from './play-error.js';
 import { checkSay } from './speech.js';
 import { freeActionChoiceId, sealFreeAction } from './stakes.js';
 import { buildFreeBattleChoice } from './battle-deck.js';
+import { recoveredMakerCard } from './maker-menu-words.js';
 import {
     actCompletes,
     actCompletionEvents,
@@ -325,8 +326,8 @@ export function lockedChoice(state) {
 }
 
 /** The sealed ruling for the locked choice, with the action text, for the narrator. */
-export function turnRuling(state) {
-    const choice = lockedChoice(state);
+export function turnRuling(state, world) {
+    const choice = recoveredMakerCard(world, lockedChoice(state));
     const ruling = rulingFrom(state.current, choice);
     if (ruling && choice?.kind === 'talk') {
         // The narrator wraps the conversation up from what was said and how it ended.
@@ -777,7 +778,7 @@ export function skip(state, game, input) {
 
 export function templateNarration(state, world = null) {
     const current = state.current;
-    const choice = lockedChoice(state);
+    const choice = recoveredMakerCard(world, lockedChoice(state));
     if (current?.battle) {
         return [battleSummaryLine(current.battle), current.battle.narration].filter(Boolean).join(' ');
     }

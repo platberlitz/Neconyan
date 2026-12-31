@@ -1,1 +1,1 @@
-In **Kamige Maker**, new choices are written for their own scenes, and repeated choices show where you are or what you chose before.
+In **Kamige Maker**, copied choices recover the actions meant for each scene, so taking someone's side and spending time with them no longer look like the same choice.

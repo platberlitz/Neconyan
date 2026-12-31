@@ -14,6 +14,7 @@ import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
 import { MANUAL_SLOTS, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, slotsNotice, summarizeSlots } from '../src/boxes-and-kitties/store/save-slots.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
+import { kamigeSkeleton } from '../src/boxes-and-kitties/worldgen/kamige.js';
 import { kamigeWorld, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
 import { player } from './boxes-and-kitties-kamige-reader.js';
 import { beginStored, openRun } from './boxes-and-kitties-kamige-stored.js';
@@ -318,10 +319,10 @@ describe('Saving and loading a kamige', () => {
         const made = {};
         const menus = [
             { prompt, labels },
-            { prompt: `Last time you chose '${labels[0]}'. ${prompt}`, labels: [`Choose it again: ${labels[0]}`, labels[1], labels[2]] },
+            { prompt: script === 'live' ? `Last time you chose '${labels[0]}'. ${prompt}` : prompt, labels },
             script === 'live'
-                ? { prompt: `You've chosen '${labels[0]}' more than once. ${prompt}`, labels: [`Stick with your choice: ${labels[0]}`, labels[1], labels[2]] }
-                : { prompt: `Last time you chose '${labels[1]}'. ${changedPrompt}`, labels: [labels[0], `Choose it again: ${labels[1]}`, labels[2]] },
+                ? { prompt: `You've chosen '${labels[0]}' more than once. ${prompt}`, labels }
+                : { prompt: changedPrompt, labels },
         ];
         for (const [index, scene] of path.slice(0, 3).entries()) {
             if (index === 1) {
@@ -372,7 +373,57 @@ describe('Saving and loading a kamige', () => {
         }
     }
     it('puts repeat selections in context in a live saved story', t => playRepeatedChoices(t, 'live', [0, 0, 1]));
-    it('puts alternating selections in context without rewriting a saved script', t => playRepeatedChoices(t, 'ahead', [0, 1, 0]));
+    it('preserves deliberate repeats when alternating selections in a saved script', t => playRepeatedChoices(t, 'ahead', [0, 1, 0]));
+
+    it('restores four copied Maker menus in an old save with just one invited person', async t => {
+        const account = makeAccount(t);
+        const world = structuredClone(kamigeWorld());
+        world.checks = { ...world.checks, source: 'build' };
+        const npc = world.sealed.cast.find(person => person.id === 'martin');
+        npc.name = 'Makiri';
+        const place = world.sealed.locations[0];
+        place.name = 'The courtyard';
+        const story = world.sealed.kamige;
+        const stock = kamigeSkeleton({ lengthId: 'short', people: [npc], places: [place.id] });
+        story.chart = stock.chart;
+        story.talks = {};
+        story.bonded = [npc.id];
+        const scenes = stock.chart.scenes.slice(0, 4);
+        const copied = ['Spend the hour with Makiri', 'Spend the hour alone'];
+        for (const scene of scenes) {
+            scene.decisions[0].prompt = 'How do you spend this hour?';
+            for (const [index, option] of scene.decisions[0].options.entries()) option.label = copied[index];
+        }
+        const menus = [
+            ['Whose side do you take?', 'Speak up for Makiri', 'Stay out of it'],
+            ['Who would you like to spend this time with?', 'Ask Makiri to stay and talk', 'Take the time for yourself'],
+            ['Who has your support?', 'Tell Makiri you are on their side', 'Tell them you are staying neutral'],
+            ['How do you weigh in?', 'Make it clear you stand with Makiri', 'Decline to take sides'],
+        ];
+        const visible = run => publicCampaign(run.campaign, run.world, run.state).state;
+        let run = beginStored(account, 'test-live-story', { world });
+        for (const [index, scene] of scenes.entries()) {
+            const decision = scene.decisions[0];
+            const [ask, ...labels] = menus[index];
+            assert.equal(run.state.kamige.scene.id, scene.id);
+            assert.deepEqual(run.state.choices.offered.map(card => card.text), copied);
+            const { choices, kamige } = visible(run);
+            assert.equal(kamige.decision.prompt, `${place.name}. ${ask}`);
+            assert.deepEqual(choices.offered, run.state.choices.offered.map((card, n) => ({ ...publicChoice(card), text: labels[n] })));
+            if (index === 1) {
+                await save(account, run, '1');
+                run = openRun(account, (await load(account, run.id, '1')).id);
+                assert.deepEqual(visible(run).choices.offered, choices.offered);
+                assert.equal(visible(run).kamige.decision.prompt, kamige.decision.prompt);
+            }
+            press(run, choices.offered[0]);
+            assert.equal(run.state.kamige.chose[decision.id], npc.id);
+            const turn = run.state.turns.at(-1);
+            assert.equal(turn.chosen, choices.offered[0].id);
+            assert.ok(turn.narration.includes(labels[0]));
+            assert.deepEqual(turn.effects.filter(effect => effect.type === 'meter.add'), decision.options[0].effects);
+        }
+    });
 
     it('keeps an ending that was reached, and no last place', async t => {
         const account = makeAccount(t);

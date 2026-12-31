@@ -43,8 +43,8 @@ function write(build, part) {
         build.parts[part] = { ...build.parts[part], value: mergeKamigeStep(part, build.parts[part].value, read.value.value), status: 'drafted' };
     }
 }
-function layOut(build) {
-    const { parts, brief } = draftFrame(build);
+function layOut(build, options) {
+    const { parts, brief } = draftFrame(build, options);
     Object.assign(build.brief.kamige, brief);
     for (const [part, value] of Object.entries(parts)) build.parts[part] = { ...build.parts[part], value, status: 'drafted' };
 }
@@ -85,10 +85,11 @@ describe('The words of a kamige', () => {
     });
 
     it('repairs menus copied by a model without asking it to write again', () => {
-        const build = worldOnly('short', { focus: 'romance' });
+        const invited = [{ id: 'guest-makiri', name: 'Makiri', role: 'guest' }];
+        const build = worldOnly('short', { focus: 'romance', bonded: [invited[0].id] });
         for (const part of ['places', 'finale', 'facts']) write(build, part);
-        layOut(build);
-        const ctx = contextOf(build);
+        layOut(build, { invited });
+        const ctx = { ...contextOf(build), invited };
         const before = build.parts.scenes.value.scenes;
         const reply = replyTo(slotsFor('scenes', ctx));
         for (const scene of before) {
@@ -106,13 +107,26 @@ describe('The words of a kamige', () => {
         const side = sceneMenus.find(scene => scene.kind === 'story').decisions[0];
         const hour = sceneMenus.find(scene => scene.kind === 'free-time').decisions[0];
         assert.match(side.prompt, /Whose side do you take\?/);
-        assert.match(hour.prompt, /Who do you spend the time with\?/);
-        assert.ok(side.options.some(option => option.label === 'Take nobody\'s side'));
-        assert.ok(hour.options.some(option => /^Have some time to yourself at /.test(option.label)));
+        assert.match(hour.prompt, /Who would you like to spend this time with\?/);
+        assert.ok(side.options.some(option => option.label === 'Stay out of it'));
+        assert.equal(side.options.find(option => option.id === invited[0].id)?.label, 'Speak up for Makiri');
+        assert.equal(hour.options.find(option => option.id === invited[0].id)?.label, 'Ask Makiri to stay and talk');
+        assert.ok(hour.options.some(option => option.label === 'Take the time for yourself'));
+        const commonMatters = sceneMenus.filter(scene => scene.act === 1 && scene.kind === 'story');
+        assert.ok(commonMatters.length >= 3);
+        assert.equal(new Set(commonMatters.map(scene => scene.decisions[0].options.map(option => option.label).join('|'))).size, commonMatters.length);
         const mechanics = scenes => scenes.map(scene => scene.decisions.map(({ id, options }) => ({
             id, options: options.map(({ label: _label, ...option }) => option),
         })));
         assert.deepEqual(mechanics(sceneMenus), mechanics(before));
+
+        const written = before[0].decisions[0];
+        written.prompt = 'A question I wrote myself';
+        for (const option of written.options) option.label = reply[`${written.id}.${option.id}`];
+        const partial = kamigeModule('scenes').validate({ value: reply }, ctx);
+        assert.deepEqual(partial.errors, []);
+        assert.deepEqual(partial.value.value.scenes[0].decisions[0], written);
+        assert.ok(!partial.advisories.includes(`${written.id}:restored-copied-menu`));
     });
 
     it('tell the model what each blank means, in a kamige\'s own words', () => {

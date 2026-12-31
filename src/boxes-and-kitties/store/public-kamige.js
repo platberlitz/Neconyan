@@ -5,6 +5,7 @@
 
 import { currentStage, driftOf, hasLeft, isComplicated, nextStage } from '../rules/bonds.js';
 import { currentScene, systemOn } from '../rules/kamige.js';
+import { recoveredMakerMenu } from '../rules/maker-menu-words.js';
 import { isSevered } from '../rules/meters.js';
 import { publicPartyChat } from '../rules/party-chat.js';
 import { SOLO, decisionsOf, isUnlocked } from '../rules/routes.js';
@@ -189,12 +190,15 @@ const wordsKey = words => words.trim().replace(/\s+/g, ' ').toLowerCase();
 export function publicDecisionWords(state, world, nameOfPlace) {
     const asked = state.phase === 'awaiting-choice' ? state.choices?.decision : null;
     const current = asked && currentScene(state, world);
-    if (!current) return null;
-    // A finished bundled script can deliberately repeat its exact lines and cues.
-    if (world.checks?.source === 'bundled' && scripted(state, world)) return null;
+    if (!current || current.kind === 'route-lock') return null;
+    const recovered = recoveredMakerMenu(world, current.id, asked.id);
+    if (recovered) return recovered;
+    // Written scenes can deliberately repeat their exact lines and cues.
+    if (scripted(state, world)) return null;
     const history = answeredDecisions(state, world, current);
     const previous = history.next().value;
-    if (!previous || previous.decision.id === asked.id) return null;
+    if (!previous || previous.decision.id === asked.id
+        || recoveredMakerMenu(world, previous.scene.id, previous.decision.id)) return null;
 
     const cards = state.choices.offered.filter(card => card.kind === 'decision' && card.decision?.decision === asked.id);
     const earlier = new Set(previous.decision.options.map(option => wordsKey(option.label)));
@@ -211,12 +215,7 @@ export function publicDecisionWords(state, world, nameOfPlace) {
         place && current.place !== previous.scene.place ? `You are now at ${place}.` : '',
         asked.prompt,
     ].filter(Boolean).join(' ');
-    const labels = new Map(repeated
-        .filter(card => wordsKey(card.text) === wordsKey(answer))
-        .map(card => [card.id, `${choseSameAgain ? 'Stick with your choice' : 'Choose it again'}: ${card.text}`]));
-    // The old answer may no longer be offered. In that case every card is a
-    // different choice, so the question carries the context instead.
-    return { prompt, labels };
+    return { prompt };
 }
 
 /**
