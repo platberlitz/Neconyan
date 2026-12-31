@@ -2,8 +2,9 @@ const DEFAULTS = { heart: 'Heart', trust: 'Trust', dread: 'Dread' };
 const MAX = 12;
 const NEG = /^(?:no|nope|nah|never|not|none|nothing|neither|don'?t|do not|keep|leave|remain|stay|unchanged|same)\b|\b(?:no changes?|unchanged|keep (?:them|it|the (?:meters?|tracks?)|heart|trust|dread)|leave (?:them|it)|as they are|as it is|not now|defaults? (?:are|is) fine)\b/iu;
 const LEAD = /^(?:(?:yes|yeah|yep|yup|sure|okay|ok|please|absolutely|definitely|certainly|of course|alright|and|but|so)\b[\s,;:!-]*)+/iu;
-const NAME_WORD = /\b(?:rename|renamed|renaming|relabel|relabelled|relabeled|call|called|calling|name|named|names)\b/iu;
-const CHANGE = /\b(?:change|changed|changing|replace|swap|switch)\b/iu;
+const NAME_WORD = /\b(?:renam\w*|relabel\w*|call\w*|name\w*)\b/iu;
+const CHANGE = /\b(?:chang\w*|replace\w*|swap\w*|switch\w*)\b/iu;
+const ACTION = /\b(?:renam\w*|relabel\w*|call\w*|chang\w*|replace\w*|swap\w*|switch\w*)\b/iu;
 const TRACK = /\b(?:meters?|tracks?)\b/iu;
 const CONN = '(?:->|=>|→|:|=|\\b(?:to|into|as|becomes?|should be|will be|called|named|be)\\b)';
 const RESERVED = /\b(?:to|into|from|and|as|be|becomes?|called|named|rename|relabel|change|replace|switch|meter|meters|track|tracks)\b/iu;
@@ -37,10 +38,9 @@ function mentionedMeters(text, meters) {
 function isMeterQuestion(question, meters) {
     const text = `${question?.plain ?? ''}\n${question?.voiced ?? ''}`;
     if (!text.trim()) return false;
-    const named = mentionedMeters(text, meters).length > 0;
-    const knows = TRACK.test(text) || named;
-    if (!knows) return false;
-    return NAME_WORD.test(text) || (TRACK.test(text) && CHANGE.test(text));
+    const tracks = TRACK.test(text);
+    if (!tracks && !mentionedMeters(text, meters).length) return false;
+    return tracks ? NAME_WORD.test(text) || CHANGE.test(text) : ACTION.test(text);
 }
 
 function parseSourceList(text, meters) {

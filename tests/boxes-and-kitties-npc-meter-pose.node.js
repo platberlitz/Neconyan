@@ -34,6 +34,21 @@ test('Beau\'s meter answer renames only the asked meters and leaves scores untou
     assert.equal(meterNamesForQuestion({ ...question, answer: 'No, keep them.' }, meters), null);
     const reverted = syncMeterNamesFromInterview(synced.meters, interview, null, { onlyChanged: false });
     assert.equal(reverted.changed, false);
+
+    const exact = { id: 'q2', plain: 'Do you want to change Heart and Trust?', voiced: 'Do you want to change Heart and Trust?', answer: 'yes, Devotion and Loyalty', skipped: false };
+    assert.deepEqual(meterNamesForQuestion(exact, meters).names, ['Devotion', 'Loyalty']);
+    const three = [...meters, { id: 'dread', name: 'Dread', role: 'free', icon: 'skull', scope: 'story', start: 0 }];
+    assert.deepEqual(meterNamesForQuestion({ ...question, answer: 'Heart and Trust to Devotion and Loyalty' }, three).names, ['Devotion', 'Loyalty', null]);
+    assert.deepEqual(meterNamesForQuestion({ ...exact, answer: 'Devotion and Loyalty' }, three).names, ['Devotion', 'Loyalty', null]);
+    assert.equal(meterNamesForQuestion({ ...exact, answer: 'Devotion' }, three), null);
+    assert.equal(meterNamesForQuestion({ ...exact, answer: 'Devotion to Loyalty' }, three), null);
+    assert.equal(meterNamesForQuestion({ ...question, skipped: true }, meters), null);
+    const bonds = [{ id: 'bonds', name: 'Bonds', role: 'free', icon: 'heart', scope: 'story', start: 0 }, meters[1]];
+    assert.equal(meterNamesForQuestion({ id: 'q3', plain: 'Which bonds are important?', voiced: 'Which bonds are important?', answer: 'family and friends', skipped: false }, bonds), null);
+    assert.equal(meterNamesForQuestion({ id: 'q4', plain: 'What are the names of the bonds?', voiced: 'What are the names of the bonds?', answer: 'family', skipped: false }, bonds), null);
+    const edited = synced.meters.map(meter => meter.id === 'heart' ? { ...meter, name: 'Heart' } : meter);
+    assert.equal(syncMeterNamesFromInterview(edited, { ...interview, rounds: [{ id: 'r1', questions: [{ ...question, answer: 'Yes, Devotion and Loyalty.' }] }] }, interview, { onlyChanged: true }).meters[0].name, 'Heart');
+    assert.equal(syncMeterNamesFromInterview({ ...synced.meters, 0: { ...synced.meters[0], name: 'Devotion' } }, interview, null, { onlyChanged: false }).changed, false);
 });
 
 test('a named register NPC pictured on stage is offered to automatic sprite art', () => {
