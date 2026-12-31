@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { choose, turnJob } from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { listLiveCampaignIds } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { armCrash, disarmCrashes } from '../src/boxes-and-kitties/store/crash-points.js';
 import { archiveRoot, kamigeHeldDir, kamigeLoadDir, kamigeSlotsDir, readRecordPath } from '../src/boxes-and-kitties/store/paths.js';
@@ -14,6 +15,7 @@ import { recoverAccount } from '../src/boxes-and-kitties/store/recover.js';
 import { readRegister } from '../src/boxes-and-kitties/store/register.js';
 import { MANUAL_SLOTS, deleteSlot, keepAutomaticSave, loadFromSlot, publicSlots, saveToSlot, slotDirOf, slotsNotice, summarizeSlots } from '../src/boxes-and-kitties/store/save-slots.js';
 import { sealCampaign } from '../src/boxes-and-kitties/store/seal.js';
+import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { kamigeSkeleton } from '../src/boxes-and-kitties/worldgen/kamige.js';
 import { kamigeWorld, playKamige, press } from './boxes-and-kitties-kamige-fixture.js';
 import { player } from './boxes-and-kitties-kamige-reader.js';
@@ -416,7 +418,23 @@ describe('Saving and loading a kamige', () => {
                 assert.deepEqual(visible(run).choices.offered, choices.offered);
                 assert.equal(visible(run).kamige.decision.prompt, kamige.decision.prompt);
             }
-            press(run, choices.offered[0]);
+            run.state = run.step(run.state, choose(run.state, run.game, {
+                seq: run.state.seq, choiceId: choices.offered[0].id,
+            }).events);
+            const { events } = turnJob(run.state, run.game);
+            const prompts = [];
+            await narrateJobEvents({
+                loaded: run, events, game: run.game, at: AT, orchestration: 'swift',
+                binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+                generate: async ({ stepNamespace, messages }) => {
+                    if (stepNamespace.endsWith(':narration')) {
+                        prompts.push(messages.map(message => message.content).join('\n'));
+                    }
+                    return { text: '@narrate: Rain ticks against the stone as you weigh your words, then you speak. The gust that had been rattling the courtyard door drops and Makiri pauses to listen.', model: 'mock' };
+                },
+            });
+            assert.deepEqual(prompts.map(prompt => prompt.match(/^# RULING\n([^\n]*)/m)?.[1]), [`The player chose: ${labels[0]}`]);
+            run.state = run.step(run.state, events);
             assert.equal(run.state.kamige.chose[decision.id], npc.id);
             const turn = run.state.turns.at(-1);
             assert.equal(turn.chosen, choices.offered[0].id);

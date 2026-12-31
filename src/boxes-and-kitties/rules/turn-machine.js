@@ -37,6 +37,7 @@ import { canTalkTo, cardName, offeredTalks, startTalk, talkCards, talkChoose, ta
 import { actOnItem } from './items.js';
 import { requireRoom } from './trade.js';
 import { genreFor } from '../content/genres.js';
+import { sanitiseText } from '../prompts/sanitise.js';
 import {
     battleContinues,
     battleJob,
@@ -332,6 +333,10 @@ export function turnRuling(state, world) {
     if (ruling && choice?.kind === 'talk') {
         // The narrator wraps the conversation up from what was said and how it ended.
         return { ...ruling, action: choice.text ?? '', line: talkSummary(state.adventure?.lastTalk, talkName(choice)) || null };
+    }
+    if (ruling && !ruling.line && choice?.kind === 'decision') {
+        const action = sanitiseText(choice.text, { stripInstructions: true }).replace(/\s+/g, ' ');
+        if (action) return { ...ruling, action, line: `The player chose: ${action}` };
     }
     return ruling ? { ...ruling, action: choice?.text ?? '' } : null;
 }
