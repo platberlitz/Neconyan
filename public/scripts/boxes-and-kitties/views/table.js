@@ -238,21 +238,20 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         h('div', { class: 'bk-menu-wrap' }, [menuButton, menu]),
     ]);
 
-    /** On a phone the difficulty gives way when the title or the turn is cut beside it, and a drawing badge takes a row of its own. */
+    /** On a phone the difficulty and a drawing badge give way when the title or turn is cut. */
     function fitTopbar() {
-        delete topbar.dataset.bkShort;
+        const over = () => {
+            delete topbar.dataset.bkShort;
+            if ([topTitle.parentElement, topTitle, topMeta].some(node => node.scrollWidth > node.clientWidth + 1)) topbar.dataset.bkShort = '';
+        };
         delete topbar.dataset.bkBadgeWrap;
-        const titleOverflow = () => [topTitle.parentElement, topTitle, topMeta].some(node => node.scrollWidth > node.clientWidth + 1);
-        if (titleOverflow()) topbar.dataset.bkShort = '';
-        if (!artBadge.hidden && artBadge.getClientRects().length) {
-            const bar = topbar.getBoundingClientRect();
-            const badge = artBadge.getBoundingClientRect();
-            if (artBadge.scrollWidth > artBadge.clientWidth + 1 || badge.right > bar.right + 1 || topbar.scrollWidth > topbar.clientWidth + 1) {
-                topbar.dataset.bkBadgeWrap = '';
-                delete topbar.dataset.bkShort;
-                if (titleOverflow()) topbar.dataset.bkShort = '';
-            }
-        }
+        over();
+        if (artBadge.hidden) return;
+        const bar = topbar.getBoundingClientRect();
+        const badge = artBadge.getBoundingClientRect();
+        if (artBadge.scrollWidth <= artBadge.clientWidth + 1 && badge.right <= bar.right + 1 && topbar.scrollWidth <= topbar.clientWidth + 1) return;
+        topbar.dataset.bkBadgeWrap = '';
+        over();
     }
     const topbarFit = window.ResizeObserver && new ResizeObserver(fitTopbar);
     topbarFit?.observe(topbar);

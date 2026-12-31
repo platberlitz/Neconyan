@@ -468,14 +468,9 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
                         easing: getComputedStyle(stage).getPropertyValue('--bk-ease').trim() || 'ease',
                     });
                     glides.set(sprite, glide);
-                    const settle = () => {
-                        if (glide.playState !== 'idle') glide.cancel();
-                        if (glides.get(sprite) === glide) glides.delete(sprite);
-                    };
-                    glide.addEventListener('finish', settle);
-                    glide.addEventListener('cancel', () => {
-                        if (glides.get(sprite) === glide) glides.delete(sprite);
-                    });
+                    const clear = () => { if (glides.get(sprite) === glide) glides.delete(sprite); };
+                    glide.onfinish = () => { glide.cancel(); clear(); };
+                    glide.oncancel = clear;
                 }
             }
             at[1] -= lift;
