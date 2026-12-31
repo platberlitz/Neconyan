@@ -120,7 +120,7 @@ async function stageFixture(page, resident = '') {
         body.state.turns = [{ n: 1, outcome: 'SUCCESS', narration: lines.map(l => l.text).join('\n\n'), lines }];
         if (resident) {
             body.state.kamige = { scene: { present: [] } };
-            body.frozen.gm.sprites = { neutral: gmUrl };
+            body.frozen.gm.sprites = { neutral: gmUrl.slice(1) };
             body.art = { ...body.art, actorSprites: { 'pc:neutral': pcUrl } };
             body.state.turns[0].lines = lines.slice(0, 1);
         }
@@ -338,6 +338,7 @@ async function runResidentCheck(page, control, phone, outcome) {
             sample();
         });
         await goToChoicesPage(page, phone);
+        await expect(page.locator(`${ROOT} .bk-page--choices[data-bk-active="true"]`)).toBeVisible();
         await expect(persona).toHaveClass(/bk-actor-secondary/);
         await expect.poll(() => page.evaluate(() => window.__bkResident.frames.filter(frame => frame.side === 'secondary').length)).toBeGreaterThan(1);
         const failure = outcome === 'failed' && page.waitForResponse(response =>
