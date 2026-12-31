@@ -516,7 +516,11 @@ export function renderPerson({ person, roster, campaignId, api, say, back, refre
             h('div', { class: 'bk-ws-person-head' }, [
                 button('All people', { iconName: 'fa-arrow-left', className: 'bk-ws-back', onclick: () => { clearTimeout(timer); back(); } }),
                 avatar(p, 'bk-ws-thumb'),
-                h('div', { class: 'bk-ws-row-copy' }, [h('h2', { class: 'bk-heading', text: p.name, 'data-i18n-ignore': 'true' }), h('span', { class: 'bk-ws-quiet', text: [sourceOf(p), readiness(p)].filter(Boolean).join(' · ') })]),
+                h('div', { class: 'bk-ws-row-copy' }, [
+                    h('h2', { class: 'bk-heading', text: p.name, 'data-i18n-ignore': 'true' }),
+                    h('span', { class: 'bk-ws-quiet', text: [sourceOf(p), readiness(p)].filter(Boolean).join(' · ') }),
+                    p.earlierEntry ? h('span', { class: 'bk-ws-quiet', text: 'Earlier entry' }) : null,
+                ]),
             ]),
             notice?.text ? h('p', { class: notice.error ? 'bk-error bk-ws-error bk-ws-action-error' : 'bk-ws-note bk-ws-action-note', role: notice.error ? 'alert' : 'status', text: notice.text }) : null,
             h('div', { class: 'bk-ws-person-grid' }, [

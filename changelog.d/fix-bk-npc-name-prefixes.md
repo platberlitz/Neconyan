@@ -1,1 +1,1 @@
-**Boxes & Kitties** and **Kamige Maker** keep story characters under their proper names and reuse their sprites and Bonds when the model adds an NPC prefix.
+**Boxes & Kitties** and **Kamige Maker** keep characters’ names, sprites and Bonds when the model adds an NPC prefix, and changing expressions keeps transparent sprites unframed and opaque portraits framed.

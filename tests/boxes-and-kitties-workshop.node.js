@@ -324,6 +324,7 @@ test('campaign Workshop shows already-spoken implicit speakers and keeps unmet r
     const before = await rowOf(root, campaign.id, 'cast:npc-chephren');
     assert.ok(before, 'an implicit speaker appears in the campaign cast');
     assert.equal(before.name, 'Chephren');
+    assert.equal(before.earlierEntry, false);
     assert.equal(before.have, 0);
     assert.equal(before.autoSave, false);
     assert.equal(await rowOf(root, campaign.id, 'cast:unmet'), undefined, 'an unmet register entry stays hidden');
@@ -343,7 +344,10 @@ test('campaign Workshop shows already-spoken implicit speakers and keeps unmet r
     const original = await rowOf(root, campaign.id, `cast:${authored.id}`);
     const duplicate = await rowOf(root, campaign.id, 'cast:npc-seren-ashbough');
     assert.equal(original.name, 'Seren Ashbough');
-    assert.equal(duplicate.name, 'Npc-Seren Ashbough', 'both saved entries remain distinguishable');
+    assert.equal(duplicate.name, 'Seren Ashbough');
+    assert.ok(!original.earlierEntry);
+    assert.equal(duplicate.earlierEntry, true, 'the old row is distinguished without changing its name');
+    assert.notEqual(duplicate.lib.owner, original.lib.owner, 'the old row keeps its separate Library set');
     const originalPic = await workshopUpload(root, { campaignId: campaign.id, target: original, expression: 'neutral', data: DATA_URL });
     const duplicatePic = await workshopUpload(root, { campaignId: campaign.id, target: duplicate, expression: 'smug', data: DATA_URL });
     assert.equal((await rowOf(root, campaign.id, original.base)).faces.neutral.assetId, originalPic.asset.id);
@@ -351,6 +355,7 @@ test('campaign Workshop shows already-spoken implicit speakers and keeps unmet r
     state = loadCampaign(featureRoot(root), campaign.id).state;
     assert.ok(!state.met.includes('npc-chephren'), 'saving sprites does not change met');
     assert.equal(state.register.people['npc-chephren'].name, 'Npc-Chephren', 'the stored identity stays untouched');
+    assert.equal(state.register.people['npc-seren-ashbough'].name, 'Npc-Seren Ashbough');
     assert.equal(calls.length, 0, 'saved sprites start no drawings');
 });
 

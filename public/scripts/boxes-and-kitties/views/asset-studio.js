@@ -183,6 +183,7 @@ export function renderAssetStudio({ campaignId = '', initial = null, initialSlot
             h('span', { class: 'bk-ws-row-copy' }, [
                 h('strong', { text: p.name, 'data-i18n-ignore': 'true' }),
                 h('span', { class: 'bk-ws-quiet', text: [TAGS[p.tag], p.role].filter(Boolean).join(' · ') }),
+                p.earlierEntry ? h('span', { class: 'bk-ws-quiet', text: 'Earlier entry' }) : null,
             ]),
             h('span', { class: 'bk-ws-row-meta' }, [
                 source ? h('span', { class: 'bk-badge', text: source }) : null,

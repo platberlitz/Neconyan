@@ -198,12 +198,13 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
         const useArtPacks = loaded.state?.table?.useArtPacks !== false;
         const installedChapters = installedChaptersSet(resolveArtDataRoot(path.dirname(root)));
         const packFor = actor => matchScenarioSprite({ actor, scenarioId, installedChapters, useArtPacks });
-        const castArt = ({ id, name, legacyName, role }) => {
+        const castArt = ({ id, name, legacyName, role, earlierEntry = false }) => {
             const owner = foeOwner(name);
             const legacyOwner = foeOwner(legacyName);
+            const pack = packFor({ id, name: legacyName, role }) || (!earlierEntry && packFor({ id, name, role }));
             return {
-                pack: packObj(packFor({ id, name: legacyName, role }) || packFor({ id, name, role })),
-                lib: { kind: 'foe', owner: library[libraryKey('foe', legacyOwner)] ? legacyOwner : owner },
+                pack: packObj(pack),
+                lib: { kind: 'foe', owner: earlierEntry || library[libraryKey('foe', legacyOwner)] ? legacyOwner : owner },
             };
         };
         const packObj = hit => (hit?.assetId ? {
@@ -309,6 +310,7 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
                 ...castArt({ id: npc.id, name, legacyName, role }), autoSave: false,
             }));
         }
+        const shownNames = new Set([...partyPeople, ...castPeople].map(person => person.name.normalize('NFC').toLowerCase()));
         for (const entry of Object.values(loaded.state?.register?.people ?? {})) {
             const id = entry?.id;
             if (!id || (!met.has(id) && entry.implicit !== true) || shownCast.has(id) || !/^[a-z0-9_-]{1,48}$/.test(id)) continue;
@@ -317,11 +319,10 @@ export function createWorkshop({ ready, listGms, artQueue, generateCampaignArtAs
             const name = canonicalNpcName(stripNpcNamePrefix(entry.name || id), id);
             const role = entry.role || '';
             // Keep separately assigned art accessible and distinguish the old entry from the established cast.
-            const repeatsCast = legacyImplicitName(entry)
-                && [...partyPeople, ...castPeople].some(person => person.name.normalize('NFC').toLowerCase() === name.normalize('NFC').toLowerCase());
+            const earlierEntry = Boolean(legacyImplicitName(entry) && shownNames.has(name.normalize('NFC').toLowerCase()));
             castPeople.push(person(`cast:${id}`, {
-                tag: 'cast', name: repeatsCast ? legacyName : name, role,
-                ...castArt({ id, name, legacyName, role }), autoSave: false,
+                tag: 'cast', name, role, earlierEntry,
+                ...castArt({ id, name, legacyName, role, earlierEntry }), autoSave: false,
             }));
         }
 
