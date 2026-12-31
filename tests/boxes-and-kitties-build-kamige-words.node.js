@@ -84,6 +84,37 @@ describe('The words of a kamige', () => {
         assert.deepEqual(read.advisories, ['ignored:effects', 'ignored:c1s1.kind']);
     });
 
+    it('repairs menus copied by a model without asking it to write again', () => {
+        const build = worldOnly('short', { focus: 'romance' });
+        for (const part of ['places', 'finale', 'facts']) write(build, part);
+        layOut(build);
+        const ctx = contextOf(build);
+        const before = build.parts.scenes.value.scenes;
+        const reply = replyTo(slotsFor('scenes', ctx));
+        for (const scene of before) {
+            for (const decision of scene.decisions) {
+                reply[`${decision.id}.ask`] = 'What happens here?';
+                for (const [index, option] of decision.options.entries()) {
+                    reply[`${decision.id}.${option.id}`] = ['Watch by the lantern', 'Look away from the lantern', 'Put out the lantern', 'Carry the lantern'][index];
+                }
+            }
+        }
+        const read = kamigeModule('scenes').validate({ value: reply }, ctx);
+        assert.deepEqual(read.errors, []);
+        assert.ok(read.advisories.some(note => note.endsWith(':restored-copied-menu')));
+        const sceneMenus = read.value.value.scenes;
+        const side = sceneMenus.find(scene => scene.kind === 'story').decisions[0];
+        const hour = sceneMenus.find(scene => scene.kind === 'free-time').decisions[0];
+        assert.match(side.prompt, /Whose side do you take\?/);
+        assert.match(hour.prompt, /Who do you spend the time with\?/);
+        assert.ok(side.options.some(option => option.label === 'Take nobody\'s side'));
+        assert.ok(hour.options.some(option => /^Have some time to yourself at /.test(option.label)));
+        const mechanics = scenes => scenes.map(scene => scene.decisions.map(({ id, options }) => ({
+            id, options: options.map(({ label: _label, ...option }) => option),
+        })));
+        assert.deepEqual(mechanics(sceneMenus), mechanics(before));
+    });
+
     it('tell the model what each blank means, in a kamige\'s own words', () => {
         const build = drafted('short', { focus: 'both', script: 'ahead' });
         const ctx = { ...contextOf(build), genres: ['gothic-horror'], secondaryGenres: [], again: true, chip: 'write-again' };

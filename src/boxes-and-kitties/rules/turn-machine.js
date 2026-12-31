@@ -849,18 +849,7 @@ export function turnJob(state, game) {
             if (previewed.kamige) opened = openingLines(previewed, game.world);
         }
         previewed = withLeadEvents(events, previewed, game);
-        const offer = offerEvent(previewed, game, 0);
-        const previous = state.choices?.decision;
-        const upcoming = offer.data.decision;
-        if (scenes.length && !opened.length && state.kamige?.script === 'live' && previous && upcoming
-            && previous.id !== upcoming.id && previous.prompt === upcoming.prompt && lockedChoice(state)?.kind === 'decision') {
-            // Sealed decisions can ask the same thing in two different scenes.
-            // Introduce the actual next scene; its options and their effects stay as written.
-            const scene = currentScene(previewed, game.world);
-            events[0].data.decisionScene = scene.id;
-            events[0].data.narration += `\n\nNext scene: ${scene.title}`;
-        }
-        events.push(offer);
+        events.push(offerEvent(previewed, game, 0));
     }
     const closing = closingLines(state, game.world);
     if (told || closing.length || opened.length) {
