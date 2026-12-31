@@ -238,15 +238,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         h('div', { class: 'bk-menu-wrap' }, [menuButton, menu]),
     ]);
 
-    /** On a phone the difficulty and a drawing badge give way when the title or turn is cut. */
     function fitTopbar() {
         const over = () => {
             delete topbar.dataset.bkShort;
             if ([topTitle.parentElement, topTitle, topMeta].some(node => node.scrollWidth > node.clientWidth + 1)) topbar.dataset.bkShort = '';
         };
         delete topbar.dataset.bkBadgeWrap;
+        if (!artBadge.hidden && globalThis.matchMedia?.('(max-width: 768px)').matches) topbar.dataset.bkBadgeWrap = '';
         over();
-        if (artBadge.hidden) return;
+        if (artBadge.hidden || topbar.dataset.bkBadgeWrap !== undefined) return;
         const bar = topbar.getBoundingClientRect();
         const badge = artBadge.getBoundingClientRect();
         if (artBadge.scrollWidth <= artBadge.clientWidth + 1 && badge.right <= bar.right + 1 && topbar.scrollWidth <= topbar.clientWidth + 1) return;

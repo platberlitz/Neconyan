@@ -649,6 +649,32 @@ export async function settle(page) {
     })));
 }
 
+/** Title, turn and control positions that a phone topbar keeps when its drawing badge appears or clears. */
+export async function measureArtBadgeTopbar(page) {
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    return page.evaluate(() => {
+        const bar = document.querySelector('#bk-root .bk-topbar');
+        const box = node => {
+            if (!node || !node.getClientRects().length) return null;
+            const style = getComputedStyle(node);
+            if (style.visibility === 'hidden' || style.display === 'none' || style.position === 'absolute') return null;
+            const r = node.getBoundingClientRect();
+            const round = value => Math.round(value * 100) / 100;
+            return { left: round(r.left), right: round(r.right), top: round(r.top), bottom: round(r.bottom), width: round(r.width), clientWidth: node.clientWidth, scrollWidth: node.scrollWidth };
+        };
+        const controls = {};
+        for (const [name, selector] of Object.entries({ back: '.bk-back', mute: '.bk-mute', menu: '.bk-menu-button', tier: '.bk-tier-badge' })) {
+            controls[name] = box(bar.querySelector(selector));
+        }
+        return {
+            titles: box(bar.querySelector('.bk-topbar-titles')),
+            title: box(bar.querySelector('.bk-topbar-title')),
+            meta: box(bar.querySelector('.bk-topbar-meta')),
+            controls,
+        };
+    });
+}
+
 /** Checks the visible drawing badge shows its whole label inside the topbar, without clipping or covering controls. */
 export async function assertArtBadgeUnclipped(page, expectedText) {
     const measure = () => page.evaluate(() => {
@@ -674,8 +700,12 @@ export async function assertArtBadgeUnclipped(page, expectedText) {
             && rect.top >= badgeRect.top - 1 && rect.bottom <= badgeRect.bottom + 1
             && rect.left >= barRect.left - 1 && rect.right <= barRect.right + 1
             && rect.top >= barRect.top - 1 && rect.bottom <= barRect.bottom + 1);
+        const rowNodes = [...bar.children].filter(node => node !== badge && node.getClientRects().length
+            && getComputedStyle(node).visibility !== 'hidden' && getComputedStyle(node).position !== 'absolute');
+        const ownRow = rowNodes.length > 0 && badgeRect.top >= Math.max(...rowNodes.map(node => node.getBoundingClientRect().bottom)) - 1;
         return {
             visible: badge.getClientRects().length > 0 && style.visibility !== 'hidden' && style.display !== 'none',
+            ownRow,
             text: badge.textContent.trim(),
             rects,
             inside,
@@ -714,16 +744,19 @@ export async function assertArtBadgeUnclipped(page, expectedText) {
     return fit;
 }
 
-export async function assertArtBadgeUnclippedAtLargeText(page, expectedText, { expectWrapped = false } = {}) {
+export async function assertArtBadgeUnclippedAtLargeText(page, expectedText, { expectWrapped = false, expectOwnRow = false, keepFont = false } = {}) {
     await page.evaluate(() => { document.documentElement.style.fontSize = '24px'; });
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     try {
         const fit = await assertArtBadgeUnclipped(page, expectedText);
         expect(parseFloat(fit.fontSize), JSON.stringify(fit)).toBeGreaterThan(14);
         if (expectWrapped) expect(fit.wrapped, JSON.stringify(fit)).toBe(true);
+        if (expectOwnRow) expect(fit.ownRow, JSON.stringify(fit)).toBe(true);
         return fit;
     } finally {
-        await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        if (!keepFont) {
+            await page.evaluate(() => { document.documentElement.style.fontSize = ''; });
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        }
     }
 }
