@@ -340,12 +340,23 @@ async function runResidentCheck(page, control, phone, outcome) {
         await goToChoicesPage(page, phone);
         await expect(persona).toHaveClass(/bk-actor-secondary/);
         await expect.poll(() => page.evaluate(() => window.__bkResident.frames.filter(frame => frame.side === 'secondary').length)).toBeGreaterThan(1);
+        const failure = outcome === 'failed' && page.waitForResponse(response =>
+            response.url().endsWith('/gm-beau-resident.webp') && response.status() === 503);
         control.release();
         const gm = page.locator(`${ROOT} .bk-actor-slot[data-bk-actor-id="gm"]`);
-        if (outcome === 'failed') await expect(gm).toBeHidden();
-        else await expect(gm).toHaveAttribute('data-bk-fit', 'head');
+        if (failure) {
+            await failure;
+            await expect(gm).toBeHidden();
+            await expect(page.locator(`${ROOT} .bk-stage-crest`)).toBeVisible();
+            await expect(persona).toHaveAttribute('data-bk-fit', 'head');
+            const before = await page.evaluate(() => window.__bkResident.frames.length);
+            await expect.poll(() => page.evaluate(() => window.__bkResident.frames.length)).toBeGreaterThan(before + 1);
+        } else {
+            await expect(gm).toHaveAttribute('data-bk-fit', 'head');
+        }
         await goToFirstPage(page, phone);
         await expect(persona).toHaveClass(/bk-actor-primary/);
+        await settleStage(page);
         await expect.poll(() => page.evaluate(() => window.__bkResident.frames.at(-1)?.side)).toBe('primary');
         const frames = await page.evaluate(() => {
             window.__bkResident.running = false;

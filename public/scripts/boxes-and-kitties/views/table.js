@@ -1384,7 +1384,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const crest = !narrationCast && a?.monogram && primaryActorSlot.hidden && (a.portraitUrl || !['gm', 'player'].includes(a.role)) ? a : null;
         stageCrest.hidden = !crest;
-        const beside = Boolean(crest && b?.role === 'player' && (narrated || bkRoot?.dataset.bkDevice === 'phone'));
+        const beside = Boolean(crest && b?.role === 'player' && (narrated || kind === 'choices' || bkRoot?.dataset.bkDevice === 'phone'));
         stageActors.dataset.bkCrest = String(beside);
         if (crest && !beside) secondaryActorSlot.hidden = true;
         if (crest && stageCrest.dataset.bkActorId !== crest.actorId) {
@@ -1393,7 +1393,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(kind === 'choices' && b.role === 'player'))));
         primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
-        secondaryActorSlot.dataset.bkSolo = keepB || narrated ? 'keep' : 'drop';
+        secondaryActorSlot.dataset.bkSolo = keepB || narrated || beside ? 'keep' : 'drop';
         stageActors.dataset.bkDuo = String(Boolean(a && b));
         Object.assign(stage.dataset, {
             bkHasPrimaryActor: String(Boolean(a)),
