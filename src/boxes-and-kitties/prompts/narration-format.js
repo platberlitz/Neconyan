@@ -86,7 +86,7 @@ export const EXPRESSION_ALIASES = Object.freeze({
 
 export const EXPRESSION_LIST_TEXT = EXPRESSIONS.join(', ');
 
-export const CHARACTER_NAME_GUIDANCE = "Use each character's name exactly as given in the story. Never add role prefixes such as Npc-, Character- or Cast- to names in prose or when introducing someone. In @say and @aside, use the exact supplied speaker ID for an established character, even if that ID contains a prefix; use only the character's name for someone new.";
+export const CHARACTER_NAME_GUIDANCE = 'Use each character\'s name exactly as given in the story. Never add role prefixes such as Npc-, Character- or Cast- to names in prose or when introducing someone. In @say and @aside, use the exact supplied speaker ID for an established character, even if that ID contains a prefix; use only the character\'s name for someone new.';
 
 export const EXPRESSION_GUIDANCE = [
     `Supported expressions (${EXPRESSIONS.length}): ${EXPRESSION_LIST_TEXT}.`,
