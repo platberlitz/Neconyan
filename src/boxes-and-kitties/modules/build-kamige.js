@@ -235,7 +235,7 @@ const WORDS = {
                 blanks.ask(scene, 'goal', `${scene.id}.goal`, 'what this scene is about and what it has to reach, for the Game Master', KAMIGE_TABLES.scene.goal, 1, GOAL_AIM);
                 for (const decision of scene.decisions ?? []) {
                     const same = known?.decisions?.find(entry => entry.id === decision.id);
-                    blanks.ask(decision, 'prompt', `${decision.id}.ask`, `a question to the player in ${scene.id} (${where}) about what just happened in this scene, that means: ${same?.prompt || decision.prompt || 'what do you do?'}`, 160);
+                    blanks.ask(decision, 'prompt', `${decision.id}.ask`, `a question to the player that means: ${same?.prompt || decision.prompt || 'what do you do?'} (asked in ${scene.id}: ${where}, about what just happened in this scene)`, 160);
                     for (const option of decision.options) {
                         const meaning = same?.options.find(entry => entry.id === option.id)?.label;
                         blanks.ask(option, 'label', `${decision.id}.${option.id}`, `an answer ${scene.kind === 'route-lock' && decision.prompt ? `to '${decision.prompt}' ` : ''}that means: ${meaning || option.label || 'one clear choice'}. Say what the player does in this scene.`, 140, 12);

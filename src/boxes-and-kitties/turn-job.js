@@ -773,7 +773,7 @@ function createParallelProgress(jobContext) {
  */
 async function narrateTurn(jobContext, options, state, data, { offers = false, upcomingOffer = null, events = null, turnIndex = -1, at = null } = {}) {
     const { loaded, gm, binding, generate, profile, game, decision } = options;
-    const ruling = turnRuling(state, game.world);
+    const ruling = turnRuling(state, game?.world);
     const ctx = {
         ...turnContext({ ...loaded, state, gm }, ruling, { text: data.narration }),
         limits: jobContext.limits ?? null,

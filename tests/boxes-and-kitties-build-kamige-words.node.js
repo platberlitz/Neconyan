@@ -101,7 +101,7 @@ describe('The words of a kamige', () => {
             }
         }
         const read = kamigeModule('scenes').validate({ value: reply }, ctx);
-        assert.deepEqual(read.errors, []);
+        assert.deepEqual(read.errors ?? [], []);
         assert.ok(read.advisories.some(note => note.endsWith(':restored-copied-menu')));
         const sceneMenus = read.value.value.scenes;
         const side = sceneMenus.find(scene => scene.kind === 'story').decisions[0];
@@ -123,10 +123,14 @@ describe('The words of a kamige', () => {
         const written = before[0].decisions[0];
         written.prompt = 'A question I wrote myself';
         for (const option of written.options) option.label = reply[`${written.id}.${option.id}`];
+        const halfWritten = before[1].decisions[0];
+        halfWritten.prompt = 'A second question I wrote myself';
         const partial = kamigeModule('scenes').validate({ value: reply }, ctx);
-        assert.deepEqual(partial.errors, []);
+        assert.deepEqual(partial.errors ?? [], []);
         assert.deepEqual(partial.value.value.scenes[0].decisions[0], written);
+        assert.equal(partial.value.value.scenes[1].decisions[0].prompt, halfWritten.prompt);
         assert.ok(!partial.advisories.includes(`${written.id}:restored-copied-menu`));
+        assert.ok(!partial.advisories.includes(`${halfWritten.id}:restored-copied-menu`));
     });
 
     it('tell the model what each blank means, in a kamige\'s own words', () => {
@@ -141,7 +145,8 @@ describe('The words of a kamige', () => {
         assert.match(told('scenes'), /an answer to 'This choice decides whose story you follow[^\n]*that means/);
         assert.match(told('scenes'), /Ground each menu in a different event in the story/);
         const free = build.parts.scenes.value.scenes.find(scene => scene.kind === 'free-time');
-        assert.ok(told('scenes').includes(`a question to the player in ${free.id}`));
+        assert.ok(told('scenes').includes(`a question to the player that means`));
+        assert.ok(told('scenes').includes(`asked in ${free.id}`));
         assert.match(told('script', [free.id]), /may be shown in the narration/);
         assert.match(told('script', [free.id]), /holds only the words spoken, without quotation marks/);
         assert.match(told('testimonies'), /THE FALSE ONE[^\n]*Deny outright something it says/);
