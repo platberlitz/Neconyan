@@ -167,6 +167,41 @@ describe('Boxes & Kitties conversations', () => {
         assert.deepEqual(talkCards(goTo(tm.turnJob(last.state, game).after, game, 'harbour-office', ['martin']), game), []);
     });
 
+    it('gives people banter tied to them and their place, and rotates follow-ups without echoing the typed line', () => {
+        const martin = startTalk('martin');
+        const banters = lines(martin.state).filter(card => card.kind === 'banter');
+        assert.equal(banters.length, BANTER_PER_PERSON);
+        assert.ok(banters.some(card => card.text.includes(martin.state.scene.title)), 'banter mentions where the talk happens');
+        const ada = startTalk('ada');
+        const martinIds = dialogueFor(martin.state, martin.game.world, 'martin').topics.filter(topic => topic.kind === 'banter').map(topic => topic.id);
+        const adaIds = dialogueFor(ada.state, ada.game.world, 'ada').topics.filter(topic => topic.kind === 'banter').map(topic => topic.id);
+        assert.notDeepEqual(martinIds, adaIds, 'two people do not get the same pair of lines');
+
+        const line = 'I remark on the unusually purple weather by the harbour';
+        const free = play(martin.state, martin.game, { freeAction: line });
+        const follow = lines(free.state).find(card => card.line.topic.startsWith('follow-'));
+        assert.ok(follow, 'a follow-up is offered after a free line');
+        assert.ok(!follow.text.includes('purple weather'), 'the suggestion does not echo the typed action');
+        const offer = play(free.state, martin.game, { freeAction: 'I offer to help with the work here' });
+        const followOffer = lines(offer.state).find(card => card.line.topic.startsWith('follow-'));
+        assert.ok(followOffer, 'another free line offers another follow-up');
+        assert.notEqual(followOffer.line.topic, follow.line.topic);
+        assert.notEqual(followOffer.text, follow.text, 'the suggestion changes with the exchange');
+        const after = play(offer.state, martin.game, { choiceId: followOffer.id });
+        assert.ok(!lines(after.state).some(card => card.line.topic === followOffer.line.topic), 'the follow-up is spent once said');
+
+        const leave = lines(martin.state).find(card => card.kind === 'leave');
+        const left = play(martin.state, martin.game, { choiceId: leave.id });
+        const rested = tm.turnJob(left.state, martin.game).after;
+        const back = commit(goTo(rested, martin.game, 'harbour-office', ['martin']), [tm.offerEvent(rested, martin.game, 0)], martin.game);
+        const again = play(back, martin.game, { choiceId: back.choices.talks.find(card => card.npc === 'martin').id });
+        const secondIds = dialogueFor(again.state, martin.game.world, 'martin').topics.filter(topic => topic.kind === 'banter').map(topic => topic.id);
+        const firstIds = dialogueFor(martin.state, martin.game.world, 'martin').topics.filter(topic => topic.kind === 'banter').map(topic => topic.id);
+        assert.notDeepEqual(secondIds, firstIds, 'a second conversation with the same person gets a different pair');
+        const substantive = dialogueFor(again.state, martin.game.world, 'martin').topics.find(topic => topic.id === 'ask-here');
+        assert.equal(matchTypedTopic(again.state, martin.game.world, substantive.label)?.id, 'ask-here', 'existing substantive topics still match first');
+    });
+
     it('offers Tell lines only once the fact is learned elsewhere', () => {
         const { game, state } = facing('ada', { learn: false });
         const fact = state.adventure.puzzles['pz-1'].def.steps.flatMap(step => step.effects).find(effect => effect.type === 'fact.reveal').id;

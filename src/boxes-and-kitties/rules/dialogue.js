@@ -46,15 +46,24 @@ const WON = new Set([OUTCOMES.CRITICAL_SUCCESS, OUTCOMES.SUCCESS, OUTCOMES.PARTI
 const ITEM_TALK_VERBS = new Set(['show', 'give']);
 
 // Banter: a joke line with no effect, at most two per person, costs no patience.
+// Some lines draw on who the person is and where the conversation happens, so
+// two people in the same place do not get the same small talk.
 const BANTER = Object.freeze([
-    { id: 'banter-smell', label: 'Ask whether it always smells like this round here', gist: '\'Only on days ending in y,\' {name} says, without a flicker.', keys: ['smell', 'smells', 'stink'] },
+    { id: 'banter-smell', label: 'Ask {name} whether {place} always smells like this', gist: '\'Only on days ending in y,\' {name} says, without a flicker.', keys: ['smell', 'smells', 'stink'], contextual: true },
     { id: 'banter-cats', label: 'Ask {name} whether they are a cat person', gist: '{name} gives you a long look. \'That depends entirely on the cat.\'', keys: ['cat', 'cats', 'person'] },
     { id: 'banter-owed', label: 'Tell {name} they look like someone you once owed money', gist: '\'Everyone says that,\' {name} sighs. \'Nobody ever pays up.\'', keys: ['owed', 'money'] },
     { id: 'banter-coat', label: 'Whisper that you are secretly three cats in a coat', gist: '{name} nods slowly. \'That would explain the coat.\'', keys: ['coat', 'secretly', 'three'] },
-    { id: 'banter-meal', label: 'Ask where a hungry hero gets a decent meal round here', gist: '\'Somewhere else,\' {name} says, perfectly calm.', keys: ['meal', 'hungry', 'food', 'eat'] },
+    { id: 'banter-meal', label: 'Ask {name} where a hungry hero gets a decent meal round {place}', gist: '\'Somewhere else,\' {name} says, perfectly calm.', keys: ['meal', 'hungry', 'food', 'eat'], contextual: true },
     { id: 'banter-pose', label: 'Practise your most heroic pose on {name}', gist: '{name} watches the whole thing. \'Bold. Wrong, but bold.\'', keys: ['pose', 'heroic', 'practise'] },
     { id: 'banter-riddle', label: 'Ask {name} a riddle you do not know the answer to', gist: '{name} thinks hard. \'A teapot,\' they decide, and you let it stand.', keys: ['riddle'] },
     { id: 'banter-rumour', label: 'Start a rumour about yourself, to {name}\'s face', gist: '\'I shall tell everyone,\' {name} promises. \'Badly.\'', keys: ['rumour', 'yourself'] },
+    { id: 'banter-place-odd', label: 'Ask {name} what the strangest thing to happen in {place} was', gist: '{name} laughs quietly. \'You would not believe me if I told you.\'', keys: ['strangest', 'happen', 'odd'], contextual: true },
+    { id: 'banter-place-quiet', label: 'Ask {name} what they do when {place} is quiet', gist: '\'Enjoy the quiet,\' {name} says. \'It never lasts.\'', keys: ['quiet', 'busy', 'evening'], contextual: true },
+    { id: 'banter-role', label: 'Ask {name} how they came to be a {role} round {place}', gist: '{name} considers the question. \'Mostly by accident,\' they admit, looking round {place}.', keys: ['came', 'work', 'role'], contextual: true },
+    { id: 'banter-story', label: 'Ask {name} for the story everyone in {place} tells wrong', gist: '\'They tell it wrong on purpose,\' {name} says, with some pride.', keys: ['story', 'tells', 'wrong'], contextual: true },
+    { id: 'banter-need', label: 'Ask {name} what {place} needs most right now', gist: '\'A quiet week,\' {name} says. \'It will not get one.\'', keys: ['needs', 'most', 'right'], contextual: true },
+    { id: 'banter-true', label: 'Ask {name} for something true about {place} that visitors never guess', gist: '{name} leans in. \'Everyone here knows, and nobody says it aloud.\'', keys: ['true', 'visitors', 'guess'], contextual: true },
+    { id: 'banter-carry', label: 'Ask {name} what a {role} keeps in their pockets in {place}', gist: '\'String, crumbs and one good knife,\' {name} says, patting a pocket.', keys: ['keeps', 'pockets', 'pocket'], contextual: true },
 ]);
 export const BANTER_PER_PERSON = 2;
 
@@ -189,6 +198,66 @@ function pressFact(state, world, npc, name) {
     return castMember(world, npc)?.key === true ? hidden[0] ?? null : null;
 }
 
+const FOLLOW_INTENTS = Object.freeze({
+    question: [
+        { label: 'Ask {name} what they would do in your place', gist: '{name} weighs it up, glancing round {place}, and gives you a straight answer.' },
+        { label: 'Ask {name} who else in {place} would give a different answer', gist: '{name} names a few people round {place} and tells you why none of them quite agree.' },
+        { label: 'Tell {name} what you think and ask whether they see it the same way', gist: '{name} listens to your view, then gives you theirs without softening it.' },
+    ],
+    offer: [
+        { label: 'Ask {name} what kind of help would actually be welcome', gist: '{name} thinks about it, then tells you what would help and what would only get in the way.' },
+        { label: 'Ask {name} who else you should speak to about this', gist: '{name} considers the people round {place} and points you toward the one who would know.' },
+        { label: 'Tell {name} what you can do and ask where to start', gist: '{name} looks you over, then gives you a practical place to begin.' },
+    ],
+    challenge: [
+        { label: 'Ask {name} whether they meant to sound like that', gist: '{name} holds your gaze for a moment, then answers with more care than before.' },
+        { label: 'Give {name} a chance to say their piece plainly', gist: '{name} lets out a breath and says what they actually meant, plainly this time.' },
+        { label: 'Ask {name} what would change their mind', gist: '{name} considers it seriously, and names the one thing that might.' },
+    ],
+    joke: [
+        { label: 'Ask {name} whether they are always this serious', gist: '{name} fights a smile and loses. \'Not always,\' they admit.' },
+        { label: 'Ask {name} what makes them laugh round {place}', gist: '{name} tells you a small, silly thing about {place} that clearly delights them.' },
+        { label: 'See whether {name} has a better joke than yours', gist: '{name} takes the challenge seriously, and delivers something considerably worse.' },
+    ],
+    remark: [
+        { label: 'Ask {name} what they make of that, honestly', gist: '{name} turns it over, then tells you what they really think, plainly.' },
+        { label: 'Ask {name} how they would handle it themselves', gist: '{name} glances round {place} and describes what they would do in your place.' },
+        { label: 'Ask {name} what happens next round {place}', gist: '{name} considers the room and tells you what people round {place} will expect.' },
+        { label: 'Tell {name} what you make of it and see what they say', gist: '{name} listens to your read on things, then offers one of their own.' },
+    ],
+});
+
+function followUpFor(state, world, npc, name, role, place, talk) {
+    if (!talk || talk.npc !== npc) return null;
+    const last = list(talk.log).at(-1);
+    if (!last || last.kind !== 'free') return null;
+    const text = String(last.typed || last.spoken || last.label || '').trim();
+    const low = text.toLowerCase();
+    const kind = /\?|^(?:ask|say|tell|can|could|would|will|do|does|did|why|what|how|who|when|where|is|are)\b/.test(low)
+        ? 'question'
+        : /\b(?:help|offer|promise|give|show|protect|stay|come with|take care|start|assist)\b/.test(low)
+            ? 'offer'
+            : /\b(?:threat|kill|hurt|liar|stupid|idiot|shut|hate|sorry|apolog|wrong|fool)\b/.test(low)
+                ? 'challenge'
+                : /\b(?:joke|laugh|tease|funny|flirt|kiss|handsome|cute|dance|pose|riddle)\b/.test(low)
+                    ? 'joke'
+                    : 'remark';
+    const intents = FOLLOW_INTENTS[kind];
+    const seed = stringHash(`${npc}|${place}|${role}|${talk.turn}|${state.adventure?.counters?.talk ?? 0}|${talk.exchange}|${text}`);
+    const intent = intents[(seed + talk.exchange) % intents.length];
+    const values = { name, place, role };
+    return {
+        id: `follow-${talk.exchange}`,
+        kind: 'ask',
+        order: 2,
+        label: clip(fill(intent.label, values), TALK_LABEL.max),
+        keys: keysOf(intent.label),
+        gist: clip(fill(intent.gist, values), TALK_GIST_MAX),
+        once: true,
+        root: true,
+    };
+}
+
 function stockTopics(state, world, npc, name, hiddenLeads, partner) {
     const member = castMember(world, npc);
     // An invited character's role in a kamige says how they were invited, not what they do in the story.
@@ -257,20 +326,34 @@ function stockTopics(state, world, npc, name, hiddenLeads, partner) {
             root: true,
         });
     }
-    const start = stringHash(npc) % BANTER.length;
-    for (let n = 0; n < BANTER_PER_PERSON; n += 1) {
-        const banter = BANTER[(start + n * 3) % BANTER.length];
+    const location = list(world?.sealed?.locations).find(entry => entry.id === state?.scene?.location);
+    const place = clip(state?.scene?.title || location?.name || 'this place', 60);
+    const values = { name, place, role };
+    const talk = state.adventure?.talk?.npc === npc ? state.adventure.talk : null;
+    const conversation = Number(state.adventure?.counters?.talk) || 0;
+    const seed = stringHash(`${npc}|${place}|${role}|${talk?.turn ?? state.turn}`);
+    const shift = conversation * 2 + (partner ? Number(talk?.exchange) || 0 : 0);
+    const contextual = BANTER.filter(entry => entry.contextual);
+    const chosen = [];
+    if (contextual.length) chosen.push(contextual[((seed % contextual.length) + shift) % contextual.length]);
+    for (let step = 0; chosen.length < BANTER_PER_PERSON && step < BANTER.length * 2; step += 1) {
+        const banter = BANTER[(((seed >>> 1) + shift + 1 + step) % BANTER.length + BANTER.length) % BANTER.length];
+        if (!chosen.includes(banter)) chosen.push(banter);
+    }
+    for (const banter of chosen) {
         out.push({
             id: banter.id,
             kind: 'banter',
             order: 5,
-            label: clip(fill(banter.label, { name }), TALK_LABEL.max),
+            label: clip(fill(banter.label, values), TALK_LABEL.max),
             keys: [...banter.keys],
-            gist: fill(banter.gist, { name }),
+            gist: clip(fill(banter.gist, values), TALK_GIST_MAX),
             once: !partner,
             root: true,
         });
     }
+    const follow = followUpFor(state, world, npc, name, role, place, talk);
+    if (follow) out.push(follow);
     return out;
 }
 

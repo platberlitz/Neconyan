@@ -61,6 +61,67 @@ export function sceneCheckCards(scene, state, world, ctx, done) {
         }));
 }
 
+/**
+ * Ordinary playable story actions for a scene whose authored actions are missing
+ * or filtered out. They use generic skill lines, never sealed build prose, add a
+ * recovery action when the hero is hurt, and always leave a way forward.
+ */
+export function sceneFallbackCards(state, world, ctx, done) {
+    const seen = new Set(done ?? []);
+    const noFights = Boolean(world?.sealed?.noFights);
+    const validation = { state, world, tierId: ctx.tierId };
+    const marker = key => `fallback-${key}`;
+    const proposals = [];
+    const shapes = new Set();
+    const add = (proposal, key) => {
+        if (!proposal || proposals.length >= 3 || seen.has(marker(key))) return false;
+        if (validateChoice(proposal, validation).length) return false;
+        const shape = `${proposal.skill}|${[...(proposal.reward || [])].sort().join('+')}|${[...(proposal.stakes || [])].sort().join('+')}`;
+        if (shapes.has(shape)) return false;
+        shapes.add(shape);
+        proposals.push({ proposal, key });
+        return true;
+    };
+    const sheet = state.sheet ?? {};
+    const hurt = (sheet.health?.now ?? 0) < (sheet.health?.max ?? 0)
+        || (sheet.resolve?.now ?? 0) < (sheet.resolve?.max ?? 0)
+        || (sheet.statuses ?? []).some(status => (typeof status === 'string' ? status : status?.id) === 'bleeding');
+    if (hurt) {
+        add(proposalFrom({
+            text: 'Take a moment to tend your wounds and catch your breath',
+            skill: 'survival', band: 'easy', risk: 'low', stakes: ['resource'], reward: ['recover'],
+        }), 'recover');
+    }
+    const options = Object.entries(PROGRESS_LINES)
+        .filter(([skill]) => !noFights || !['melee', 'ranged'].includes(skill))
+        .map(([skill, line]) => proposalFrom({
+            skill, band: 'standard', risk: 'medium', stakes: line.stakes, reward: ['progress'], text: line.text,
+        }))
+        .filter(proposal => validateChoice(proposal, validation).length === 0)
+        .sort((a, b) => skillRating(state.sheet, b.skill) - skillRating(state.sheet, a.skill));
+    for (const option of options) {
+        add(option, `progress-${option.skill}`);
+        if (proposals.length >= 3) break;
+    }
+    if (options.length && !proposals.some(entry => (entry.proposal.reward || []).includes('progress'))) {
+        const option = options[0];
+        const key = `again-${option.skill}-${(done || []).length}`;
+        if (proposals.length < 3 && validateChoice(option, validation).length === 0) {
+            shapes.add(`${option.skill}|${[...(option.reward || [])].sort().join('+')}|${[...(option.stakes || [])].sort().join('+')}`);
+            proposals.push({ proposal: option, key });
+        }
+    }
+    if (proposals.length < 2) {
+        add(proposalFrom({
+            text: 'Look around for another way forward', skill: 'notice', band: 'easy', risk: 'low', stakes: ['time'], reward: ['info'],
+        }), 'look');
+    }
+    return proposals.map((entry, index) => ({
+        ...sealChoice(entry.proposal, { ...ctx, state, world, index: 20 + index }),
+        sceneCard: { done: [marker(entry.key)] },
+    }));
+}
+
 function shapeKey(choice) {
     const assist = choice.kind === 'assist' ? '|assist' : '';
     return `${intentKey(choice)}|${[...(choice.stakes || [])].sort().join('+')}${assist}`;

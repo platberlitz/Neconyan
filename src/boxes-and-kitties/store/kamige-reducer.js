@@ -142,7 +142,7 @@ export const KAMIGE_HANDLERS = Object.freeze({
         return state;
     },
     'scene.skipped'(state, data) {
-        noteSceneDone(state, data.lines, false);
+        noteSceneDone(state, data.lines, data.cut === true);
         return state;
     },
     'scene.closed'(state, data) {

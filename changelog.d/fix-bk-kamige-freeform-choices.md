@@ -1,0 +1,1 @@
+Typed actions that earn story progress can carry **Boxes & Kitties** campaigns and live **Kamige Maker** scenes forward, live scenes offer ordinary skill actions and a recovery action when the hero is hurt if no authored actions are left, and conversations suggest banter and follow-ups that vary by person, place and exchange without echoing your typed line.

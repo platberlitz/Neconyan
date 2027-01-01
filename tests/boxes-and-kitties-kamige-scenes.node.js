@@ -378,6 +378,108 @@ describe('Kamige scenes', () => {
         return play;
     }
 
+    it('offers ordinary actions and recovery when a scene has no authored actions', () => {
+        const world = worldWith('c1s1', scene => { scene.checked = []; });
+        const play = newKamige({ world });
+        const cards = () => play.state.choices.offered;
+        assert.ok(cards().some(card => card.kind === 'act' && card.reward.includes('progress')), 'a playable way forward is offered');
+        assert.ok(cardsOf(play.state).some(card => card.kind === 'talk'), 'the people are still there to talk to');
+        play.state.sheet.health.now = 1;
+        const hurt = commit(play.state, [tm.offerEvent(play.state, play.game, 0)], play.game);
+        assert.ok(hurt.choices.offered.some(card => card.kind === 'act' && card.reward.includes('recover')), 'a hurt hero can recover');
+        const acted = cards().find(card => card.kind === 'act');
+        press(play, acted);
+        assert.ok(!cards().some(card => card.text === acted.text), 'a generated action is offered once');
+    });
+
+    it('lets a successful typed action carry the scene forward without a written answer', () => {
+        const play = newKamige();
+        const game = { ...play.game, committedDraws: { [`${play.state.turn}:free-act`]: { roll: 1 } } };
+        const result = tm.choose(play.state, game, { seq: play.state.seq, freeAction: 'I inspect the letter on the table closely' });
+        assert.ok(result.events.some(event => event.type === 'decision.made' && event.data.option === 'freeform'));
+        assert.ok(result.events.some(event => event.type === 'scene.closed'));
+        const after = play.step(play.state, result.events);
+        assert.equal(after.flags.journal_read, true, 'the cut needed line still gives its fact or flag');
+        assert.equal(after.kamige.chose['c1s1-ask'], 'freeform');
+        const told = play.step(after, tm.turnJob(after, game).events);
+        assert.equal(told.kamige.scene.id, 'c1s2b', 'the story moves on to the next scene');
+        assert.equal(told.kamige.bonds.ada?.values.heart ?? 0, 0, 'a typed action moves no bond');
+    });
+
+    it('keeps the scene open after a failed typed action', () => {
+        const play = newKamige();
+        const game = { ...play.game, committedDraws: { [`${play.state.turn}:free-act`]: { roll: 100 } } };
+        const result = tm.choose(play.state, game, { seq: play.state.seq, freeAction: 'I inspect the letter on the table closely' });
+        assert.ok(!result.events.some(event => event.type === 'scene.closed'));
+        assert.ok(!result.events.some(event => event.type === 'decision.made'));
+        const after = play.step(play.state, result.events);
+        assert.equal(after.kamige.scene.id, 'c1s1');
+    });
+
+    it('keeps offering ordinary actions after the first decision and after the fallback pool runs out', () => {
+        const played = newKamige({ world: worldWith('c1s1', scene => { scene.checked = []; }) });
+        const decided = structuredClone(played.state);
+        decided.kamige.chose['c1s1-ask'] = 'warm';
+        const afterDecision = commit(decided, [tm.offerEvent(decided, played.game, 0)], played.game);
+        assert.ok(afterDecision.choices.offered.some(card => card.kind === 'act' && card.reward.includes('progress')),
+            'an ordinary action is still offered after the first decision while a needed line is unheard');
+        assert.ok(afterDecision.choices.talks.length > 0, 'the needed line is still reachable');
+
+        const empty = worldWith('c1s1', scene => {
+            scene.checked = [];
+            scene.required = [];
+            scene.decisions = [];
+        });
+        const play = newKamige({ world: empty });
+        play.state = structuredClone(play.state);
+        const skills = ['athletics', 'stealth', 'notice', 'persuade', 'deceive', 'intimidate', 'tinker', 'survival', 'defence', 'lore', 'melee', 'ranged'];
+        play.state.kamige.scene.done = ['fallback-recover', 'fallback-look', ...skills.map(skill => `fallback-progress-${skill}`)];
+        const offered = commit(play.state, [tm.offerEvent(play.state, play.game, 0)], play.game).choices.offered;
+        assert.ok(offered.some(card => card.kind === 'act' && card.reward.includes('progress')), 'the exhausted pool still offers a progress action');
+        assert.ok(offered.some(card => (card.sceneCard?.done || []).some(id => id.startsWith('fallback-again-'))), 'the last-resort action uses a fresh marker');
+    });
+
+    it('a successful fallback action advances a live scene, while recovery alone does not', () => {
+        const empty = worldWith('c1s1', scene => {
+            scene.checked = [];
+            scene.required = [];
+            scene.decisions = [];
+        });
+        let advanced = false;
+        for (let n = 0; n < 40 && !advanced; n++) {
+            const play = newKamige({ world: empty, seedText: `fallback-advance-${n}` });
+            const card = play.state.choices.offered.find(entry => entry.kind === 'act' && entry.reward.includes('progress'));
+            const result = tm.choose(play.state, play.game, { seq: play.state.seq, choiceId: card.id });
+            advanced = result.events.some(event => event.type === 'scene.closed');
+            if (!advanced) assert.ok(!result.events.some(event => event.type === 'decision.made'));
+        }
+        assert.ok(advanced, 'a successful fallback progress action moves the scene on');
+
+        const play = newKamige();
+        const game = { ...play.game, committedDraws: { [`${play.state.turn}:free-act`]: { roll: 1 } } };
+        const recovery = tm.choose(play.state, game, { seq: play.state.seq, freeAction: 'I bandage my wounds and catch my breath' });
+        assert.ok(!recovery.events.some(event => event.type === 'scene.closed'), 'recovery alone does not settle the scene');
+        assert.ok(!recovery.events.some(event => event.type === 'decision.made'));
+    });
+
+    it('refuses freeform settlement for route-bearing or multiple decisions', () => {
+        const routed = worldWith('c1s1', scene => { scene.decisions[0].options[0].route = { id: 'test' }; });
+        const one = newKamige({ world: routed });
+        const gameOne = { ...one.game, committedDraws: { [`${one.state.turn}:free-act`]: { roll: 1 } } };
+        const routeResult = tm.choose(one.state, gameOne, { seq: one.state.seq, freeAction: 'I inspect the letter on the table closely' });
+        assert.ok(!routeResult.events.some(event => event.type === 'scene.closed'), 'a route-bearing option is not bypassed');
+        assert.ok(!routeResult.events.some(event => event.type === 'decision.made'));
+
+        const doubled = worldWith('c1s1', scene => {
+            scene.decisions.push({ ...structuredClone(scene.decisions[0]), id: 'c1s1-second', prompt: 'A second question?' });
+        });
+        const two = newKamige({ world: doubled });
+        const gameTwo = { ...two.game, committedDraws: { [`${two.state.turn}:free-act`]: { roll: 1 } } };
+        const multi = tm.choose(two.state, gameTwo, { seq: two.state.seq, freeAction: 'I inspect the letter on the table closely' });
+        assert.ok(!multi.events.some(event => event.type === 'decision.made'), 'multiple questions are not skipped by one action');
+        assert.ok(!multi.events.some(event => event.type === 'scene.closed'));
+    });
+
     it('stays where the scene is after a checked action goes badly wrong', () => {
         const world = quayWorld();
         let fell = null;
