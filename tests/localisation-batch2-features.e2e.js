@@ -242,13 +242,13 @@ test('pre-Wave-2 Companion cards, bulk actions and dashboard retain the named no
     await historyCount(card).press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.chatHistoryDepth).toBe(5);
     await card.locator('.ica--card-toggle').click();
-    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Prompt\'taki not geçmişi: Son 5');
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Ana sohbet modeline gönderilen not geçmişi: Son 5');
     await card.locator('.ica--card-toggle').click();
     await historyCount(card).fill('');
     await historyCount(card).press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.includeAllChatHistory).toBe(true);
     await card.locator('.ica--card-toggle').click();
-    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Prompt\'taki not geçmişi: Tümü');
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Ana sohbet modeline gönderilen not geçmişi: Tümü');
     await card.locator('.ica--card-toggle').click();
     await page.locator('#ica--selectMode').click();
     await card.locator('.ica--card-select').check();

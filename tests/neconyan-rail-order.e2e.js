@@ -76,27 +76,97 @@ async function drag(page, name, phone) {
 }
 
 async function dragTo(page, grip, target, phone) {
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const scroller = page.locator('.neconyan-rail-scroll');
     const source = await grip.boundingBox();
-    const box = await target.boundingBox();
-    const x = source.x + source.width / 2;
-    const y = source.y + source.height / 2;
-    const end = box.y + box.height * 0.3;
+    const bounds = await scroller.boundingBox();
+    const targetRoute = await target.getAttribute('data-neconyan-route');
+    const startX = source.x + source.width / 2;
+    const startY = source.y + source.height / 2;
+    const dropX = bounds.x + bounds.width / 2;
+    const dropRatio = 0.3;
+    const targetState = () => page.evaluate(({ route, ratio, x }) => {
+        const scroller = document.querySelector('.neconyan-rail-scroll');
+        const bar = document.querySelector('[data-neconyan-rail-reorder-bar]');
+        const item = document.querySelector(`[data-neconyan-primary-nav] > [data-neconyan-route="${route}"]`);
+        if (!scroller || !item) return null;
+        const bounds = scroller.getBoundingClientRect();
+        const rect = item.getBoundingClientRect();
+        const barBottom = bar && !bar.hidden ? bar.getBoundingClientRect().bottom : bounds.top;
+        const dropY = rect.top + rect.height * ratio;
+        const hit = document.elementFromPoint(x, dropY)?.closest?.('.neconyan-rail-button')?.dataset.neconyanRoute ?? '';
+        return { top: rect.top, height: rect.height, dropY, scrollerTop: bounds.top, scrollerBottom: bounds.bottom,
+            visible: dropY > Math.max(bounds.top, barBottom) + 6 && dropY < bounds.bottom - 6, hit };
+    }, { route: targetRoute, ratio: dropRatio, x: dropX });
+    const placeholderSides = () => page.evaluate(() => {
+        const placeholder = document.querySelector('.neconyan-rail-placeholder');
+        if (!placeholder?.parentElement?.hasAttribute('data-neconyan-primary-nav')) return null;
+        return {
+            previous: placeholder.previousElementSibling?.dataset?.neconyanRoute ?? '',
+            next: placeholder.nextElementSibling?.dataset?.neconyanRoute ?? '',
+        };
+    });
+    let touch = null;
+    let pointerY = startY;
+    const move = async (toX, toY) => {
+        pointerY = toY;
+        if (phone) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: toX, y: toY }] });
+        else await page.mouse.move(toX, toY);
+        await pause(25);
+    };
+    let ended = false;
+    const end = async () => {
+        if (ended) return;
+        ended = true;
+        if (phone) await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        else await page.mouse.up();
+    };
     if (phone) {
-        const session = await page.context().newCDPSession(page);
-        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-        await new Promise(resolve => setTimeout(resolve, 850));
-        for (let step = 1; step <= 16; step++) {
-            await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (end - y) * step / 16 }] });
-            await new Promise(resolve => setTimeout(resolve, 30));
-        }
-        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await session.detach();
+        touch = await page.context().newCDPSession(page);
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y: startY }] });
+        // The shared sortable delay is 750ms on phones.
+        await pause(850);
     } else {
-        await page.mouse.move(x, y);
+        await page.mouse.move(startX, startY);
         await page.mouse.down();
-        await new Promise(resolve => setTimeout(resolve, 100));
-        await page.mouse.move(x, end, { steps: 20 });
-        await page.mouse.up();
+        await pause(100);
+    }
+    try {
+        let state = await targetState();
+        expect(state).not.toBeNull();
+        if (!(state.visible && state.hit === targetRoute)) {
+            const edgeY = bounds.y + 8;
+            const steps = 12;
+            for (let step = 1; step <= steps; step++) {
+                await move(startX + (dropX - startX) * step / steps, startY + (edgeY - startY) * step / steps);
+            }
+            // A held drag at the top edge scrolls once per pointer move; keep moving there until the target clears the sticky bar.
+            for (let tries = 0; tries < 100; tries++) {
+                state = await targetState();
+                if (state.visible && state.hit === targetRoute) break;
+                await move(dropX, edgeY + (tries % 2 === 0 ? 4 : 0));
+            }
+            state = await targetState();
+            expect(state).not.toBeNull();
+            expect(state.visible).toBe(true);
+            expect(state.hit).toBe(targetRoute);
+        }
+        // Move below the row, then upward into it, so the sortable inserts before Agents (after Connections).
+        const approachY = Math.min(bounds.y + bounds.height - 8, state.top + state.height * 1.5);
+        for (let step = 1; step <= 10; step++) {
+            await move(dropX, pointerY + (approachY - pointerY) * step / 10);
+        }
+        await pause(80);
+        state = await targetState();
+        expect(state).not.toBeNull();
+        expect(state.visible).toBe(true);
+        expect(state.hit).toBe(targetRoute);
+        await move(dropX, state.dropY);
+        await expect.poll(placeholderSides).toEqual({ previous: 'model', next: targetRoute });
+        await end();
+    } finally {
+        if (!ended) await end().catch(() => {});
+        if (touch) await touch.detach().catch(() => {});
     }
 }
 
@@ -329,26 +399,12 @@ for (const phone of [false, true]) {
             const target = page.locator('[data-neconyan-primary-nav] > [data-neconyan-route="agents"]');
             const persona = page.locator('#neconyan-workspace-rail .neconyan-rail-button[data-neconyan-route="persona"]');
             await persona.evaluate(element => element.scrollIntoView({ block: 'end' }));
-            const dropRatio = 0.3;
-            if (phone) {
-                // Keep the drop point below the sticky Edit sidebar bar while the Persona grip stays in view.
-                const adjust = await target.evaluate((element, ratio) => {
-                    const rect = element.getBoundingClientRect();
-                    const bar = document.querySelector('[data-neconyan-rail-reorder-bar]');
-                    const barBottom = bar && !bar.hidden ? bar.getBoundingClientRect().bottom : 0;
-                    return Math.max(0, barBottom + 8 - (rect.top + rect.height * ratio));
-                }, dropRatio);
-                await page.locator('.neconyan-rail-scroll').evaluate((scroller, amount) => { scroller.scrollTop -= amount; }, adjust);
-            }
             const grip = persona.locator('.neconyan-rail-grip');
             await expect(grip).toBeInViewport();
             await expect(target).toBeInViewport();
             const source = await grip.boundingBox();
-            const box = await target.boundingBox();
             const sourcePoint = { x: source.x + source.width / 2, y: source.y + source.height / 2 };
-            const targetPoint = { x: sourcePoint.x, y: box.y + box.height * dropRatio };
             expect(await grip.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), sourcePoint)).toBe(true);
-            expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest?.('.neconyan-rail-button')?.dataset.neconyanRoute ?? '', targetPoint)).toBe('agents');
             await dragTo(page, grip, target, phone);
             await expect.poll(() => order(page, 'primary')).toEqual(['home', 'characters', 'model', 'persona', ...groups.primary.slice(3)]);
             expect(await order(page, 'lore')).toEqual(groups.lore.slice(1));

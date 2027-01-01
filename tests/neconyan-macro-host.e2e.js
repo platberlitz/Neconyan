@@ -60,7 +60,9 @@ test('Roleplay saves supported variables and reports browser-only prompt macros'
     await startNativeReply(page);
     await expect(page.locator('#chat .mes').last()).toContainText('Durable first reply.', { timeout: 60000 });
     expect(app.provider.calls).toHaveLength(1);
-    expect(app.provider.calls[0].messages.some(message => message.content === mainPrompt('1|'))).toBe(true);
+    // The server Roleplay path does not run the browser-only Prompt Tags hook.
+    expect(app.provider.calls[0].messages.some(message => message.content === '1|')).toBe(true);
+    expect(app.provider.calls[0].messages.some(message => message.content === mainPrompt('1|'))).toBe(false);
     await expect.poll(() => page.evaluate(() => window.SillyTavern.getContext().chatMetadata.variables?.serverPromptCount)).toBe(1);
     // Force the preview refresh that can run after a reply or settings change.
     // It must not write a second increment over the server's accepted value.
@@ -92,6 +94,8 @@ test('Roleplay saves supported variables and reports browser-only prompt macros'
     await page.locator('#send_textarea').fill('Test browser macro');
     await page.locator('#send_but').click();
     await expect.poll(() => app.provider.calls.length, { timeout: 60000 }).toBe(2);
+    // The browser prompt pipeline applies Prompt Tags to the same main prompt.
     expect(app.provider.calls[1].messages.some(message => message.content === mainPrompt('Browser-only fixture expanded.'))).toBe(true);
+    expect(app.provider.calls[1].messages.some(message => message.content === 'Browser-only fixture expanded.')).toBe(false);
     await expect(page.locator('#toast-container', { hasText: 'browser-only' })).toHaveCount(0);
 });
