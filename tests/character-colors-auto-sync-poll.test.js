@@ -301,6 +301,58 @@ describe('Dialogue Colors conditional auto-sync reads', () => {
         expect(extensionSettings[MODULE_NAME].colorData.card_test.colors.alice.color).toBe('#22aa66');
     });
 
+    test('a pending save does not defer the startup record over a later palette change', async () => {
+        serverRecord = createRecord();
+        serverRecord.settings.colorTheme = 'pastel';
+        serverRecord.globalSettings.colorTheme = 'pastel';
+        extensionSettings[MODULE_NAME] = clone(serverRecord);
+        refreshServerToken();
+
+        storage.queueImmediateSettingsSave();
+        expect(storage.initAutoSync()).toBe('apply');
+        expect(state.settings.colorTheme).toBe('pastel');
+        state.settings.colorTheme = 'neon';
+
+        await flushMicrotasks();
+        expect(state.settings.colorTheme).toBe('neon');
+    });
+
+    test('a pending storage operation keeps the startup record deferred', async () => {
+        serverRecord = createRecord();
+        serverRecord.settings.colorTheme = 'pastel';
+        serverRecord.globalSettings.colorTheme = 'pastel';
+        serverRecord.colorData.dc_char_old = clone(serverRecord.colorData.card_test);
+        extensionSettings[MODULE_NAME] = clone(serverRecord);
+        refreshServerToken();
+
+        let releaseSave;
+        saveSettingsImpl = () => new Promise(resolve => { releaseSave = () => resolve(true); });
+        const migration = storage.migrateRenamedCharacterStorage('old', 'new');
+        await flushMicrotasks();
+        expect(typeof releaseSave).toBe('function');
+
+        expect(storage.initAutoSync()).toBe('deferred');
+        releaseSave();
+        saveSettingsImpl = async () => true;
+        await migration;
+        await flushMicrotasks();
+        jest.clearAllTimers();
+    });
+
+    test('pending colour-state work keeps the startup record deferred', async () => {
+        serverRecord = createRecord();
+        serverRecord.settings.colorTheme = 'pastel';
+        serverRecord.globalSettings.colorTheme = 'pastel';
+        extensionSettings[MODULE_NAME] = clone(serverRecord);
+        refreshServerToken();
+
+        const { queueColorStateSave } = await import('../public/scripts/extensions/third-party/sillytavern-character-colors/src/live-colors.js');
+        queueColorStateSave();
+        expect(storage.initAutoSync()).toBe('deferred');
+        await flushMicrotasks();
+        jest.clearAllTimers();
+    });
+
     test('a verified save adopts the module block token', async () => {
         await primeToken();
         requests = [];

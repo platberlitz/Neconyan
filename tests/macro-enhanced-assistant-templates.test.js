@@ -105,7 +105,7 @@ describe('the Miso, Taro & Nori template pack', () => {
     test('ships exactly eleven named, editable definitions as one gallery pack', () => {
         expect(TEMPLATE_PACKS).toContain(assistantPack);
         expect(assistantPack.id).toBe('assistants');
-        expect(assistantPack.description).toContain('experimental macros');
+        expect(assistantPack.description).toContain('\'New macro engine\' turned on');
         expect(assistantPack.description).toContain('browser');
         expect(assistantPack.description).toContain('refuse custom macros');
         expect(assistantPack.macros.map(macro => macro.name)).toEqual(EXPECTED_NAMES);

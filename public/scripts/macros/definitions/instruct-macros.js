@@ -52,7 +52,7 @@ export function registerInstructMacros() {
     registerSimple(['instructSystemPrefix'], (p) => p.instruct.system_sequence, instEnabled, 'Instruct system prefix sequence.');
     registerSimple(['instructSystemSuffix'], (p) => p.instruct.system_suffix, instEnabled, 'Instruct system suffix sequence.');
 
-    registerSimple(['instructFirstAssistantPrefix', 'instructFirstOutputPrefix'], (p) => p.instruct.first_output_sequence || p.instruct.output_sequence, instEnabled, 'Instruct first assistant / output prefix sequence');
+    registerSimple(['instructFirstAssistantPrefix', 'instructFirstOutputPrefix'], (p) => p.instruct.first_output_sequence || p.instruct.output_sequence, instEnabled, 'Instruct first assistant / output prefix sequence.');
     registerSimple(['instructLastAssistantPrefix', 'instructLastOutputPrefix'], (p) => p.instruct.last_output_sequence || p.instruct.output_sequence, instEnabled, 'Instruct last assistant / output prefix sequence.');
 
     registerSimple(['instructStop'], (p) => p.instruct.stop_sequence, instEnabled, 'Instruct stop sequence.');

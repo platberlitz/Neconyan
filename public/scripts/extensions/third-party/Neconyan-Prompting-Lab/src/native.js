@@ -31,7 +31,7 @@ export function mountSavedPromptingResults(container, { kind, operation, label =
     const stop = document.createElement('button');
     stop.type = 'button';
     stop.className = 'menu_button sbpl-button';
-    stop.textContent = 'Stop saved work';
+    stop.textContent = 'Stop this run';
     stop.hidden = true;
     stop.style.display = 'none';
     wrapper.append(select, stop);

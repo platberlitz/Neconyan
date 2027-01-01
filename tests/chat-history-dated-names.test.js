@@ -91,11 +91,11 @@ describe('batch auto-labelling dated chats', () => {
 
         await context.autoLabelDatedChats();
 
-        expect(popup.mock.calls[0][0]).toContain('<p>6 chat(s)');
+        expect(popup.mock.calls[0][0]).toContain('<p>Chats to rename: 6.');
         expect(autoLabelChatFile.mock.calls.map(([name]) => name)).toEqual(datedNames);
         expect(autoLabelChatFile.mock.calls[1][1]).toMatchObject({ sourceChat: activeChat, force: true, reloadCurrent: false, signal });
         expect(displayPastChats).toHaveBeenCalledWith(['Label 5']);
-        expect(context.toastr.success).toHaveBeenCalledWith('Auto-labeled 6/6 chat(s).', 'Auto-label Chat');
+        expect(context.toastr.success).toHaveBeenCalledWith('Chats auto-labelled: 6 of 6.', 'Auto-label Chat');
         expect(context.toastr.error).not.toHaveBeenCalled();
     });
 });

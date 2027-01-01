@@ -506,7 +506,7 @@ test('native Mewmory setup, backfill, source inspection, correction, recall and 
     await expect.poll(async () => (await post('/api/mewmory/inspect', { locator })).health.pending, { timeout: 60000 }).toBe(0);
     const corrected = await post('/api/mewmory/inspect', { locator, kind: 'interview' });
     expect(corrected.records.some(record => record.authorOverride && record.interview[0].answer.startsWith('Author correction:'))).toBe(true);
-    await workspace.getByRole('button', { name: 'Preview next memory', exact: true }).click();
+    await workspace.getByRole('button', { name: 'Preview memories', exact: true }).click();
     await expect(workspace.locator('.mewmory-prompt')).toContainText('Her objection has softened');
     await expect(workspace.locator('.mewmory-prompt')).not.toContainText('INSPECT ONLY');
     await expect(workspace.locator('.mewmory-prompt')).not.toContainText('SEARCH ONLY');

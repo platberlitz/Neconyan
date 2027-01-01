@@ -147,10 +147,10 @@ describe('Health check', () => {
 
     test('translates health frames while keeping user-typed titles and keys verbatim', async () => {
         const frames = {
-            'Entry "${0}" has a regex-shaped key that is not a valid regex - SillyTavern will not treat it as a regex.': 'Eintrag „${0}“ hat ungültigen Regex.',
+            'Entry "${0}" has a regex-shaped key that is not a valid regex - Neconyan will not treat it as a regex.': 'Eintrag „${0}“ hat ungültigen Regex.',
             'Entry "${0}" content has a malformed whole-content wrapper.': 'Eintrag „${0}“ hat defekten Wrapper.',
-            'Entry "${0}" is constant - SillyTavern ignores all of its keys, including these secondary keys.': 'Eintrag „${0}“ ist konstant.',
-            'Entry "${0}" is not selective - SillyTavern ignores its secondary keys.': 'Eintrag „${0}“ ist nicht selektiv.',
+            'Entry "${0}" is constant - Neconyan ignores all of its keys, including these secondary keys.': 'Eintrag „${0}“ ist konstant.',
+            'Entry "${0}" is not selective - Neconyan ignores its secondary keys.': 'Eintrag „${0}“ ist nicht selektiv.',
             'Entry "${0}" is selective but has no secondary keys to match against.': 'Eintrag „${0}“ hat keine sekundären Schlüssel.',
             'Entry "${0}" has no primary keys and no alternate activation source - it can never activate.': 'Eintrag „${0}“ kann nie aktiviert werden.',
             'Entries ${0} share the primary key \'${1}\' - they compete for the same activation, but their shared inclusion group makes the tie intentional.': 'Einträge ${0} teilen sich „${1}“ mit Gruppe.',

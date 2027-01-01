@@ -798,7 +798,7 @@
                                             <div class="range-block-title openai_restorable">
                                                 <span data-i18n="Continue nudge">Continue nudge</span>
                                                 <i class="editor_maximize fa-solid fa-maximize right_menu_button" data-for="continue_nudge_prompt_textarea" title="Expand the editor" data-i18n="[title]Expand the editor"></i>
-                                                <div id="continue_nudge_prompt_restore" data-i18n="[title]Restore new chat prompt" title="Restore new chat prompt" class="right_menu_button">
+                                                <div id="continue_nudge_prompt_restore" data-i18n="[title]Restore default prompt" title="Restore default prompt" class="right_menu_button">
                                                     <div class="fa-solid fa-clock-rotate-left"></div>
                                                 </div>
                                             </div>
@@ -1510,7 +1510,7 @@
                                     <div data-tg-type="mancer, ooba, koboldcpp, vllm, aphrodite, llamacpp, ollama, infermaticai, huggingface, generic" data-tg-samplers="seed" class="flex-container flexFlowColumn alignitemscenter flexBasis48p flexGrow flexShrink gap0">
                                         <label>
                                             <small data-i18n="Seed">Seed</small>
-                                            <div class="fa-solid fa-circle-info opacity50p " data-i18n="[title]Seed_desc" title="A random seed to use for deterministic and reproducable outputs. Set to -1 to use a random seed."></div>
+                                            <div class="fa-solid fa-circle-info opacity50p " data-i18n="[title]Seed_desc" title="Using the same seed and settings can help reproduce a response. Set to -1 for a random seed."></div>
                                         </label>
                                         <input type="number" id="seed_textgenerationwebui" class="text_pole textAlignCenter" min="-1" value="-1" />
                                     </div>
@@ -1612,7 +1612,7 @@
                                             <div data-sampler-order-lock="koboldcpp_order" class="sampler-order-lock menu_button menu_button_icon fa-solid fa-lock" role="button" tabindex="0" aria-pressed="true" aria-label="Sampler reordering locked" title="Unlock sampler reordering" data-i18n="[title]Unlock sampler reordering"></div>
                                         </div>
                                         <div class="toggle-description widthUnset" data-i18n="Samplers will be applied in a top-down order. Use with caution.">
-                                            kcpp only. Samplers will be applied in a top-down order.
+                                            Samplers will be applied in a top-down order.
                                             Use with caution.
                                         </div>
                                         <div id="koboldcpp_order" class="prompt_order">
@@ -2284,7 +2284,7 @@
                                     <input id="horde_auto_adjust_response_length" type="checkbox" />
                                     <span data-i18n="Adjust response length to worker capabilities">Adjust response length to worker capabilities</span>
                                 </label>
-                                <label for="horde_trusted_workers_only" class="checkbox_label" title="Can help with bad responses by queueing only the approved workers. May slowdown the response time." data-i18n="[title]Can help with bad responses by queueing only the approved workers. May slowdown the response time.">
+                                <label for="horde_trusted_workers_only" class="checkbox_label" title="Only trusted workers will handle your requests. This may improve response quality, but replies may take longer." data-i18n="[title]Can help with bad responses by queueing only the approved workers. May slowdown the response time.">
                                     <input id="horde_trusted_workers_only" type="checkbox" />
                                     <span data-i18n="Trusted workers only">Trusted workers only</span>
                                 </label>
@@ -4125,7 +4125,7 @@
                             <div class="api_loading menu_button menu_button_icon" data-i18n="Cancel">Cancel</div>
                             <div data-source="custom" id="customize_additional_parameters" class="menu_button menu_button_icon" data-i18n="Additional Parameters">Additional Parameters</div>
                             <div data-source="openrouter" class="menu_button menu_button_icon openrouter_authorize" title="Get your OpenRouter API token using OAuth flow. You will be redirected to openrouter.ai" data-i18n="Authorize;[title]Get your OpenRouter API token using OAuth flow. You will be redirected to openrouter.ai">Authorize</div>
-                            <div id="test_api_button" class="menu_button menu_button_icon" title="Verifies your API connection by sending a short test message. Be aware that you'll be credited for it!" data-i18n="Test Message;[title]Verifies your API connection by sending a short test message. Be aware that you'll be credited for it!">Test Message</div>
+                            <div id="test_api_button" class="menu_button menu_button_icon" title="Sends a short message to test your API connection. Your provider may charge you for it." data-i18n="Test Message;[title]Verifies your API connection by sending a short test message. Be aware that you'll be credited for it!">Test Message</div>
                         </div>
                         <div class="online_status">
                             <div class="online_status_indicator"></div>
@@ -4386,7 +4386,7 @@
                                 </label>
                                 <label for="instruct_macro" class="checkbox_label">
                                     <input id="instruct_macro" type="checkbox" />
-                                    <small data-i18n="Replace Macro in Sequences">Replace Macro in Sequences</small>
+                                    <small data-i18n="Replace Macro in Sequences">Replace Macros in Sequences</small>
                                 </label>
                                 <label for="instruct_sequences_as_stop_strings" class="checkbox_label">
                                     <input id="instruct_sequences_as_stop_strings" type="checkbox" />
@@ -4603,7 +4603,7 @@
                             <label class="checkbox_label" for="custom_stopping_strings_macro">
                                 <input id="custom_stopping_strings_macro" type="checkbox" checked>
                                 <small data-i18n="Replace Macro in Stop Strings">
-                                    Replace Macro in Stop Strings
+                                    Replace Macros in Stop Strings
                                 </small>
                             </label>
                         </div>
@@ -5398,7 +5398,7 @@
                         <div name="themeElements" class="flex-container flexFlowColumn flexNoGap">
                             <!-- <h4><span data-i18n="UI Colors">Theme Settings</span></h4> -->
                             <div name="AvatarAndChatDisplay" class="flex-container flexFlowColumn">
-                                <div class="flex-container alignItemsBaseline" title="This style applies to all avatars globaly, including your Persona, Character Management, Account selection, etc." data-i18n="[title]This style applies to all avatars globaly, including your Persona, Character Management, Account selection, etc.">
+                                <div class="flex-container alignItemsBaseline" title="This style applies to all avatars, including your Persona, Character Management, Account selection, etc." data-i18n="[title]This style applies to all avatars globaly, including your Persona, Character Management, Account selection, etc.">
                                     <span data-i18n="Avatar Style:">Avatars:</span>
                                     <select id="avatar_style" class="widthNatural flex1 margin0 text_pole">
                                         <option value="0" data-i18n="Circle">Circle</option>
@@ -7672,9 +7672,7 @@
                                     <div id="character_purrks_block" class="neconyan-purrks-section"></div>
                                     <div id="talkativeness_div">
                                         <h4><span data-i18n="Talkativeness">Talkativeness</span></h4>
-                                        <h5 data-i18n="How often the character speaks in group chats!"><!-- This data-i18n attribute on the left is kept for backward compatibility, use the ones below when translating -->
-                                            <span data-i18n="How often the character speaks in">How often the character speaks in</span>&nbsp;<span class="warning" data-i18n="group chats!">group chats!</span>
-                                        </h5>
+                                        <h5 data-i18n="How often the character speaks in group chats!">How often the character speaks in group chats!</h5>
                                         <input id="talkativeness_slider" name="talkativeness" type="range" min="0" max="1" step="0.05" value="0.5" form="form_create">
                                         <div class="slider_hint">
                                             <span data-i18n="Shy">Shy</span>
@@ -8351,7 +8349,7 @@
                     </h4>
                 </div>
                 <div class="range-block-counter justifyLeft flex-container flexFlowColumn margin-bot-10px">
-                    <span data-i18n="Associate one or more auxillary Lorebooks with this character.">Associate one or more auxillary Lorebooks with this character.</span><br>
+                    <span data-i18n="Associate one or more auxillary Lorebooks with this character.">Associate one or more auxiliary Lorebooks with this character.</span><br>
                     <span data-i18n="NOTE: These choices are optional and won't be preserved on character export!">NOTE: These choices are optional and won't be preserved on character export!</span>
                 </div>
                 <div class="range-block-range wide100p">
@@ -8533,7 +8531,7 @@
                         <span class="world_entry_form_position_value text_muted" aria-live="polite"></span>
                     </fieldset>
                     <div name="perEntryOverridesBlock" class="flex-container wide100p alignitemscenter">
-                        <div class="world_entry_form_control flex1" title="Set the outlet name for this WI entry.&#10;&#10;WI entries with position 'outlet' will not be added to the prompt automatically. Instead, they will be collected and can be used as a macro in the prompt.&#10;Add {{outlet::YourName}} to the prompt in any place you want to add all WI entries this specific outlet." data-i18n="[title]wi_outlet_name">
+                        <div class="world_entry_form_control flex1" title="Set the outlet name for this WI entry.&#10;&#10;WI entries with position 'outlet' will not be added to the prompt automatically. Instead, they will be collected and can be used as a macro in the prompt.&#10;Add {{outlet::YourName}} to the prompt wherever you want all WI entries for this outlet to appear." data-i18n="[title]wi_outlet_name">
                             <small class="textAlignCenter">
                                 <span data-i18n="Outlet Name">Outlet Name</span>
                                 <div class="fa-solid fa-circle-info opacity50p"></div>

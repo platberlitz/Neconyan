@@ -114,7 +114,7 @@ for (const phone of [false, true]) {
         await container.locator('[data-vectors-guide-next]').click();
         await container.locator('[data-vectors-guide-next]').click();
         await expect(container.getByRole('tab', { name: 'Chats', exact: true })).toHaveAttribute('aria-selected', 'true');
-        await expect(container.locator('[data-vectors-guide-copy]')).toContainText('Rebuild chat');
+        await expect(container.locator('[data-vectors-guide-copy]')).toContainText('Rebuild chat index');
         await container.locator('.vectors-guide').scrollIntoViewIfNeeded();
         await page.screenshot({ path: `/tmp/opencode/vectorization-${viewport}-miso.png` });
         await container.locator('[data-vectors-guide-close]').click();

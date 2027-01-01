@@ -787,8 +787,8 @@ function renderNav() {
         state.folder ? button('Remove empty folder', () => void app.dialogs.deleteFolder(app, state.folder), { icon: 'fa-folder-minus', className: 'notes-quiet' }) : null))));
     const list = h('ul', { class: 'notes-list' }, ...state.list.notes.map(note => noteButton(note)));
     const more = state.list.total > state.list.offset + state.list.notes.length
-        ? button('Show more', () => void pageList(200), { className: 'notes-quiet' }) : null;
-    const less = state.list.offset > 0 ? button('Show earlier', () => void pageList(-200), { className: 'notes-quiet' }) : null;
+        ? button('Next page', () => void pageList(200), { className: 'notes-quiet' }) : null;
+    const less = state.list.offset > 0 ? button('Previous page', () => void pageList(-200), { className: 'notes-quiet' }) : null;
     const listSection = section(state.folder === null ? 'All notes' : state.folder || 'Top level',
         state.list.notes.length ? list : h('p', { class: 'notes-hint', text: 'No notes here yet. New note starts one.' }),
         h('div', { class: 'notes-nav-actions' }, less, more));

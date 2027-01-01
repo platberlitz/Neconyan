@@ -186,7 +186,7 @@ describe('the Right now line is refreshed on every trigger, and never polled', (
 });
 
 describe('automatic insertion shows the reason of the first failure', () => {
-    const failedSentence = count => (count === 1 ? 'One image could not be inserted and remain available in the result viewer.'
+    const failedSentence = count => (count === 1 ? 'One image could not be inserted. It is still available in the result viewer.'
         : `Images that could not be inserted: ${count}. They remain available in the result viewer.`);
     // The failure toast is built by the page's own showTwoLineToast once toast-lines.js has arrived, so a test waits for it with `shown()`.
     function makeReporter({ undo = false } = {}) {

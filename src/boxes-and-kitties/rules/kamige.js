@@ -6,11 +6,11 @@
 import { approachEffects, stageStep } from './bonds.js';
 import { clone } from './canonical.js';
 import { evaluateCondition, evaluateEnding } from './endings.js';
-import { sceneCheckCards } from './fallback-choices.js';
+import { sceneCheckCards, sceneFallbackCards } from './fallback-choices.js';
 import { heartFor } from './hearts.js';
 import { bondStage } from './kamige-conditions.js';
 import { applyPreview, event } from './preview.js';
-import { decisionsOf, routeOpen, settledRoute } from './routes.js';
+import { decisionsOf, ROUTE_DECISION, routeOpen, settledRoute } from './routes.js';
 import { KAMIGE_TABLES } from './tables/kamige-v1.js';
 import { hasSettled, hearingOffer, runningHearing, skippedHearing, unsettledIn } from './testimony.js';
 import { kamigeTerms } from './version.js';
@@ -19,6 +19,10 @@ import { asksEarlier } from './loops.js';
 const list = value => (Array.isArray(value) ? value : []);
 const lineTopic = id => `line-${id}`;
 const applies = (entry, state) => !entry.when || evaluateCondition(entry.when, state);
+const hasScript = (world, scene) => {
+    const scripts = world?.sealed?.kamige?.scripts?.scenes;
+    return Boolean(scripts && Object.hasOwn(scripts, scene.id));
+};
 
 export const kamigeOf = world => world?.sealed?.kamige ?? null;
 
@@ -126,6 +130,53 @@ export function cutShort(state, world, npc) {
     return { ids: lines.map(line => line.id), ...summaryOf(lines) };
 }
 
+/**
+ * What a successful free action may settle in the open scene: its needed
+ * lines become a cut summary and its ordinary questions get an improvised
+ * answer. Route choices, hearings and deductions stay explicit so the story's
+ * special rules and endings still apply.
+ */
+function conditionUsesDecision(condition, decisionId) {
+    if (typeof condition === 'string') return condition.split(':')[0] === decisionId;
+    if (!condition || typeof condition !== 'object') return false;
+    if (Array.isArray(condition)) return condition.some(entry => conditionUsesDecision(entry, decisionId));
+    for (const [key, value] of Object.entries(condition)) {
+        if (key === 'chose' && typeof value === 'string' && value.split(':')[0] === decisionId) return true;
+        if (conditionUsesDecision(value, decisionId)) return true;
+    }
+    return false;
+}
+
+export function freeformScenePlan(state, world) {
+    if (!state?.kamige) return null;
+    const kamige = kamigeOf(world);
+    const scene = currentScene(state, world);
+    if (!scene || scene.kind === 'finale' || hasScript(world, scene) || state.kamige.testimony || state.kamige.deduction) return null;
+    if (scene.deduction || scene.testimony || unsettledIn(state, world, scene)) return null;
+    if (kamige?.routes?.lock?.scene === scene.id) return null;
+    const unheard = unheardLines(state, world, scene);
+    if (unheard.some(line => line.check)) return null;
+    const pending = decisionsOf(kamige, scene)
+        .filter(decision => !Object.hasOwn(state.kamige.chose, decision.id))
+        .filter(decision => list(decision.options).some(option => applies(option, state) && (!option.route || routeOpen(option.route, state))));
+    if (pending.length > 1) return null;
+    const decisions = [];
+    for (const decision of pending) {
+        if (decision.id === ROUTE_DECISION) return null;
+        if (list(decision.options).some(option => option?.route)) return null;
+        const endings = list(kamige?.endings ?? world?.sealed?.endings);
+        if (endings.some(ending => conditionUsesDecision(ending?.when ?? ending?.conditions, decision.id))) return null;
+        decisions.push(decision.id);
+    }
+    const summary = summaryOf(unheard);
+    return {
+        scene: scene.id,
+        cut: unheard.map(line => line.id),
+        effects: summary.effects,
+        decisions,
+    };
+}
+
 // ---------------------------------------------------------------- the cards
 
 function plainCard(id, kind, text, extra) {
@@ -148,10 +199,19 @@ export function sceneOffer(state, game, ctx) {
     if (!scene) return { choices: [goOn('Move on')] };
     // A scene's actions belong to its first question, and go once it is answered.
     const answered = decisionsOf(kamigeOf(game.world), scene).some(decision => Object.hasOwn(state.kamige.chose, decision.id));
-    const checks = answered ? [] : sceneCheckCards(scene, state, game.world, ctx, list(state.kamige.scene.done));
+    const done = list(state.kamige.scene.done);
+    const scripted = hasScript(game.world, scene);
+    const checks = answered ? [] : sceneCheckCards(scene, state, game.world, ctx, done);
+    // Fallback actions stand in only for a live scene that would otherwise
+    // offer talk and nothing else, and only when success can move the scene on.
+    const fallback = () => (scripted || !freeformScenePlan(state, game.world)
+        ? []
+        : sceneFallbackCards(state, game.world, ctx, done));
     const unheard = unheardLines(state, game.world, scene);
     if (unheard.length) {
-        if (unheard.some(line => ctx.canTalk(line.npc))) return { choices: checks };
+        if (unheard.some(line => ctx.canTalk(line.npc))) {
+            return { choices: checks.length ? checks : fallback() };
+        }
         return { choices: [...checks, goOn('Move on without them', { sceneCard: { done: unheard.map(line => line.id), cut: true } })] };
     }
     const pending = pendingDecision(state, game.world, scene);

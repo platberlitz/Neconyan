@@ -255,6 +255,23 @@ describe('Boxes & Kitties exploration free-action sealing & guardrails', () => {
 
         const notice = adjudicateFreeActionDeterministic('I inspect the brass lock and search for scratches', { state });
         assert.equal(notice.skill, 'notice');
+        for (const text of ['I recover the letter from the drawer', 'I drink the poison to get it over with', 'I search the rest of the room', 'I take a moment to inspect the lock']) {
+            const ruled = adjudicateFreeActionDeterministic(text, { state });
+            assert.ok(!(ruled.reward || []).includes('recover'), `${text} is not a recovery action`);
+        }
+        for (const text of ['I rest', 'Rest.', 'I take a short rest', 'I heal myself']) {
+            const ruled = adjudicateFreeActionDeterministic(text, { state });
+            assert.deepEqual(ruled.reward, ['recover'], `${text} is recovery only, not story progress`);
+        }
+        const injured = structuredClone(state);
+        injured.sheet.health.now = Math.min(5, injured.sheet.health.max - 1);
+        const rest = adjudicateFreeActionDeterministic('I bandage my wounds and rest a moment', { state: injured });
+        assert.deepEqual(rest.reward, ['recover'], 'resting and healing earns recovery only, not story progress');
+        const fallback = validateAndNormalizeAdjudication(
+            { classification: 'check', skill: 'notice', band: 'standard', risk: 'medium', stakes: ['time'], reward: [] },
+            { mode: 'exploration', rawText: 'Look around', state },
+        );
+        assert.deepEqual(fallback.reward, ['info'], 'a missing model reward does not grant progress');
 
         const normalized = validateAndNormalizeAdjudication(
             { classification: 'check', skill: 'made-up-skill', band: 'impossible', risk: 'nuclear', stakes: [], reward: ['info', 'progress', 'loot'] },
@@ -697,6 +714,25 @@ describe('Boxes & Kitties turn-machine free-action end-to-end rules', () => {
         assert.ok(!JSON.stringify(retry.ruling).includes('"sealed"'));
     });
 
+    it('a successful typed action advances the objective and a recovery action heals', () => {
+        const { state, world } = makeReadyState();
+        const game = makeGame({ world, committedDraws: { [`${state.turn}:free-act`]: { roll: 1 } } });
+        const res = choose(state, game, { seq: state.seq, freeAction: 'I inspect the rusty gate ahead and push on through' });
+        const card = lockedChoice(applyEvents(state, res.events));
+        assert.ok(card.reward.includes('progress'));
+        const next = applyEvents(state, res.events);
+        assert.ok(next.clocks.objective.now > state.clocks.objective.now, 'the objective clock moved');
+
+        const hurt = structuredClone(state);
+        hurt.sheet.health.now = Math.min(5, hurt.sheet.health.max - 1);
+        const healed = choose(hurt, makeGame({ world, committedDraws: { [`${hurt.turn}:free-act`]: { roll: 1 } } }), { seq: hurt.seq, freeAction: 'I bandage my wounds and rest a moment' });
+        const healingCard = lockedChoice(applyEvents(hurt, healed.events));
+        assert.ok(healingCard.reward.includes('recover'));
+        assert.ok(!healingCard.reward.includes('progress'), 'recovery alone does not earn progress');
+        assert.equal(applyEvents(hurt, healed.events).clocks.objective.now, hurt.clocks.objective.now, 'recovery leaves the objective clock alone');
+        assert.ok(applyEvents(hurt, healed.events).sheet.health.now > hurt.sheet.health.now, 'the recovery action healed');
+    });
+
     it('handles battle freeAction and battle callout through turn-machine choose()', () => {
         const { state, game } = makeBattleState({ tierId: 'feral', frame: 'fight' });
         const res = choose(state, game, { seq: state.seq, freeAction: 'A god descends from the sky and vaporises both dock thugs' });
@@ -749,6 +785,19 @@ describe('Prompt compiler v2, GM callout voice lines, J13/J3 & adjudicate module
             const picked = calloutLineFor(HOUSE_GMS[id].voiceSheet, 'I conjure a dragon');
             assert.ok(lines.includes(picked));
         }
+    });
+
+    it('compiled exploration adjudication prompt names the public objective and progress reward', () => {
+        const { state } = makeReadyState();
+        const world = structuredClone(makeWorld());
+        world.public = { ...(world.public ?? {}), objective: 'Recover the brass key before dawn.' };
+        const built = freeActionAdjudicateModule.buildMessages({
+            state, world, rawText: 'I search the room for the key.', campaign: { frozen: {} },
+        });
+        const prompt = (built.messages ?? []).map(message => String(message.content ?? '')).join('\n');
+        assert.ok(prompt.includes('Current objective: Recover the brass key before dawn.'), 'the objective reaches the adjudication prompt');
+        assert.ok(prompt.includes('include "progress" as a reward when a successful check would pursue the current objective or carry the story forward'), 'the model is told when progress applies');
+        assert.ok(prompt.includes('include "recover" only when the action tends the hero\'s wounds or rests to recover, and use "info" when neither applies'), 'the model is told when recover and info apply');
     });
 
     it('compiles free-action-adjudicate and injects <player_free_action> and <gm_callout> into narration prompts', () => {

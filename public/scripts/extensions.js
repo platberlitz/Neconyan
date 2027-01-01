@@ -528,7 +528,7 @@ function maybeShowMoonlitEchoesMovedNotice() {
         : t`Moonlit Echoes is an optional theme. Your settings are kept; install Moonlit Echoes from the optional installs to use them.`;
 
     const buttonClass = 'moonlit-echoes-launchpad-button';
-    const content = `${message}<br><button type="button" class="menu_button ${buttonClass}">${t`Show in Launchpad`}</button>`;
+    const content = `${message}<br><button type="button" class="menu_button ${buttonClass}">${t`Show in Extensions`}</button>`;
     toastr.warning(content, t`Moonlit Echoes moved`, {
         timeOut: 0,
         extendedTimeOut: 0,

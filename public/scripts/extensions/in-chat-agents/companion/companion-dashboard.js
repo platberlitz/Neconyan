@@ -490,7 +490,7 @@ export function buildDashboardHtml() {
             <div class="ica--cdash-rows">
                 ${companions.length > 0
         ? companions.map((agent, position) => buildCompanionAgentRowHtml(agent, { mode, batchSummary, position, total: companions.length })).join('')
-        : '<div class="ica--cdash-empty">No companion agents yet. Create one above, install one from Templates, or convert an existing agent below.</div>'}
+        : '<div class="ica--cdash-empty">No companion agents yet. Create one above, install one from the Library, or convert an existing agent below.</div>'}
             </div>
         </div>
         <div class="ica--cdash-section" data-section="convertible">

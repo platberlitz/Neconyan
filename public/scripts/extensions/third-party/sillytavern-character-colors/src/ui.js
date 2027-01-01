@@ -976,7 +976,7 @@ export async function showStorageManager() {
     const decision = await openDecisionDialog({
         title: 'Storage manager',
         description: 'Select inactive color tables to archive. The active table is managed from the main panel.',
-        detailsHtml: rows ? `<div class="dc-storage-list">${rows}</div>` : '<p>No active stored tables.</p>',
+        detailsHtml: rows ? `<div class="dc-storage-list">${rows}</div>` : '<p>No stored tables.</p>',
         choices: [
             { value: 'archive', label: 'Archive selected', danger: true },
             ...(archived ? [{ value: 'restore', label: `Restore last archive (${archived.count})` }] : []),
@@ -4019,9 +4019,9 @@ function buildImportReviewDetails(preview) {
 
 function getImportAnalysisError(analysis, kind) {
     if (!analysis || typeof analysis !== 'object' || Array.isArray(analysis)) {
-        return `The ${kind} analyzer returned no usable review data.`;
+        return 'The check returned no usable data.';
     }
-    if (analysis.ok !== true) return analysis.message || `The selected ${kind} data is not recognized.`;
+    if (analysis.ok !== true) return analysis.message || 'The selected data is not recognised.';
     const preview = analysis.preview;
     const payload = analysis.payload;
     const expectedKind = kind === 'settings' ? 'settings' : kind === 'card' ? 'card' : 'colors';
@@ -4037,7 +4037,7 @@ function getImportAnalysisError(analysis, kind) {
         && Number.isFinite(preview.settingsCount)
         && validScope;
     if (!validPreview || !validPayload) {
-        return `The ${kind} analyzer returned malformed review data; nothing was changed.`;
+        return 'The check returned malformed data; nothing was changed.';
     }
     return '';
 }

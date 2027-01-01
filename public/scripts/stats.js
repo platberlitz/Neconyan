@@ -1,10 +1,9 @@
 // statsHelper.js
-import { moment } from '../lib.js';
 import { getRequestHeaders, characters, this_chid } from '../script.js';
 import { humanizeGenTime } from './RossAscends-mods.js';
 import { callGenericPopup, POPUP_TYPE } from './popup.js';
 import { registerDebugFunction } from './power-user.js';
-import { t, translate } from './i18n.js';
+import { getCurrentLocale, t, translate } from './i18n.js';
 
 let charStats = {};
 let statsLoadPromise = null;
@@ -105,20 +104,17 @@ function calculateTotalStats() {
 function createHtml(statsType, stats) {
     // Get time string
     let timeStirng = humanizeGenTime(stats.total_gen_time);
-    let chatAge = 'Never';
-    if (stats.date_first_chat < Date.now()) {
-        chatAge = moment
-            .duration(stats.date_last_chat - stats.date_first_chat)
-            .humanize();
-    }
+    const firstChat = stats.date_first_chat < Date.now()
+        ? new Date(stats.date_first_chat).toLocaleDateString(getCurrentLocale(), { dateStyle: 'long' })
+        : t`No chats yet.`;
     let statsTypeTranslated = translate(statsType, `stats_header_${statsType}`);
 
     // Create popup HTML with stats
     let html = '<h3>' + t`${statsTypeTranslated} Stats` + '</h3>';
     if (statsType === 'User') {
-        html += createStatBlock(t`Chatting Since`, `${chatAge} ago`);
+        html += createStatBlock(t`Chatting Since`, firstChat);
     } else {
-        html += createStatBlock(t`First Interaction`, `${chatAge} ago`);
+        html += createStatBlock(t`First Interaction`, firstChat);
     }
     html += createStatBlock(t`Chat Time`, timeStirng);
     html += createStatBlock(t`User Messages`, stats.user_msg_count);

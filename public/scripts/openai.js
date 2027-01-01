@@ -6320,7 +6320,7 @@ class IdentifierNotFoundError extends Error {
 // Thrown by ChatCompletion when the token budget is unexpectedly exceeded
 class TokenBudgetExceededError extends Error {
     constructor(identifier = '') {
-        super(`Token budged exceeded. Message: ${identifier}`);
+        super(`Token budget exceeded. Message: ${identifier}`);
         this.name = 'TokenBudgetExceeded';
     }
 }

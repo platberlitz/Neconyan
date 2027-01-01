@@ -108,7 +108,7 @@ async function propertiesPanel(app) {
     const properties = detail.properties ?? {};
     const out = [];
     if (detail.propertiesError) {
-        out.push(notice(t`The properties block at the top of this note could not be read: ${localizeMessage(detail.propertiesError)}. Your text is untouched; fix it in Write view.`, 'warning'));
+        out.push(notice(t`The properties block at the top of this note could not be read. ${localizeMessage(detail.propertiesError)} Your text is untouched; fix it in Write view.`, 'warning'));
     }
     out.push(section('Favourite',
         button(detail.favourite ? 'Remove from favourites' : 'Add to favourites', async () => {

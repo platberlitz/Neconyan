@@ -266,6 +266,9 @@
 - In **Kamige™ Maker**, **Load save** opened from the Hall now shows its slot label, chapter, scene and date as separate readable lines that wrap even long titles, with the delete button beside the slot instead of stranded below. Swiping between pages no longer leaves a strip of a character sprite behind above the choices card. The art badge now stays visible while art is being drawn in both modes, including on phones, and **Use downloaded art**, **Draw the first scene (Quick Image Gen)** and **Create missing art as I play** now apply to every story on the account. Answers to Beau's meter question now rename the Bonds meters without changing their scores, and named NPCs keep their authored capitalisation, join the cast for Workshop and automatic art, and appear in a natural viewer-facing pose.
 - **Boxes & Kitties** and **Kamige Maker** keep characters’ names, sprites and Bonds when the model adds an NPC prefix, and changing expressions keeps transparent sprites unframed and opaque portraits framed.
 - In **Kamige Maker**, copied choices recover the actions meant for each scene, so taking someone's side and spending time with them no longer look like the same choice.
+- In **Dialogue Colors**, switching it on after a page loads with it off no longer resets your chosen colour palette to **Pastel** in the prompt while the settings save finishes.
+- In **Boxes & Kitties** and live **Kamige Maker** stories, you can move the plot along with **Act or speak**. You get more varied conversation starters and follow-ups, and live scenes offer skill checks when the usual actions run out.
+- English captions are tidied up: spelling slips are gone, and texts name buttons and settings as they are called now, such as **Manage chat files** and **Rebuild chat index**. The translations follow.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -566,9 +569,14 @@
 - PR #1420 (2026-12-30) `feat(settings): give Chat images a native Neconyan window`
 - PR #1421 (2026-12-30) `fix(i18n): correct the French interface wording`
 - PR #1422 (2026-12-30) `test(agents): count the tracker kit from its own list`
+- PR #1423 (2027-01-01) `fix(i18n): correct about 100 English captions`
 - PR #1424 (2026-12-31) `fix(boxes-and-kitties): repair saves, art switches and NPCs`
 - PR #1425 (2026-12-31) `fix(bk): preserve npc identity when models add prefixes`
 - PR #1426 (2026-12-31) `fix(kamige): recover repeated Maker choices`
+- PR #1427 (2027-01-01) `fix(character-colors): apply startup record before pending saves`
+- PR #1428 (2027-01-01) `test(settings): keep search checks independent of saved drawer state`
+- PR #1429 (2027-01-01) `test(settings): cover kittyless highlight with an open import drawer`
+- PR #1430 (2027-01-01) `fix(boxes-and-kitties): let typed actions move the story forward`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

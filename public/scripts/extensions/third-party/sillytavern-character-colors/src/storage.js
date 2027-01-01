@@ -1066,6 +1066,14 @@ function hasPendingLocalAutoSyncWork() {
         || storageOperationActive || hasPendingColorStateActivity();
 }
 
+// Activation can queue an ordinary module save just before initAutoSync runs.
+// Only that save may skip deferral; storage operations, debounced writes and
+// pending colour-state edits must keep the startup record deferred.
+function hasOnlyPendingSettingsSaveWork() {
+    return !moduleSettingsDebounceTimer && !storageOperationActive && !hasPendingColorStateActivity()
+        && (ordinaryModuleSaveQueued || moduleSettingsPersistenceActive || moduleSettingsPersistenceQueued > 0);
+}
+
 function flushPendingColorStateActivity() {
     if (!hasPendingColorStateActivity()) return false;
     moduleSettingsActivityEpoch++;
@@ -1509,6 +1517,7 @@ export function applyAutoSyncRecord(record, {
     serverVerified = false,
     request = undefined,
     activityEpoch = undefined,
+    deferWhilePending = true,
 } = {}) {
     if (unsupportedSchemaVersionResult(record, { moduleRecord: true })) {
         setAutoSyncError('The saved colour data is from a newer version of this extension.');
@@ -1519,7 +1528,7 @@ export function applyAutoSyncRecord(record, {
         || (activityEpoch !== undefined && activityEpoch !== moduleSettingsActivityEpoch)) {
         return 'superseded';
     }
-    if (hasPendingLocalAutoSyncWork()) {
+    if (deferWhilePending && hasPendingLocalAutoSyncWork()) {
         const options = { force, serverVerified, request, activityEpoch };
         if (shouldReplaceDeferredAutoSync(record, options)) {
             deferredAutoSyncApplication = { record: cloneJsonValue(record), options };
@@ -5534,7 +5543,13 @@ export function initAutoSync() {
     const hadLegacyPreference = getLegacyLocalStorageValue(LEGACY_AUTO_SYNC_ENABLED_KEY) !== null;
     const record = getAutoSyncRecord(true);
     applyStoredSettingsSnapshot(readStoredGlobalSettings(record), { includeColorSchemaVersion: false });
-    applyAutoSyncRecord(record, { force: true });
+    // Activation can queue a migration save just before this runs. Applying the
+    // local startup record immediately keeps it from landing after later edits.
+    // Other pending work keeps its normal deferral.
+    const disposition = applyAutoSyncRecord(record, {
+        force: true,
+        deferWhilePending: !hasOnlyPendingSettingsSaveWork(),
+    });
     cleanupLegacyAutoSyncPreference();
 
     if (autoSyncEnabled && (hadLegacyPreference || !record.timestamp || !hasAutoSyncSettingsPayload(record))) {
@@ -5545,6 +5560,7 @@ export function initAutoSync() {
         startAutoSyncPolling();
         void pollAutoSyncServer();
     }
+    return disposition;
 }
 
 function readSeededRegexRuleIds(record) {

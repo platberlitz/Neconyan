@@ -413,7 +413,7 @@ test('Server Memory and Thumbnails allow cross-card saves while preserving Thumb
     const memoryCard = panel.locator('#sb-server-memory-card');
     const memorySelect = panel.locator('#sb-server-memory-select');
     const memorySave = panel.locator('#sb-server-memory-save');
-    const thumbSave = panel.getByRole('button', { name: 'Save thumbnails', exact: true });
+    const thumbSave = panel.getByRole('button', { name: 'Save thumbnail settings', exact: true });
     const configEditor = panel.locator('textarea.sb-server-config-editor');
     const configSave = panel.getByRole('button', { name: 'Save config', exact: true });
 

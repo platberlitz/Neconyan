@@ -88,9 +88,9 @@ describe('A main character invited into Kneading You', () => {
                     said.push([topic, source, text]);
                 }
                 assert.deepEqual(said, connected
-                    ? [['ask-here', 'model', REPLY], ['banter-cats', 'model', REPLY]]
+                    ? [['ask-here', 'model', REPLY], ['banter-need', 'model', REPLY]]
                     : [['ask-here', 'gist', 'Mira goes over what the two of you have seen so far.'],
-                        ['banter-cats', 'gist', 'Mira gives you a long look. \'That depends entirely on the cat.\'']]);
+                        ['banter-need', 'gist', '\'A quiet week,\' Mira says. \'It will not get one.\'']]);
                 const leave = state.choices.offered.find(card => card.kind === 'leave' || card.line?.topic === 'leave');
                 return await choose(server, id, state, leave.id);
             });

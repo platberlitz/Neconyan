@@ -649,7 +649,7 @@ export function createTaroGuide({ root, deps = {} }) {
 
         const paused = deps.isGloballyPaused?.();
         const pausedLine = paused
-            ? element('p', 'ica--taro-guide-paused', t`Agents are paused at the top of Manage agents. Your picks will be saved, but they will not run until you turn Agents On.`)
+            ? element('p', 'ica--taro-guide-paused', t`Agents are paused at the top of My agents. Your picks will be saved, but they will not run until you turn Agents On.`)
             : null;
         const blocked = blockedReason();
         const blockedLine = blocked

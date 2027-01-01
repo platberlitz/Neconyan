@@ -4730,7 +4730,7 @@ async function onDeleteGroupClick() {
 
     const id = openGroupId;
     const move = await confirmDelete({
-        today: () => Popup.show.confirm(t`Delete the group?`, '<p>' + t`This will also delete all your chats with that group. If you want to delete a single conversation, select a "View past chats" option in the lower left menu.` + '</p>'),
+        today: () => Popup.show.confirm(t`Delete the group?`, '<p>' + t`This will also delete all your chats with that group. To delete a single conversation, choose 'Manage chat files' in the menu at the lower left.` + '</p>'),
         ask: { title: t`Move this group to the Litterbox?`, lines: [t`Its chats go with it.`], count: 2, gone: { kind: 'group', label: groups.find(group => group.id == id)?.name } },
     });
     if (move) {
