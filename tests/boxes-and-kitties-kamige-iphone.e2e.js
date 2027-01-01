@@ -255,8 +255,8 @@ async function chooseRoute(app, page, show) {
     await expect(page.locator(ACTIVE_CHOICES)).toContainText('This choice decides whose story you follow.');
     await expect(page.locator(ANSWER)).toHaveCount(4);
     await show('route');
-    await allInReach(page, page.locator(ANSWER));
     await lastLineClear(page);
+    await allInReach(page, page.locator(ANSWER));
     await follow(page, async () => {
         const toby = page.locator(ANSWER).filter({ hasText: 'Toby' });
         await goToChoice(page, toby, true);
