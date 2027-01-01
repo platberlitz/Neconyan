@@ -56,6 +56,7 @@ for (const phone of [false, true]) {
             if (phone) await installIPhoneSafari(context, { standalone: true });
             const page = await context.newPage();
             await openNotes(page, viewport);
+            await expect.poll(() => page.evaluate(async () => (await import('/scripts/notebooks/notes-app.js')).notesApp().state.notebookId || '')).not.toBe('');
             const notebookId = await page.evaluate(async () => (await import('/scripts/notebooks/notes-app.js')).notesApp().state.notebookId);
             const created = await notesApi(page, '/notes/create', { notebookId, operationId: `browser:${randomUUID()}`, title: `Button colours ${randomUUID()}`, text: '# Colours\n\nA saved note.' });
             expect(created.status).toBe('success');
