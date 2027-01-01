@@ -31,7 +31,7 @@ const borderContrast = page => page.evaluate(() => {
         const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map(value => (value / 255 <= 0.03928 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    const style = getComputedStyle(document.querySelector('.bk-page--choices[data-bk-active="true"] .bk-plaque-plain') ?? document.querySelector('.bk-page--choices .bk-plaque-plain'));
+    const style = getComputedStyle(document.querySelector('.bk-page--choices[data-bk-active="true"] .bk-plaque-plain'));
     const [dark, light] = [paint('black', style.backgroundColor), paint('black', style.backgroundColor, style.borderTopColor)].sort((a, b) => a - b);
     return (light + 0.05) / (dark + 0.05);
 });
@@ -170,10 +170,13 @@ for (const phone of [true, false]) {
         await expect(at('.bk-hearing')).toContainText('She squeezed my hand.');
         await expect(at('.bk-hearing-present')).toHaveCount(0);
         await shot('won');
+        const plain = page.locator(`${ROOT} .bk-page--choices .bk-plaque-plain`).first();
         for (const theme of ['Neconyan Calico', 'Neconyan Calico Dark']) {
             await useTheme(page, theme);
             for (const [name, accent] of [['default', null], ['Mint Glass', 'rgba(110,231,183,1)'], ['Plum Wine', 'rgba(126,34,206,1)']]) {
                 if (accent) await useAccent(page, accent);
+                await settleCssTransitions(page);
+                await goToChoice(page, plain, phone);
                 await settleCssTransitions(page);
                 await expect.poll(() => borderContrast(page), { message: `${theme}, ${name}: the card's border` }).toBeGreaterThanOrEqual(3);
                 console.info('BORDER', size, theme, name, (await borderContrast(page)).toFixed(2));

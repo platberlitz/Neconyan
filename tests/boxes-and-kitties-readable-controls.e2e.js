@@ -286,10 +286,17 @@ test('More below never hides words that fit without it on a phone', async ({ app
             more.style.display = 'none';
             const without = over();
             more.style.display = '';
-            return { height: innerHeight, shown, needed, without };
+            const clipped = [...open.querySelectorAll('*')].filter((node) => {
+                const style = getComputedStyle(node);
+                if (style.display === 'none' || style.visibility === 'hidden') return false;
+                const clipsY = ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowY);
+                const clipsX = ['auto', 'scroll', 'hidden', 'clip'].includes(style.overflowX);
+                return (clipsY && node.scrollHeight > node.clientHeight + 1) || (clipsX && node.scrollWidth > node.clientWidth + 1);
+            }).map(node => node.className || node.tagName).slice(0, 4);
+            return { height: innerHeight, shown, needed, without, sideways: open.scrollWidth > open.clientWidth + 1, clipped };
         }));
     }
-    expect(seen.every(row => !row.needed && !row.without), 'every page fits without More below').toBe(true);
+    expect(seen.every(row => !row.needed && !row.without && !row.sideways && !row.clipped.length), 'every page fits without clipping or More below').toBe(true);
     expect(seen.at(-1).shown, 'and the button is hidden on a high screen').toBe(false);
     expect(seen.filter(row => row.shown || row.shown !== row.without || row.needed !== row.shown)).toEqual([]);
 });
@@ -306,12 +313,12 @@ test('More below keeps the focus of the keyboard while it stays', async ({ app }
         await settleCssTransitions(page);
         for (let frame = 0; frame < 3; frame += 1) await settle(page);
     };
-    await page.setViewportSize({ width: 1280, height: 420 });
+    await page.setViewportSize({ width: 1280, height: 260 });
     await rest();
     await expect(more).toBeVisible();
     await page.keyboard.press('Tab');
     const cases = {
-        'the window changes': () => page.setViewportSize({ width: 1280, height: 410 }),
+        'the window changes': () => page.setViewportSize({ width: 1280, height: 250 }),
         'words are added': () => open.evaluate(node => { node.append(Object.assign(document.createElement('p'), { textContent: 'More words.' })); }),
         'the page is scrolled and brought back': async () => {
             await open.evaluate(node => { node.scrollTop = 40; });
@@ -338,6 +345,45 @@ test('More below keeps the focus of the keyboard while it stays', async ({ app }
     }
     const kept = { shown: true, focused: true, lost: 0, ring: true, top: 0 };
     expect(seen).toEqual(Object.fromEntries(Object.keys(cases).map(name => [name, kept])));
+});
+
+test('phones turn pages with the keyboard and keep the focus on the pager', async ({ app }) => {
+    test.setTimeout(240000);
+    const { page } = await openAccount(app, { phone: true });
+    await openKamige(page);
+    await beginStory(page, 'Kneading You', true);
+    await closeStageCard(page, true);
+    const pager = page.locator(`${ROOT} .bk-story-pager`);
+    const track = pager.locator('.bk-pages');
+    const prev = pager.locator('.bk-pager-prev');
+    const next = pager.locator('.bk-pager-next');
+    const activeIndex = () => pager.locator('.bk-page').evaluateAll(nodes => nodes.findIndex(node => node.dataset.bkActive === 'true'));
+    const pages = await pager.locator('.bk-page').count();
+    expect(pages, 'the story goes on over more than one page').toBeGreaterThan(1);
+    expect(await activeIndex(), 'a fresh story opens on its first page').toBe(0);
+    await expect(prev).toBeDisabled();
+    await next.focus();
+    await expect(next).toBeFocused();
+    for (let index = 1; index < pages; index += 1) {
+        await page.keyboard.press('Enter');
+        await settle(page);
+        expect(await activeIndex(), `page ${index + 1} of ${pages}`).toBe(index);
+        // eslint-disable-next-line playwright/no-conditional-in-test
+        if (index < pages - 1) await expect(next, 'Next keeps focus while it can go on').toBeFocused();
+    }
+    await expect(next).toBeDisabled();
+    await expect(track, 'focus stays on the pager when Next disables').toBeFocused();
+    await prev.focus();
+    await expect(prev).toBeFocused();
+    for (let index = pages - 2; index >= 0; index -= 1) {
+        await page.keyboard.press(index === pages - 2 ? 'Space' : 'Enter');
+        await settle(page);
+        expect(await activeIndex(), `back to page ${index + 1}`).toBe(index);
+        // eslint-disable-next-line playwright/no-conditional-in-test
+        if (index > 0) await expect(prev, 'Previous keeps focus while it can go on').toBeFocused();
+    }
+    await expect(prev).toBeDisabled();
+    await expect(track, 'focus stays on the pager when Previous disables').toBeFocused();
 });
 
 test('nothing can push the story out of its frame on a desktop', async ({ app }) => {

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { expect, webkit } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { IPHONE_SAFARI_CONTEXT, applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js';
-import { ROOT, beginCampaign, findEncounter, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, findEncounter, goToChoicesPage, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 test.describe.configure({ mode: 'serial' });
 
@@ -533,11 +533,14 @@ async function runLateRollCardCheck(app, { phone }) {
         const reading = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
         let place;
         if (phone) {
-            // Phones turn pages instead of scrolling them: mark the page being read and remember its place.
+            // Phones turn pages instead of scrolling them: open a later page, then mark the page being read and remember its place.
+            await goToChoicesPage(page, true);
+            await settleFrames(page, 4);
             place = await reading.evaluate((el) => {
                 el.dataset.lateCardProbe = 'kept';
                 return { index: [...el.parentElement.children].indexOf(el), text: el.innerText };
             });
+            expect(place.index, 'a page after the start is open').toBeGreaterThan(0);
             expect(place.text.length).toBeGreaterThan(0);
         } else {
             place = await reading.evaluate((el) => {

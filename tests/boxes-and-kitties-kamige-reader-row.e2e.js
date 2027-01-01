@@ -26,9 +26,35 @@ const measure = (page, extra) => page.evaluate(shown => {
     for (const row of document.querySelectorAll('#bk-root .bk-reader, #bk-root .bk-story-pager .bk-pager-bar')) {
         const frame = row.getBoundingClientRect();
         const seen = [];
+        if (row.matches('.bk-pager-bar')) {
+            const choices = row.querySelectorAll('.bk-to-choices-btn');
+            if (choices.length !== 1) problems.push('Choices: expected one control in the page bar');
+            else {
+                const choicesBox = choices[0].getBoundingClientRect();
+                const choicesStyle = getComputedStyle(choices[0]);
+                const isPhone = document.querySelector('#bk-root').dataset.bkDevice === 'phone';
+                if (isPhone) {
+                    if (choices[0].hidden || choicesStyle.visibility !== 'hidden' || choicesBox.width <= 0) problems.push('Choices: kept out of sight while holding its place on a phone');
+                } else if (!choices[0].hidden) problems.push('Choices: hidden on its own page on a desktop');
+            }
+        }
+        if (row.matches('.bk-pager-bar')) {
+            const moreButton = row.querySelector('.bk-more-below');
+            if (!shown) {
+                if (!moreButton || !moreButton.hidden) problems.push('More below: should be hidden when not needed');
+            } else if (!moreButton || moreButton.hidden) {
+                problems.push('More below: should be shown when extra controls are measured');
+            }
+        }
         for (const button of row.querySelectorAll('button')) {
+            if (button.classList.contains('bk-to-choices-btn')) continue;
+            if (!shown && button.classList.contains('bk-more-below')) continue;
             const box = button.getBoundingClientRect();
-            if (!box.width || getComputedStyle(button).visibility === 'hidden') continue;
+            const style = getComputedStyle(button);
+            if (button.hidden || !box.width || style.visibility === 'hidden') {
+                problems.push(`${button.textContent.trim() || 'button'}: hidden control in ${row.className || 'its row'}`);
+                continue;
+            }
             const name = `${button.textContent.trim()} (${Math.round(box.width)} px)`;
             const words = document.createRange();
             words.selectNodeContents(button);

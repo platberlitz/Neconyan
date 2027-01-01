@@ -84,27 +84,44 @@ test('the row under a tall story page stays clear of the tabs on a phone', async
         expect(tall, `${layout}, open`).toMatchObject({ rowPastTabs: 0, scrolls: false });
         expect(tall.gapAboveRow, `${layout}, opened page clear of row`).toBeGreaterThanOrEqual(0);
         expect(await layoutProblems(page), layout).toEqual([]);
-        const openedPages = await page.locator(`${ROOT} .bk-story-pager .bk-page`).count();
+        const pages = page.locator(`${ROOT} .bk-story-pager .bk-page`);
+        const openedPages = await pages.count();
         expect(openedPages, `${layout}, opened ruling goes on over further pages`).toBeGreaterThan(closedPages);
+        const activeIndex = () => pages.evaluateAll(nodes => nodes.findIndex(node => node.dataset.bkActive === 'true'));
+        expect(await activeIndex(), `${layout}, opens on the first page`).toBe(0);
+        const lastRuling = page.locator(`${ROOT} .bk-story-pager .bk-ruling, ${ROOT} .bk-story-pager .bk-ruling-more`).last();
+        const lastRulingPage = await lastRuling.evaluate(node => [...node.closest('.bk-story-pager').querySelectorAll('.bk-page')].indexOf(node.closest('.bk-page')));
+        const lastText = await lastRuling.evaluate(node => node.innerText.trim().split(/\n+/).map(line => line.trim()).filter(Boolean).at(-1));
+        expect(lastText.length, `${layout}, last ruling text is known`).toBeGreaterThan(0);
+        expect(lastRulingPage, `${layout}, last ruling page is in the pager`).toBeGreaterThanOrEqual(0);
         const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
-        let pagesRead = 0;
-        let sawRuling = false;
-        for (;;) {
+        const prev = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+        let lastGap = null;
+        for (let index = 0; index < openedPages; index += 1) {
+            expect(await activeIndex(), `${layout}, page ${index + 1} of ${openedPages}`).toBe(index);
             const current = await measure(page);
-            expect(current, `${layout}, page ${pagesRead + 1}`).toMatchObject({ rowPastTabs: 0, scrolls: false });
-            expect(current.gapAboveRow, `${layout}, page ${pagesRead + 1} clear of row`).toBeGreaterThanOrEqual(0);
-            expect(await layoutProblems(page), `${layout}, page ${pagesRead + 1}`).toEqual([]);
+            expect(current, `${layout}, page ${index + 1}`).toMatchObject({ rowPastTabs: 0, scrolls: false });
+            expect(current.gapAboveRow, `${layout}, page ${index + 1} clear of row`).toBeGreaterThanOrEqual(0);
+            expect(await layoutProblems(page), `${layout}, page ${index + 1}`).toEqual([]);
             // eslint-disable-next-line playwright/no-conditional-in-test
-            if (await page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true'] .bk-ruling, ${ROOT} .bk-story-pager .bk-page[data-bk-active='true'] .bk-ruling-more`).count()) sawRuling = true;
-            pagesRead += 1;
+            if (index === lastRulingPage) {
+                await expect(lastRuling, `${layout}, actual last ruling text is visible`).toBeVisible();
+                await expect(page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`), `${layout}, last ruling text is on the page being read`).toContainText(lastText);
+                expect(current.gapAboveRow, `${layout}, last ruling page sits tight above the row`).toBeLessThanOrEqual(short.gapAboveRow + 1);
+                lastGap = current.gapAboveRow;
+            }
             // eslint-disable-next-line playwright/no-conditional-in-test
-            if (await next.isDisabled()) break;
-            await press(page, next, true);
-            await settle(page);
+            if (index < openedPages - 1) {
+                await expect(next, `${layout}, Next before the last page`).toBeEnabled();
+                await press(page, next, true);
+                await settle(page);
+                expect(await activeIndex(), `${layout}, Next moves forward one page`).toBe(index + 1);
+            }
         }
-        expect(pagesRead, `${layout}, every page was read`).toBe(openedPages);
-        expect(sawRuling, `${layout}, ruled pages were reached`).toBe(true);
-        await expect(page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`)).toBeEnabled();
+        expect(lastGap, `${layout}, last ruling page was read`).not.toBeNull();
+        expect(await activeIndex(), `${layout}, last page is open`).toBe(openedPages - 1);
+        await expect(next, `${layout}, no page after the last`).toBeDisabled();
+        await expect(prev).toBeEnabled();
         await toFirstPage(page);
     }
 });
