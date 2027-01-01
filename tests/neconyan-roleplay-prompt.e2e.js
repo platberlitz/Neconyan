@@ -153,7 +153,7 @@ for (const phone of [false, true]) {
             { timeout: 60000 }).toBe(1);
         const messages = app.provider.calls.find(call => call.messages?.some(message => message.content === 'Fixture prompt question')).messages;
         expect(messages.map(message => message.content)).toEqual([
-            'Before fixture history', 'Main fixture instruction', 'Hello.', 'Near fixture depth', 'Far fixture depth',
+            'Before fixture history', '<director_main_prompt>\nMain fixture instruction\n</director_main_prompt>', 'Hello.', 'Near fixture depth', 'Far fixture depth',
             'Fixture prompt question', 'Remember fixture rain', 'After fixture history',
         ]);
         expect(messages[0].role).toBe('assistant');
