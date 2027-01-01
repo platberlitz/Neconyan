@@ -13,6 +13,7 @@ test.describe.configure({ mode: 'serial' });
 const FIELDS = ['title', 'pitch', 'genre', 'secondaryGenre', 'length', 'recommendedTier', 'intensity',
     'setting', 'playerRole', 'objective', 'threat', 'notes', 'places', 'people'];
 const DENIED = 'Incorrect API key provided (fixture-401)';
+const REDACTED = 'Incorrect API key provided [redacted]';
 const REPLIES = {
     title: 'The Ferryman\'s Register',
     genre: 'wuxia',
@@ -108,7 +109,7 @@ for (const device of ['phone', 'desktop']) {
         try {
             await press(page, editor.locator('[data-bk-generate-field=\'threat\']'), phone);
             const alert = editor.locator('.bk-scn-gen [role=\'alert\']');
-            await expect(alert).toContainText(DENIED);
+            await expect(alert).toContainText(REDACTED);
             const threatHost = editor.locator('.bk-scn-gen').filter({ has: page.locator('[role=\'alert\']') });
             await expect(threatHost.getByRole('button', { name: 'Retry' })).toBeVisible();
             await threatHost.scrollIntoViewIfNeeded();
