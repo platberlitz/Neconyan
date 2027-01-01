@@ -21,6 +21,7 @@ import { kamigeWorld, playKamige, press } from './boxes-and-kitties-kamige-fixtu
 import { player } from './boxes-and-kitties-kamige-reader.js';
 import { beginStored, openRun } from './boxes-and-kitties-kamige-stored.js';
 import { AT, makeAccount } from './boxes-and-kitties-store-fixture.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 const KEY = 'test-scenario';
 const read = (run, { until, steps = 600 } = {}) => {
@@ -427,6 +428,8 @@ describe('Saving and loading a kamige', () => {
                 loaded: run, events, game: run.game, at: AT, orchestration: 'swift',
                 binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
                 generate: async ({ stepNamespace, messages }) => {
+                    const live = liveChoiceText({ stepNamespace, messages });
+                    if (live !== null) return { text: live, model: 'mock' };
                     if (stepNamespace.endsWith(':narration')) {
                         prompts.push(messages.map(message => message.content).join('\n'));
                     }

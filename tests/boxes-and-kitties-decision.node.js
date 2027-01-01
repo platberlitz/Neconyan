@@ -322,6 +322,8 @@ const CHOICE_LINES = [
     ' sneak | difficult | high | harm, exposure | progress | Slip along the rafters above the harbour office',
     '2 | persuade | normal | medium | relationship | ally | Ask Ada Marsh for safe passage | ada',
     '3 | lore | easy | low | time | info | Read the old tide tables pinned to the wall',
+    '4 | notice | standard | low | time | info | Check the quay pilings for a hidden mooring line',
+    '5 | tinker | standard | medium | time | loot | Test the rusted brass latch beside the harbour steps',
 ].join('\n');
 
 function stepOf(request) {
@@ -349,6 +351,7 @@ test('J3: a failed hard question earns one rewrite, which is checked again', asy
     let asked = 0;
     const { calls, decision } = fakeDecision({
         score: (question, state) => {
+            if (state.includes('CHOICES')) return 0.95;
             if (!isOutcomeQuestion(question)) return 0.05;
             asked += 1;
             return state.includes('unsoftened') ? 0.95 : 0.1;
@@ -399,7 +402,7 @@ test('J3 and J4: off, a time-out or an unsure model leave the narration and card
     }
 });
 
-test('J4: a card that cannot be attempted here is dropped, and the set is topped up and sealed by code', async () => {
+test('J4: a card that cannot be attempted here is dropped, and the surviving model cards are sealed without stock top-up', async () => {
     const { game, template, loaded } = pendingTurn();
     const plainModel = scriptedModel();
     const plain = await narrateJobEvents({ loaded, events: template, binding: plainModel.binding, generate: plainModel.generate, game, at: game.at });
@@ -420,9 +423,9 @@ test('J4: a card that cannot be attempted here is dropped, and the set is topped
     assert.ok(j4, 'J4 was asked');
     assert.equal(Object.keys(j4.body.questions).length, before.choices.filter(choice => choice.source === 'model').length + 1, 'one per model card, one for the set');
     assert.ok(!offered.choices.some(choice => /tide tables/.test(choice.text)), 'the failing card is gone');
-    assert.equal(offered.choices.length, before.choices.length, 'topped up to a full set');
+    assert.equal(offered.choices.length, before.choices.length - 1, 'keeps surviving model cards without silent stock top-up');
     assert.equal(offered.source, 'model');
-    assert.deepEqual(offered.choices.map(choice => choice.id), before.choices.map(choice => choice.id));
+    assert.ok(offered.choices.every(choice => choice.source === 'model'), 'every remaining card is model-written');
     assert.deepEqual(validateChoiceSet(offered.choices, { tierId: game.tierId, fatePerSet: 1 }), []);
     assert.ok(offered.choices.every(choice => Number.isInteger(choice.target) && choice.sealed), 'every card is sealed by code');
 });

@@ -25,6 +25,7 @@ import { testing } from '../src/boxes-and-kitties/service.js';
 import { setConfigFilePath } from '../src/util.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
@@ -64,6 +65,8 @@ function narrate(t, room = () => FEED) {
         generate: async request => {
             const step = stepOf(request);
             calls.push({ step, request });
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             return { text: step === 'chatroom' ? await room(request) : storyReply(step), model: 'mock' };
         },
     });
@@ -490,14 +493,33 @@ test('an older campaign reads unchanged with no chatroom.json, and its room can 
     fs.cpSync(PART1, server.root, { recursive: true });
     const dir = campaignDir(server.root, PART1_ID);
     const files = () => Object.fromEntries(fs.readdirSync(dir).sort().map(name => [name, digest(path.join(dir, name))]));
+    const settingsBefore = (await call(server, 'GET', '/settings')).data;
+    assert.equal((await call(server, 'PUT', '/settings', { revision: settingsBefore.revision, patch: { narrator: { kind: 'none' } } })).status, 200);
+    testing.setNarrator(null);
     const before = files();
     assert.equal((await viewOf(server, PART1_ID)).chatroom, undefined);
     const room = await roomOf(server, PART1_ID);
     assert.deepEqual([room.enabled, room.revision, room.style, room.feeds, room.readOnly, room.status], [false, 0, 'in-world', [], false, { state: 'idle', canRetry: false }]);
     assert.equal(room.styles.length, 9);
-    assert.deepEqual(files(), before, 'reading writes nothing');
+    assert.deepEqual(files(), before, 'offline reading writes nothing');
     await turnOn(server, PART1_ID);
-    assert.deepEqual({ ...files(), 'chatroom.json': undefined }, { ...before, 'chatroom.json': undefined }, 'only the room\'s own file is added');
+    const afterRoom = files();
+    assert.deepEqual({ ...afterRoom, 'chatroom.json': undefined }, { ...before, 'chatroom.json': undefined }, 'only the room\'s own file is added offline');
+
+    // Online: reading an older save missing live choices upgrades choices once without touching unrelated files, and subsequent reads are byte-stable.
+    const settingsOffline = (await call(server, 'GET', '/settings')).data;
+    assert.equal((await call(server, 'PUT', '/settings', { revision: settingsOffline.revision, patch: { narrator: { kind: 'profile', profileId: 'mock-story' } } })).status, 200);
+    const onlineModel = narrate(t);
+    const upgraded = await viewOf(server, PART1_ID);
+    assert.equal(upgraded.state.choices.live?.source, 'model');
+    assert.equal(onlineModel.calls.length, 1, 'exactly one live-choice upgrade call on first online read');
+    const afterUpgrade = files();
+    for (const untouched of ['campaign.json', 'chatroom.json', 'powers.json', 'secret.json', 'world.json']) {
+        assert.equal(afterUpgrade[untouched], afterRoom[untouched], `${untouched} stays untouched on live-choice upgrade`);
+    }
+    await viewOf(server, PART1_ID);
+    assert.equal(onlineModel.calls.length, 1, 'subsequent online read makes no duplicate LLM call');
+    assert.deepEqual(files(), afterUpgrade, 'subsequent online read writes nothing');
 
     testing.setNarrator(null);
     const ironcat = await begin(server, { tier: 'ironcat' });

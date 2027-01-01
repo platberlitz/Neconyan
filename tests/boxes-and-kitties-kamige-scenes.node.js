@@ -11,6 +11,7 @@ import { softScenePatch, validateSoftDiff } from '../src/boxes-and-kitties/soft-
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
 import { commit } from './boxes-and-kitties-play-harness.js';
 import { cardsOf, kamigeWorld, newKamige, nextChapter, playKamige, press, SCENES_PER_CHAPTER } from './boxes-and-kitties-kamige-fixture.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 const kinds = state => cardsOf(state).map(card => card.kind);
 const inTalk = state => Boolean(state.adventure.talk);
@@ -190,32 +191,33 @@ describe('Kamige scenes', () => {
         assert.ok(play.state.choices.offered.length >= 2);
     });
 
-    it('never lets a model write the cards of a scene', async () => {
+    it('writes live scene cards online while keeping scene offers deterministic offline', async () => {
         const play = newKamige();
         const { game } = play;
         const locked = play.step(play.state, tm.choose(play.state, game, { seq: play.state.seq, choiceId: play.state.choices.offered[0].id }).events);
         const events = tm.turnJob(locked, game).events;
         const offer = events.find(event => event.type === 'choices.offered');
         assert.equal(offer.data.source, 'scene');
-        const narrate = async batch => {
-            const asked = [];
-            const generate = async request => {
-                asked.push(String(request.stepNamespace).split(':').at(-1));
-                return { text: 'The lamps burn low and nobody speaks for a while.', model: 'mock' };
-            };
-            const loaded = { campaign: { id: game.campaignId, frozen: {} }, world: game.world, state: locked };
-            const out = await narrateJobEvents({ loaded, events: batch, binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' }, generate, game, at: game.at });
-            return { asked, offered: out.events.find(event => event.type === 'choices.offered').data };
+        const loaded = { campaign: { id: game.campaignId, frozen: {} }, world: game.world, state: locked };
+
+        // Offline: deterministic scene cards remain unchanged with zero model calls.
+        const offline = await narrateJobEvents({ loaded, events, game, at: game.at });
+        assert.deepEqual(offline.events.find(event => event.type === 'choices.offered').data, offer.data);
+
+        // Online: scene choices are written live by the model while preserving scene rules.
+        const asked = [];
+        const generate = async request => {
+            const ns = String(request.stepNamespace);
+            asked.push(ns);
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
+            return { text: 'The lamps burn low along the wet quay. Nobody speaks while the tide settles against the pilings.', model: 'mock' };
         };
-
-        const scene = await narrate(events);
-        assert.ok(scene.asked.includes('narration'), 'the turn itself is still told by the model');
-        assert.ok(!scene.asked.includes('choices'));
-        assert.deepEqual(scene.offered, offer.data);
-
-        // The same offer under an ordinary label does ask, so the check above can fail.
-        const ordinary = await narrate(events.map(event => event === offer ? { ...event, data: { ...event.data, source: 'template' } } : event));
-        assert.ok(ordinary.asked.includes('choices'));
+        const online = await narrateJobEvents({ loaded, events, binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' }, generate, game, at: game.at });
+        assert.ok(asked.some(ns => ns.endsWith(':narration')), 'the turn itself is still told by the model');
+        assert.ok(asked.some(ns => ns.includes(':scene:') || ns.includes('bk-reword:')), 'scene offer uses live LLM choice generation');
+        const offered = online.events.find(event => event.type === 'choices.offered').data;
+        assert.equal(offered.live?.source, 'model');
     });
 
     it('keeps the people and the place of the scene whatever a model reports', async () => {
@@ -243,7 +245,7 @@ describe('Kamige scenes', () => {
                 loaded: { campaign: { id: game.campaignId, frozen: {} }, world: game.world, state: locked },
                 events: template,
                 binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
-                generate: async request => {
+                generate: async request => { const live = liveChoiceText(request); if (live !== null) return { text: live, model: 'mock' };
                     const step = String(request.stepNamespace).split(':').at(-1);
                     steps.push(step);
                     return { text: step.startsWith('scene') ? report(elsewhere) : 'The quay creaks under your boots and the gulls watch you go.', model: 'mock' };
@@ -257,7 +259,8 @@ describe('Kamige scenes', () => {
             assert.equal(told.scene.location, chart.place);
             assert.deepEqual(told.scene.npcsPresent, chart.present);
             assert.equal(told.scene.artCue?.mood, 'tense', `${orchestration}: the report itself was read`);
-            assert.deepEqual(cardsOf(told), cardsOf(plain), `${orchestration}: the same cards are on offer`);
+            assert.equal(told.choices.live?.source, 'model', `${orchestration}: live scene choices were written`);
+            assert.ok(told.choices.offered.some(card => card.id === plain.choices.offered[0]?.id), `${orchestration}: the authored scene card stays on offer`);
             assert.ok(told.choices.talks.length, 'the person the scene needs can still be spoken to');
         }
         const raw = { sceneTitle: 'An Empty Quay', location: elsewhere, npcsPresent: [] };

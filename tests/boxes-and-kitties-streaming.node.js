@@ -27,6 +27,7 @@ import {
 import { readCheckpoint } from '../src/boxes-and-kitties/store/checkpoints.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { combinePieceLines } from '../src/boxes-and-kitties/modules/story-pieces.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 function makeTempAccount(t, prefix = 'neconyan-bk-stream-') {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -179,6 +180,8 @@ test('runBkModelStep passes stream=true with BK_OUTPUT_FLOOR and calls onStreamR
     });
 
     const generate = async request => {
+        const live = liveChoiceText(request);
+        if (live !== null) return { text: live, model: 'mock' };
         seenRequests.push(request);
         attempt += 1;
         assert.equal(request.stream, true);
@@ -222,6 +225,8 @@ test('single-stream default emits live clean beats without editors and never lea
         streamStory: true,
         storyCalls: 'single',
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             calls.push(request);
             const step = stepName(request);
             if (step === 'scene-plan') {
@@ -291,6 +296,8 @@ test('when Proofreader is active, provisional prose streams live and Proofreader
         streamStory: true,
         storyCalls: 'single',
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             const step = stepName(request);
             narrationCalls.push({ step, stream: Boolean(request.stream) });
             if (step === 'scene-plan') {
@@ -412,6 +419,8 @@ test('piece-by-piece storyCalls splits opening and turn narration and checkpoint
         streamStory: true,
         storyCalls: 'pieces',
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             const step = stepName(request);
             stepLog.push({ step, maxTokens: request.maxTokens });
             assert.ok(request.maxTokens >= BK_OUTPUT_FLOOR, `step ${step} clamped below BK_OUTPUT_FLOOR`);
@@ -486,6 +495,8 @@ test('cancelling and fencing a campaign aborts an active stream cleanly without 
         streamStory: true,
         storyCalls: 'single',
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             const step = stepName(request);
             if (step === 'opening') {
                 return { text: ' The lantern glows over the dry cellar threshold as the night begins.', model: 'mock' };

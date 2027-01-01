@@ -54,6 +54,7 @@ const STEPS = Object.freeze({
     talk: 'This talk reply',
     lead: 'This play lead',
     action: 'This action check',
+    choices: 'The next choices',
 });
 
 const FORMAT_RULE_LABELS = Object.freeze({
@@ -146,7 +147,7 @@ export function reasonText(reason, detail = '', retry = false, step = '') {
     }
     const lead = LEADS[reason] || LEADS.model_error;
     const said = why ? `${lead} (${why})` : lead;
-    if (retry) return [`${said}.`, 'Your roll stands.'].join(' ');
+    if (retry) return [`${said}.`, step === 'choices' ? 'Try again when ready.' : 'Your roll stands.'].join(' ');
     const fallback = STEP_FALLBACKS[step];
     if (fallback && reason !== 'offline_mode') {
         return !why && reason === 'context_too_small'
@@ -451,17 +452,17 @@ export const completedFallback = notice => Boolean(notice?.reason && !notice.ret
     && (notice.step === 'action' || notice.reason === 'checks_failed'));
 
 // `notice` is { step, reason } or null.
-export function storytellerNotice(notice, { onSettings, onRetry, onDismiss, retryBusy = false, label = '', text: wording = '' } = {}) {
+export function storytellerNotice(notice, { onSettings, onRetry, onDismiss, retryBusy = false, choicesRetry = false, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode' || notice.reason === 'opening_unkept') ? '' : (label || STEPS[notice.step] || 'This part');
     const fallback = STEP_FALLBACKS[notice.step]?.replace(/^so t/, 'T') ?? 'The house template told this part';
     const checksText = notice.reason === 'checks_failed'
-        ? `${describeChecksFailure(notice)} ${completedFallback(notice) ? fallback : 'Your roll stands'}.`
+        ? `${describeChecksFailure(notice)} ${completedFallback(notice) ? fallback : (notice.step === 'choices' ? 'Try again when ready' : 'Your roll stands')}.`
         : '';
     const text = wording || checksText || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
     const retryLabel = retryBusy
         ? 'Retrying...'
-        : (notice.step === 'battle' ? 'Retry narration' : notice.retry ? 'Retry' : 'Retry opening');
+        : (notice.step === 'battle' ? 'Retry narration' : (notice.retry || choicesRetry) ? 'Retry' : 'Retry opening');
     const more = h('button', {
         type: 'button', class: 'bk-storyteller-notice-more', 'aria-label': 'Read the whole notice', 'aria-expanded': 'false',
         onclick: () => {

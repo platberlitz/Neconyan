@@ -17,6 +17,7 @@ import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.j
 import { drawSurprise, surpriseOptions } from '../src/boxes-and-kitties/surprise.js';
 import { checkWorld } from '../src/boxes-and-kitties/worldgen/checks.js';
 import { runWorldgen, worldgenInput } from '../src/boxes-and-kitties/worldgen/run.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
@@ -219,6 +220,8 @@ test('custom world opening, turn and extraction requests keep the output floor a
     const world = fakeModel();
     const story = ' Lamps glow over the Grand Bazaar while Nahida waits beside the fountain, and a scholar in a green hood watches you from the steps of the House of Daena.';
     const generate = async request => {
+        const live = liveChoiceText(request);
+        if (live !== null) return { text: live, model: 'mock' };
         const task = request.messages.map(message => message.content).join('\n');
         if (Object.keys(SUMERU).some(marker => task.includes(marker))) return world.generate(request);
         requests.push(request);

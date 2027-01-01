@@ -170,6 +170,10 @@ const HANDLERS = {
         state.choices.source = data.source ?? 'template';
         state.choices.finale = !!data.finale;
         state.choices.offered = clone(data.choices);
+        if (data.live && typeof data.live === 'object') state.choices.live = clone(data.live);
+        else delete state.choices.live;
+        if (data.liveTopics && typeof data.liveTopics === 'object') state.choices.liveTopics = clone(data.liveTopics);
+        else delete state.choices.liveTopics;
         if (data.encounter) state.choices.encounter = clone(data.encounter);
         else delete state.choices.encounter;
         // Lead route cards ride beside the set, as the encounter card does.

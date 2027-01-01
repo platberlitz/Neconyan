@@ -14,6 +14,7 @@ import { baseContext } from '../src/boxes-and-kitties/prompts/context.js';
 import { compilePrompt } from '../src/boxes-and-kitties/prompts/compiler.js';
 import { houseVoicePolicy } from '../src/boxes-and-kitties/prompts/house-voice.js';
 import { renderVoiceSheet, VOICE_RENDER_CAP } from '../src/boxes-and-kitties/prompts/voice.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 // His Home card swears casually: '"Shit," Mecha-Kris mutters... "Did it again."' and
 // 'Running or lifting stuff? Fuck that.', with the card's other defining traits.
@@ -75,7 +76,11 @@ async function startServer(t, generate) {
         orchestration: 'off',
         streamStory: false,
         storyCalls: 'single',
-        generate,
+        generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
+            return generate(request);
+        },
     });
     t.after(async () => {
         server.closeAllConnections?.();

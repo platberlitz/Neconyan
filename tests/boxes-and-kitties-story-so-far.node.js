@@ -24,6 +24,7 @@ import { campaignDir } from '../src/boxes-and-kitties/store/paths.js';
 import { loadState, statePath } from '../src/boxes-and-kitties/store/state.js';
 import { foldTurns, needsStoryBackfill, storyTurnText } from '../src/boxes-and-kitties/store/story-so-far.js';
 import { makeAccount, newCampaign, playTurn } from './boxes-and-kitties-store-fixture.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 function playMany(root, id, state, shadowDir, count) {
     let next = state;
@@ -182,6 +183,8 @@ test('AI Story so far is strictly opt-in, sends full persona and played history 
         streamStory: false,
         storyCalls: 'single',
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             calls.push(request);
             if (stepOf(request) === 'summary') {
                 return { text: AI_SUMMARY, model: 'mock-story' };
@@ -330,6 +333,8 @@ test('AI Story so far guards busy, stale, aborted, failed, offline and ended sta
         streamStory: false,
         storyCalls: 'single',
         generate: async (request, options = {}) => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             if (stepOf(request) !== 'summary') return { text: mockNarrationReply(request), model: 'mock' };
             summaryCalls += 1;
             assert.equal(request.maxTokens, BK_OUTPUT_FLOOR, 'output floor >= 16,384 applies when profile limit is lower');

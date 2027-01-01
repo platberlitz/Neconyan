@@ -25,6 +25,7 @@ import { SCHEMAS } from '../src/endpoints/boxes-and-kitties.js';
 import { setConfigFilePath } from '../src/util.js';
 import { completeBuild } from './boxes-and-kitties-build-fixture.js';
 import { call, makeBuild, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
@@ -83,6 +84,8 @@ function narrate(t, room = () => FEED) {
         limits: { configured: 24576, context: 400000 },
         streamStory: false,
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             const step = stepOf(request);
             if (step === 'chatroom') rooms.push(request);
             return { text: step === 'chatroom' ? await room(request) : storyReply(step), model: 'mock' };
@@ -137,7 +140,7 @@ async function play(server, id, { idle = true } = {}) {
         await testing.idle();
         view = await viewOf(server, id);
     }
-    const card = view.state.choices.offered.find(choice => choice.risk !== 'deadly') ?? view.state.choices.offered[0];
+    const card = view.state.choices.offered.find(choice => choice.risk === 'low') ?? view.state.choices.offered.find(choice => choice.risk !== 'deadly') ?? view.state.choices.offered[0];
     assert.ok(card, `expected an offered choice (status=${view.state.status}, phase=${view.state.phase})`);
     await ok(call(server, 'POST', `/campaigns/${id}/choose`, { seq: view.state.seq, choiceId: card.id }), 202);
     if (idle) await testing.idle();
