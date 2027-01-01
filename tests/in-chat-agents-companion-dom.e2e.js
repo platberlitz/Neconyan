@@ -5,9 +5,10 @@ import { parse } from 'acorn';
 
 const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const companionPath = '../public/scripts/extensions/in-chat-agents/companion/';
-// A blob: module cannot resolve relative imports, so each one becomes the real companion file as a data: URL.
-const readCompanionModule = name => read(`${companionPath}${name}`).replace(/^(import .* from ')\.\/([^']+)(';)$/gm, (_, start, file, end) =>
-    `${start}data:text/javascript;base64,${Buffer.from(readCompanionModule(file)).toString('base64')}${end}`);
+// A blob: module cannot resolve relative imports, so each one becomes its real file, relative ones included.
+const inlineCompanionModule = url => readFileSync(url, 'utf8').replace(/^(import .* from ')(\.\.?\/[^']+)(';)$/gm, (_, start, specifier, end) =>
+    `${start}data:text/javascript;base64,${Buffer.from(inlineCompanionModule(new URL(specifier, url))).toString('base64')}${end}`);
+const readCompanionModule = name => inlineCompanionModule(new URL(`${companionPath}${name}`, import.meta.url));
 
 function declarations(path, names) {
     const source = read(path);
