@@ -270,6 +270,7 @@
 - In **Boxes & Kitties** and live **Kamige Maker** stories, you can move the plot along with **Act or speak**. You get more varied conversation starters and follow-ups, and live scenes offer skill checks when the usual actions run out.
 - English captions are tidied up: spelling slips are gone, and texts name buttons and settings as they are called now, such as **Manage chat files** and **Rebuild chat index**. The translations follow.
 - Korean menus, buttons and help texts no longer break in the middle of a word at the end of a line.
+- Boxes & Kitties and **Kamige Maker** now ask your Storyteller model for fresh scene, decision, battle and **Talk** choices on every live online turn, opening, replay and loaded save, while keeping explicit **Offline preview** and **Written ahead** modes untouched.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -579,6 +580,7 @@
 - PR #1429 (2027-01-01) `test(settings): cover kittyless highlight with an open import drawer`
 - PR #1430 (2027-01-01) `fix(boxes-and-kitties): let typed actions move the story forward`
 - PR #1432 (2027-01-01) `fix(i18n): keep Korean words whole at line ends`
+- PR #1433 (2027-01-01) `fix(bk): generate live LLM choices across online choice points`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`

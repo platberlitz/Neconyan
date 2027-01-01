@@ -1,1 +1,0 @@
-Boxes & Kitties and **Kamige Maker** now ask your Storyteller model for fresh scene, decision, battle and **Talk** choices on every live online turn, opening, replay and loaded save, while keeping explicit **Offline preview** and **Written ahead** modes untouched.
