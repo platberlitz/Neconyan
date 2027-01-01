@@ -25,14 +25,15 @@ async function dismissCrashNotice(page) {
 }
 
 const personaKey = 'Example:\n[{{user}} speaks formally and never swears.]';
-const personaFixture = 'Beispiel:\n[{{user}} spricht förmlich und flucht nie.]';
+const shippedPersonaExample = 'Beispiel:\n[{{user}} spricht förmlich und flucht nie.]';
+const injectedPersonaExample = 'Beispiel:\n[{{user}} redet gestelzt und benutzt kein derbes Wort.]';
 
 async function prepareGermanExamples(page, translatedPersona) {
     await page.addInitScript(() => window.localStorage.setItem('language', 'de-de'));
     if (translatedPersona) {
         await page.route('**/locales/neconyan/de-de.json', async route => {
             const response = await route.fetch();
-            await route.fulfill({ response, json: { ...await response.json(), [personaKey]: personaFixture } });
+            await route.fulfill({ response, json: { ...await response.json(), [personaKey]: injectedPersonaExample } });
         });
     }
 }
@@ -51,7 +52,7 @@ for (const phone of [true, false]) {
         test.use(phone ? IPHONE_SAFARI_CONTEXT : { viewport: { width: 1280, height: 900 } });
 
         for (const translatedPersona of [false, true]) {
-            const personaExample = personaFixture;
+            const personaExample = translatedPersona ? injectedPersonaExample : shippedPersonaExample;
             const variant = translatedPersona ? 'fixture' : 'stock';
             test(`German examples with ${translatedPersona ? 'a persona translation fixture' : 'the shipped dictionary'}`, async ({ page }) => {
                 const scenario = 'Beispiel:\n[Szenario: verrückte Abenteuer; Genre: romantische Komödie; Stil: wortreich, kreativ]';
