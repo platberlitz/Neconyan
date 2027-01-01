@@ -937,6 +937,11 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     function renderStory() {
+        if (pressed) {
+            heldStory = true;
+            return;
+        }
+        heldStory = false;
         unfitted = false;
         const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
@@ -984,6 +989,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let pressed = false;
     let owed = false;
     let unfitted = false;
+    let heldStory = false;
     manuscript.addEventListener('pointerdown', event => {
         if (!event.target.closest?.('.bk-choices')) return;
         pressed = true;
@@ -993,6 +999,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             setTimeout(() => {
                 pressed = false;
                 if (owed && !destroyed) renderChoices();
+                if (heldStory && !destroyed) renderStory();
             });
         };
         for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, land, { signal: done.signal });
