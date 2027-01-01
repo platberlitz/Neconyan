@@ -9,11 +9,11 @@ test.setTimeout(120000);
 const EXPECTED_KIT_PILLS = {
     en: [
         ['Pura\'s Randomisers Only', '8 agents'],
-        ['Pura\'s Trackers Only', '16 agents'],
+        ['Pura\'s Trackers Only', '17 agents'],
     ],
     'tr-tr': [
         ['Yalnızca Pura\'nın Rastgeleleştiricileri', '8 ajan'],
-        ['Yalnızca Pura\'nın İzleyicileri', '16 ajan'],
+        ['Yalnızca Pura\'nın İzleyicileri', '17 ajan'],
     ],
 };
 
@@ -63,7 +63,7 @@ async function measureStarterKits(browser, { width, height, hasTouch, locale }) 
             await expect(kits).toContainText('Yalnızca Pura\'nın Rastgeleleştiricileri');
             await expect(kits).toContainText('8 ajan');
             await expect(kits).toContainText('Yalnızca Pura\'nın İzleyicileri');
-            await expect(kits).toContainText('16 ajan');
+            await expect(kits).toContainText('17 ajan');
         }
 
         return await page.evaluate(includeExtreme => {

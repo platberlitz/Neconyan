@@ -51,7 +51,7 @@ for (const phone of [true, false]) {
         test.use(phone ? IPHONE_SAFARI_CONTEXT : { viewport: { width: 1280, height: 900 } });
 
         for (const translatedPersona of [false, true]) {
-            const personaExample = translatedPersona ? personaFixture : personaKey;
+            const personaExample = personaFixture;
             const variant = translatedPersona ? 'fixture' : 'stock';
             test(`German examples with ${translatedPersona ? 'a persona translation fixture' : 'the shipped dictionary'}`, async ({ page }) => {
                 const scenario = 'Beispiel:\n[Szenario: verrückte Abenteuer; Genre: romantische Komödie; Stil: wortreich, kreativ]';

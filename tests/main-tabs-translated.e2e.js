@@ -308,7 +308,7 @@ test('a Scenario Note "Lamp (off)" keeps its name on its switch and its chip', a
 
 test('the ZIP line is German until a file is chosen, and the file keeps its name', async ({ app }) => {
     const page = await openPage(await openGerman(app));
-    const line = page.locator('#sb-import-card .sb-import-file-name');
+    const line = page.locator('#sb-import-card #sb-import-zip-input + .sb-import-file-name');
     await expect(line).toHaveText('Noch keine ZIP gewählt.');
     const input = page.locator('#sb-import-card input[type="file"]');
     page.once('dialog', dialog => { void dialog.dismiss(); });
