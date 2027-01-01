@@ -4,6 +4,11 @@ html:lang(vi):has(> body.neconyan) { --sb-font-display: 'Nunito Heading', var(--
 body.neconyan:not(.sbterm) :is(h1, h2, h3, h4, h5, h6, .sb-topbar-brand, .neconyan-rail-brand) { font-family: var(--sb-font-display); }
 :root[style*='--sb-font-chat'] body.neconyan:not(.sbterm) :is(#chat .mes .mes_block .mes_text, .sb-conversation-message-text) { font-family: var(--sb-font-chat); }
 
+/* Korean captions break between words, never inside one. Messages, editors and code can hold any language, so they keep the browser's own breaks. */
+html:lang(ko) body { word-break: keep-all; overflow-wrap: anywhere; }
+:where(html:lang(ko)) :where(#chat .mes, .sb-conversation-message) { overflow-wrap: normal; }
+:where(html:lang(ko)) :where(#chat .mes, .sb-conversation-message, .scratchpad-text, .scratchpad-plain, .sbstory-mirror, input, textarea, [contenteditable], pre, code) { word-break: normal; }
+
 .ica--prefill-group .ica--profile-help { opacity: 1; }
 .ica--prefill-group .ica--textarea-fullscreen-wrapper textarea { padding-right: 58px; }
 
