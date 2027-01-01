@@ -1,4 +1,4 @@
-/* global document */
+/* global document, getComputedStyle */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, goToChoicesPage, openAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
@@ -28,7 +28,7 @@ const measure = (page, extra) => page.evaluate(shown => {
         const seen = [];
         for (const button of row.querySelectorAll('button')) {
             const box = button.getBoundingClientRect();
-            if (!box.width) continue;
+            if (!box.width || getComputedStyle(button).visibility === 'hidden') continue;
             const name = `${button.textContent.trim()} (${Math.round(box.width)} px)`;
             const words = document.createRange();
             words.selectNodeContents(button);
