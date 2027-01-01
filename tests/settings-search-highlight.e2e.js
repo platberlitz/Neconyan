@@ -11,7 +11,12 @@ async function openRecoveryCard(page) {
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none !important; }' });
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
     await page.locator('.sb-settings-tab-btn[data-tab="account-data"]:visible').first().click();
-    await page.locator('#SillyTavernImportSection > .inline-drawer-toggle:visible').first().click().catch(() => {});
+    // The drawer state persists per account, so a previous run or another test can leave it open.
+    const importContent = page.locator('#SillyTavernImportSection > .inline-drawer-content');
+    if (!(await importContent.isVisible())) {
+        await page.locator('#SillyTavernImportSection > .inline-drawer-toggle:visible').first().click();
+    }
+    await expect(importContent).toBeVisible();
     await expect(page.locator('#sb-roleplay-recovery')).toBeVisible();
     await page.locator('#sb-roleplay-recovery .sb-recovery-fallback-summary').click();
 }
@@ -34,6 +39,8 @@ function measureCard() {
     };
     const contrast = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
     const card = document.querySelector('#sb-roleplay-recovery');
+    // Mark every button and measure in one task so the debounced search cannot clear the manual class first.
+    for (const button of card.querySelectorAll('button')) button.classList.add('highlighted');
     const cardStyle = getComputedStyle(card);
     const cardFill = rgba(cardStyle.backgroundColor === 'rgba(0, 0, 0, 0)' ? getComputedStyle(document.body).backgroundColor : cardStyle.backgroundColor);
     const read = element => {
@@ -85,9 +92,6 @@ test.describe('settings search highlight and recovery buttons', () => {
             await page.locator('#settingsSearch').dispatchEvent('change');
             await expect(card.getByRole('button', { name: 'Check transferred data', exact: true })).toHaveClass(/highlighted/);
             await expect(card.locator('strong.highlighted')).toHaveCount(1);
-            await page.evaluate(() => {
-                for (const button of document.querySelectorAll('#sb-roleplay-recovery button')) button.classList.add('highlighted');
-            });
 
             const measured = await page.evaluate(measureCard);
             expect(measured.title.contrast).toBeGreaterThanOrEqual(4.5);
