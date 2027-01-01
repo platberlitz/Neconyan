@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 
 const styles = ['calico', 'slate-flat', 'clean-minimal', 'windows-98', 'windows-xp', 'kittyless'];
 
-async function openRecoveryCard(page) {
+async function showAccountDataSettings(page) {
     await page.goto('/');
     await page.waitForFunction(() => window.NeconyanShell && document.body.classList.contains('neconyan-rail-ready'));
     await page.locator('.neconyan-home-booting').waitFor({ state: 'detached', timeout: 60000 }).catch(() => {});
@@ -11,8 +11,27 @@ async function openRecoveryCard(page) {
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none !important; }' });
     await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
     await page.locator('.sb-settings-tab-btn[data-tab="account-data"]:visible').first().click();
+}
+
+async function persistImportDrawerOpen(page) {
+    await showAccountDataSettings(page);
+    const importContent = page.locator('#SillyTavernImportSection > .inline-drawer-content');
+    if (!(await importContent.isVisible())) {
+        const saved = page.waitForResponse(response => response.url().includes('/api/settings/save') && response.ok(), { timeout: 15000 });
+        await page.locator('#SillyTavernImportSection > .inline-drawer-toggle:visible').first().click();
+        await expect(importContent).toBeVisible();
+        await saved;
+    }
+}
+
+async function openRecoveryCard(page, { drawerInitiallyOpen = false } = {}) {
+    await showAccountDataSettings(page);
     // The drawer state persists per account, so a previous run or another test can leave it open.
     const importContent = page.locator('#SillyTavernImportSection > .inline-drawer-content');
+    if (drawerInitiallyOpen) {
+        await expect(importContent).toBeVisible();
+        await expect(page.locator('#SillyTavernImportSection > .inline-drawer-toggle:visible').first()).toHaveAttribute('aria-expanded', 'true');
+    }
     if (!(await importContent.isVisible())) {
         await page.locator('#SillyTavernImportSection > .inline-drawer-toggle:visible').first().click();
     }
@@ -64,46 +83,56 @@ function measureCard() {
     };
 }
 
+async function expectRecoveryCardReadable(page, style) {
+    await page.evaluate(id => window.NeconyanShell.applyTheme(id), style);
+    await page.waitForFunction(id => document.documentElement.dataset.sbTheme === id, style);
+    await page.waitForTimeout(1000);
+    await page.evaluate(() => {
+        for (const button of document.querySelectorAll('#sb-roleplay-recovery button')) {
+            button.hidden = false;
+            button.style.display = '';
+        }
+    });
+    const card = page.locator('#sb-roleplay-recovery');
+    for (const name of ['Check transferred data', 'Back up and repair', 'Reload repaired account']) {
+        await expect(card.getByRole('button', { name, exact: true })).toBeVisible();
+    }
+    for (const name of ['Back up and repair', 'Reload repaired account']) {
+        await expect(card.getByRole('button', { name, exact: true })).toHaveClass(/menu_button_primary/);
+    }
+    await expect(card.getByRole('button', { name: 'Check transferred data', exact: true })).not.toHaveClass(/menu_button_primary/);
+
+    await page.fill('#settingsSearch', 'transferred');
+    await page.locator('#settingsSearch').dispatchEvent('change');
+    await expect(card.getByRole('button', { name: 'Check transferred data', exact: true })).toHaveClass(/highlighted/);
+    await expect(card.locator('strong.highlighted')).toHaveCount(1);
+
+    const measured = await page.evaluate(measureCard);
+    expect(measured.title.contrast).toBeGreaterThanOrEqual(4.5);
+    expect(measured.check.contrast).toBeGreaterThanOrEqual(4.5);
+    expect(measured.check.outlineStyle).toBe('solid');
+    for (const primary of [measured.repair, measured.reload]) {
+        expect(primary.contrast).toBeGreaterThanOrEqual(4.5);
+        expect(primary.background).not.toBe('rgba(0, 0, 0, 0)');
+        expect(primary.outlineStyle).toBe('solid');
+    }
+}
+
 test.describe('settings search highlight and recovery buttons', () => {
     test.setTimeout(120000);
 
     for (const style of styles) {
         test(`stay readable with a search highlight in ${style}`, async ({ page }) => {
             await openRecoveryCard(page);
-            await page.evaluate(id => window.NeconyanShell.applyTheme(id), style);
-            await page.waitForFunction(id => document.documentElement.dataset.sbTheme === id, style);
-            await page.waitForTimeout(1000);
-            await page.evaluate(() => {
-                for (const button of document.querySelectorAll('#sb-roleplay-recovery button')) {
-                    button.hidden = false;
-                    button.style.display = '';
-                }
-            });
-            const card = page.locator('#sb-roleplay-recovery');
-            for (const name of ['Check transferred data', 'Back up and repair', 'Reload repaired account']) {
-                await expect(card.getByRole('button', { name, exact: true })).toBeVisible();
-            }
-            for (const name of ['Back up and repair', 'Reload repaired account']) {
-                await expect(card.getByRole('button', { name, exact: true })).toHaveClass(/menu_button_primary/);
-            }
-            await expect(card.getByRole('button', { name: 'Check transferred data', exact: true })).not.toHaveClass(/menu_button_primary/);
-
-            await page.fill('#settingsSearch', 'transferred');
-            await page.locator('#settingsSearch').dispatchEvent('change');
-            await expect(card.getByRole('button', { name: 'Check transferred data', exact: true })).toHaveClass(/highlighted/);
-            await expect(card.locator('strong.highlighted')).toHaveCount(1);
-
-            const measured = await page.evaluate(measureCard);
-            expect(measured.title.contrast).toBeGreaterThanOrEqual(4.5);
-            expect(measured.check.contrast).toBeGreaterThanOrEqual(4.5);
-            expect(measured.check.outlineStyle).toBe('solid');
-            for (const primary of [measured.repair, measured.reload]) {
-                expect(primary.contrast).toBeGreaterThanOrEqual(4.5);
-                expect(primary.background).not.toBe('rgba(0, 0, 0, 0)');
-                expect(primary.outlineStyle).toBe('solid');
-            }
+            await expectRecoveryCardReadable(page, style);
         });
     }
+
+    test('stay readable with a search highlight in kittyless when Import & Restore is already open', async ({ page }) => {
+        await persistImportDrawerOpen(page);
+        await openRecoveryCard(page, { drawerInitiallyOpen: true });
+        await expectRecoveryCardReadable(page, 'kittyless');
+    });
 
     test('slate-flat secondary buttons have a visible face on the card', async ({ page }) => {
         await openRecoveryCard(page);
