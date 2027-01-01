@@ -1509,6 +1509,7 @@ export function applyAutoSyncRecord(record, {
     serverVerified = false,
     request = undefined,
     activityEpoch = undefined,
+    deferWhilePending = true,
 } = {}) {
     if (unsupportedSchemaVersionResult(record, { moduleRecord: true })) {
         setAutoSyncError('The saved colour data is from a newer version of this extension.');
@@ -1519,7 +1520,7 @@ export function applyAutoSyncRecord(record, {
         || (activityEpoch !== undefined && activityEpoch !== moduleSettingsActivityEpoch)) {
         return 'superseded';
     }
-    if (hasPendingLocalAutoSyncWork()) {
+    if (deferWhilePending && hasPendingLocalAutoSyncWork()) {
         const options = { force, serverVerified, request, activityEpoch };
         if (shouldReplaceDeferredAutoSync(record, options)) {
             deferredAutoSyncApplication = { record: cloneJsonValue(record), options };
@@ -5534,7 +5535,9 @@ export function initAutoSync() {
     const hadLegacyPreference = getLegacyLocalStorageValue(LEGACY_AUTO_SYNC_ENABLED_KEY) !== null;
     const record = getAutoSyncRecord(true);
     applyStoredSettingsSnapshot(readStoredGlobalSettings(record), { includeColorSchemaVersion: false });
-    applyAutoSyncRecord(record, { force: true });
+    // Activation can queue a migration save just before this runs. Applying the
+    // local startup record immediately keeps it from landing after later edits.
+    applyAutoSyncRecord(record, { force: true, deferWhilePending: false });
     cleanupLegacyAutoSyncPreference();
 
     if (autoSyncEnabled && (hadLegacyPreference || !record.timestamp || !hasAutoSyncSettingsPayload(record))) {

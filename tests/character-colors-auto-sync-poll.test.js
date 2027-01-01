@@ -301,6 +301,22 @@ describe('Dialogue Colors conditional auto-sync reads', () => {
         expect(extensionSettings[MODULE_NAME].colorData.card_test.colors.alice.color).toBe('#22aa66');
     });
 
+    test('a pending save does not defer the startup record over a later palette change', async () => {
+        serverRecord = createRecord();
+        serverRecord.settings.colorTheme = 'pastel';
+        serverRecord.globalSettings.colorTheme = 'pastel';
+        extensionSettings[MODULE_NAME] = clone(serverRecord);
+        refreshServerToken();
+
+        storage.queueImmediateSettingsSave();
+        storage.initAutoSync();
+        expect(state.settings.colorTheme).toBe('pastel');
+        state.settings.colorTheme = 'neon';
+
+        await flushMicrotasks();
+        expect(state.settings.colorTheme).toBe('neon');
+    });
+
     test('a verified save adopts the module block token', async () => {
         await primeToken();
         requests = [];
