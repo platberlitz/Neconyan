@@ -2209,7 +2209,7 @@ test('L10N-51: Scratchpad BugReportError messages translate on render (tr-tr)', 
 test('L10N-52: In-Chat Agents #ica--scope-description translates cleanly across scopes (tr-tr, ko-kr)', async ({ page }) => {
     for (const [lang, expectedAll, expectedGroup] of [
         ['tr-tr', 'Ajan anahtarları tüm sohbetler için geçerlidir. Bir ajanı son yanıtında çalıştırmak için bir sohbet açın.', 'Ajan anahtarları grup sohbetleri için geçerlidir.'],
-        ['ko-kr', '에이전트 스위치는 모든 채팅에 적용돼요. 에이전트를 최근 답변에 실행하려면 채팅을 열어주세요.', '에이전트 스위치는 그룹 채팅에 적용돼요.'],
+        ['ko-kr', '에이전트 스위치는 모든 채팅에 적용돼요. 최근 답변에 에이전트를 실행하려면 채팅을 열어 주세요.', '에이전트 스위치는 그룹 채팅에 적용돼요.'],
     ]) {
         await openSlicedRenderer(page, {
             '../public/scripts/extensions/in-chat-agents/index.js': ['updateAgentOverview'],
