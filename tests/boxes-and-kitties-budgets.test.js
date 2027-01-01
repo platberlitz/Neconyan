@@ -168,7 +168,8 @@ describe('Boxes & Kitties budgets', () => {
         // Then to 70.125 KiB (71,573 B measured) so a tight sideways notice sits in its story column in pages flow, shares the shortest screens' control row, and keeps split ruling cards, dice and other parts compact there without changing refusal text size.
         // Then to 70.25 KiB (71,843 B measured) so a short desktop at large text keeps its small portrait beside the readable NVL story.
         // Then to 70.375 KiB (71,969 B measured) so a short desktop at large text keeps its small portrait beside the readable NVL story and still guards battle and scrolling.
-        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.375 * KIB);
+        // Then to 70.5 KiB (72,189 B measured) so a present picker scrolls above its actions on narrow screens.
+        expect(Buffer.byteLength(layoutsStylesheet)).toBeLessThanOrEqual(70.5 * KIB);
         expect(Buffer.byteLength(studioStylesheet)).toBeLessThanOrEqual(32 * KIB);
         // Raised 40 -> 40.5 KiB (41,025 B measured) for saved campaign notes QoL (padded chips, active state, 2-tap remove, update/clear/undo row).
         expect(Buffer.byteLength(effectsStylesheet)).toBeLessThanOrEqual(40.5 * KIB);
@@ -195,7 +196,7 @@ describe('Boxes & Kitties budgets', () => {
         expect(graphBytes('index.js')).toBeLessThanOrEqual(61 * KIB);
     });
 
-    test('keeps the table view and its components under 209.75 KiB', () => {
+    test('keeps the table view and its components under 211.125 KiB', () => {
         // Raised 164 -> 165 KiB (168,649 B) for BK07/08/15-17, 165 -> 166 KiB (169,660 B) for Battle Retry narration + speaker contrast helper, and 166 -> 166.5 KiB (170,120 B) for Talk direct Send wiring, and 166.5 -> 168 KiB (171,884 B) for the full-bag alert and shop chip on the choices, and 168 -> 168.5 KiB (172,193 B) for the Models & profiles view guard and drawn shop icons, and 168.5 -> 169 KiB (172,917 B) for loading special-moment pictures lazily, and 169 -> 169.5 KiB (173,542 B) for reusing prepared cast expressions and preferring non-auto slots in actor-art.js.
         // Raised 169.5 -> 170 KiB (173,753 B measured) for level-ups (P5): the table's hook that loads the level-up card
         // lazily and plays its cue, and the level passed to the sheet (the act break's level line came first).
@@ -237,7 +238,8 @@ describe('Boxes & Kitties budgets', () => {
             // Then to 208.75 KiB (213,655 B measured) so the strip gives way at large text too.
             // Raised to 209 KiB (213,935 B measured) for the whole phone drawing badge and glide cleanup.
             // Then to 209.75 KiB (214,644 B) to keep a loaded sprite when its stage slot changes.
-            .toBeLessThanOrEqual(209.75 * KIB);
+            // Then to 211.125 KiB (216,139 B measured) for deferred choice focus, missed pointer-release cleanup, pictured solo-narration framing and WebKit async-decode refits.
+            .toBeLessThanOrEqual(211.125 * KIB);
     });
 
     test('keeps the lazy battle view and its imports under 90 KiB', () => {
@@ -489,7 +491,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1944.75 KiB (1,991,018 B measured) for the live art badge, global art switches, meter-name answers, named register NPC cast art and NPC pose prompts.
         // Raised to 1945.5 KiB (1,991,979 B measured) for the wrapping phone badge and cleared sprite glides.
         // Then to 1946.25 KiB (1,992,858 B) for the same stage slot hand-off.
-        expect(total).toBeLessThanOrEqual(1946.25 * KIB);
+        // Then to 1948.5 KiB (1,995,185 B measured) with the deferred choice focus, pointer-release cleanup, pictured solo-narration and WebKit decode fixes.
+        expect(total).toBeLessThanOrEqual(1948.5 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {
