@@ -31,10 +31,9 @@ export function personaNameOf(view) {
     return clean(view?.persona?.name) || clean(view?.state?.sheet?.name) || clean(view?.state?.character?.name) || 'You';
 }
 
-function gmPackKey(gm, view) {
+function gmPackKey(gm) {
     const id = clean(gm?.id || gm?.packId || gm?.slug).toLowerCase().replace(/[^a-z0-9_-]/g, '');
-    const rev = view?.art?.gmAppearance?.revision || '';
-    return `${id ? `gm:${id}` : 'gm:house'}${rev ? `:${rev}` : ''}`;
+    return id ? `gm:${id}` : 'gm:house';
 }
 
 function cleanKeyPart(value, fallback) {
@@ -45,7 +44,7 @@ export function speakerOf(line, view) {
     const tag = line?.tag || 'narrate';
     const gm = view?.frozen?.gm || view?.gm || {};
     const gmExpr = line?.expression || expressionFor(view);
-    const gmKey = gmPackKey(gm, view);
+    const gmKey = gmPackKey(gm);
 
     const speakerId = clean(line?.speaker);
     const pcName = personaNameOf(view);

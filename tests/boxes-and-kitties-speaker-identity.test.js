@@ -110,8 +110,18 @@ describe('Boxes & Kitties speaker and sprite identity', () => {
     test('speakerOf names the GM truthfully for every GM alias', () => {
         const view = sumeruView();
         for (const speaker of ['gm', 'gm-avatar', 'npc-gm-avatar', 'beau', '']) {
-            expect(speakerOf({ tag: 'say', speaker }, view)).toMatchObject({ id: 'gm', role: 'gm', name: 'Beau' });
+            expect(speakerOf({ tag: 'say', speaker }, view)).toMatchObject({ id: 'gm', role: 'gm', name: 'Beau', speakerKey: 'gm:beau' });
         }
+    });
+
+    test('speakerOf keeps the canonical GM speakerKey across appearance revisions', () => {
+        const view = sumeruView();
+        view.art = { ...(view.art || {}), gmAppearance: { source: 'pack-genre', revision: 'genre:v1:beau:gothic-mystery' } };
+        expect(speakerOf({ tag: 'aside', text: 'Mind the step.' }, view)).toMatchObject({
+            id: 'gm',
+            role: 'gm',
+            speakerKey: 'gm:beau',
+        });
     });
 
     test('kamige without fights hide battle roles but keep story roles', () => {
