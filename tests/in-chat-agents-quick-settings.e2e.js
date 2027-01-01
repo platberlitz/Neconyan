@@ -2,6 +2,47 @@
 import { expect, test } from '@playwright/test';
 
 const historyName = 'Send note history';
+const AGENT_LIST_TAB_KEY = 'ica--agent-list-tab';
+
+async function readSavedAgentListTab(page) {
+    return page.evaluate(key => {
+        const context = window.SillyTavern?.getContext?.();
+        const account = context?.accountStorage?.getItem?.(key) ?? null;
+        const local = Object.fromEntries(
+            Object.keys(window.localStorage)
+                .filter(storageKey => storageKey.startsWith('ica--ui:') && storageKey.includes(`"${key}"`))
+                .map(storageKey => [storageKey, window.localStorage.getItem(storageKey)]),
+        );
+        return { account, local };
+    }, AGENT_LIST_TAB_KEY);
+}
+
+async function restoreSavedAgentListTab(page, saved) {
+    if (!saved || page.isClosed()) return;
+    await page.waitForFunction(
+        () => Boolean(window.SillyTavern?.getContext?.()?.accountStorage) && document.body.classList.contains('neconyan-rail-ready'),
+        undefined,
+        { timeout: 10000 },
+    );
+    const restored = await page.evaluate(async ({ key, saved }) => {
+        for (const storageKey of Object.keys(window.localStorage)) {
+            if (storageKey.startsWith('ica--ui:') && storageKey.includes(`"${key}"`)) {
+                window.localStorage.removeItem(storageKey);
+            }
+        }
+        for (const [storageKey, value] of Object.entries(saved.local || {})) {
+            if (value !== null) window.localStorage.setItem(storageKey, value);
+        }
+        const storage = window.SillyTavern?.getContext?.()?.accountStorage;
+        if (!storage) return false;
+        if (saved.account === null) storage.removeItem(key);
+        else storage.setItem(key, saved.account);
+        const { saveSettings } = await import('/script.js');
+        const ok = await saveSettings(0, { returnResult: true });
+        return ok && (storage.getItem(key) ?? null) === saved.account;
+    }, { key: AGENT_LIST_TAB_KEY, saved });
+    expect(restored, 'restore saved Agents list tab filter').toBe(true);
+}
 
 async function openCardConnections(card) {
     const links = card.locator('.ica--companion-quick-links');
@@ -44,6 +85,7 @@ for (const width of [393, 1280]) {
             };
             const dialog = page.getByRole('dialog', { name: 'On Companions', exact: true });
             const mode = dialog.getByLabel('Companions to change', { exact: true });
+            const savedAgentListTab = await readSavedAgentListTab(page);
             try {
                 await page.evaluate(async ({ ids, prefix }) => {
                     const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
@@ -130,10 +172,14 @@ for (const width of [393, 1280]) {
                 expect((await readAgents()).slice(0, 2).map(agent => agent.conditions.companionOutputTargetAgentIds)).toEqual([[], []]);
                 expect(errors).toEqual([]);
             } finally {
-                await page.evaluate(async ids => {
-                    const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
-                    for (const id of ids) await store.deleteAgent(id);
-                }, ids);
+                try {
+                    await page.evaluate(async ids => {
+                        const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
+                        for (const id of ids) await store.deleteAgent(id);
+                    }, ids);
+                } finally {
+                    await restoreSavedAgentListTab(page, savedAgentListTab);
+                }
             }
         });
         test('history, filtered batches, links and quick settings persist without opening the editor', async ({ page }, info) => {
@@ -161,6 +207,7 @@ for (const width of [393, 1280]) {
                 const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
                 return ids.map(id => store.getAgentById(id));
             }, ids);
+            const savedAgentListTab = await readSavedAgentListTab(page);
             try {
                 await page.evaluate(async ({ ids, prefix }) => {
                     const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
@@ -366,14 +413,18 @@ for (const width of [393, 1280]) {
             } finally {
                 await info.attach('interaction-timings', { body: JSON.stringify(timings, null, 2), contentType: 'application/json' });
                 console.log(`ICA ${width}px: ${JSON.stringify(timings)}`);
-                await page.evaluate(async ids => {
-                    const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
-                    const companion = await import('/scripts/extensions/in-chat-agents/companion/companion-runner.js');
-                    for (const id of ids) {
-                        for (const message of window.SillyTavern.getContext().chat) companion.deleteCompanionResult(message, id);
-                        await store.deleteAgent(id);
-                    }
-                }, ids);
+                try {
+                    await page.evaluate(async ids => {
+                        const store = await import('/scripts/extensions/in-chat-agents/agent-store.js');
+                        const companion = await import('/scripts/extensions/in-chat-agents/companion/companion-runner.js');
+                        for (const id of ids) {
+                            for (const message of window.SillyTavern.getContext().chat) companion.deleteCompanionResult(message, id);
+                            await store.deleteAgent(id);
+                        }
+                    }, ids);
+                } finally {
+                    await restoreSavedAgentListTab(page, savedAgentListTab);
+                }
             }
         });
     });
