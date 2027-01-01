@@ -1,5 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 import { computeBustFraming } from '../public/scripts/boxes-and-kitties/shared/bust-fit.js';
+import { fitBattleBust, readImageBounds } from '../public/scripts/boxes-and-kitties/components/bust-fit.js';
 
 // The visible window of an object-fit: cover image in a box, as fractions of the image height.
 function visibleRows({ naturalWidth: nw, naturalHeight: nh, boxWidth: bw, boxHeight: bh }, framing) {
@@ -91,5 +92,92 @@ describe('Boxes & Kitties battle bust framing', () => {
     test('a dialogue thumbnail without a pixel scan still frames the top of a tall sprite', () => {
         const framing = computeBustFraming({ naturalWidth: 512, naturalHeight: 1024, boxWidth: 56, boxHeight: 56, scanFailed: true, baseFocal: { face: true } });
         expect(framing).toEqual({ x: 50, y: 6, framing: 'face', zoom: 2 });
+    });
+
+    test('readImageBounds does not cache an undecoded empty canvas scan and recovers once pixels arrive', () => {
+        const prevDoc = global.document;
+        let decoded = false;
+        global.document = {
+            createElement() {
+                const canvas = { width: 0, height: 0 };
+                canvas.getContext = () => ({
+                    drawImage() {},
+                    getImageData(_x, _y, w, h) {
+                        const data = new Uint8ClampedArray(w * h * 4);
+                        if (decoded) {
+                            for (let y = 4; y < h - 4; y += 1) {
+                                for (let x = Math.floor(w * 0.25); x < Math.floor(w * 0.75); x += 1) {
+                                    data[((y * w) + x) * 4 + 3] = 255;
+                                }
+                            }
+                        }
+                        return { data };
+                    },
+                });
+                return canvas;
+            },
+        };
+        try {
+            const img = { naturalWidth: 200, naturalHeight: 300 };
+            const url = 'https://example.test/async-decode-sprite.webp';
+            const first = readImageBounds(img, url);
+            expect(first.empty).toBe(true);
+            expect(first.bounds).toBeNull();
+
+            decoded = true;
+            const second = readImageBounds(img, url);
+            expect(second.empty).toBe(false);
+            expect(second.bounds).not.toBeNull();
+            expect(second.bounds.minX).toBeGreaterThan(0.2);
+            expect(second.bounds.maxX).toBeLessThan(0.8);
+        } finally {
+            global.document = prevDoc;
+        }
+    });
+
+    test('fitBattleBust falls back once per URL when img.decode rejects on an empty scan without looping', async () => {
+        const prevDoc = global.document;
+        global.document = {
+            createElement() {
+                const canvas = { width: 0, height: 0 };
+                canvas.getContext = () => ({
+                    drawImage() {},
+                    getImageData(_x, _y, w, h) { return { data: new Uint8ClampedArray(w * h * 4) }; },
+                });
+                return canvas;
+            },
+        };
+        try {
+            let decodeCalls = 0;
+            const styleVars = new Map();
+            const img = {
+                complete: true,
+                naturalWidth: 200,
+                naturalHeight: 300,
+                dataset: {},
+                addEventListener() {},
+                removeEventListener() {},
+                decode() {
+                    decodeCalls += 1;
+                    return Promise.reject(new Error('decode failed'));
+                },
+            };
+            const el = {
+                isConnected: true,
+                dataset: {},
+                style: {
+                    setProperty: (k, v) => styleVars.set(k, v),
+                    removeProperty: k => styleVars.delete(k),
+                },
+                getBoundingClientRect: () => ({ width: 56, height: 56 }),
+            };
+            fitBattleBust(img, el, 'https://example.test/broken-decode.webp', { face: true });
+            await new Promise(resolve => setTimeout(resolve, 0));
+            expect(decodeCalls).toBe(1);
+            expect(el.dataset.bkFraming).toBeDefined();
+            expect(styleVars.get('--bk-focal-x')).toBe('50%');
+        } finally {
+            global.document = prevDoc;
+        }
     });
 });
