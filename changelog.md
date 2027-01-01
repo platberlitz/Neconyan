@@ -572,6 +572,7 @@
 - PR #1426 (2026-12-31) `fix(kamige): recover repeated Maker choices`
 - PR #1427 (2027-01-01) `fix(character-colors): apply startup record before pending saves`
 - PR #1428 (2027-01-01) `test(settings): keep search checks independent of saved drawer state`
+- PR #1429 (2027-01-01) `test(settings): cover kittyless highlight with an open import drawer`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
