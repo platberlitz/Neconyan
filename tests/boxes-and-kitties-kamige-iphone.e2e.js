@@ -125,8 +125,15 @@ async function keptFrom(page, locator, { button = true } = {}) {
         while (list && !(/auto|scroll/.test(getComputedStyle(list).overflowY) && list.scrollHeight > list.clientHeight)) list = list.parentElement;
         if (!list) return;
         const [box, frame] = [node.getBoundingClientRect(), list.getBoundingClientRect()];
-        const [top, floor] = [Math.max(frame.top, 0), Math.min(frame.bottom, window.visualViewport.height)];
-        list.scrollTop += (box.top + box.bottom - top - floor) / 2;
+        const top = Math.max(frame.top, 0);
+        const floor = Math.min(frame.bottom, window.visualViewport.height);
+        const x = box.left + box.width / 2;
+        const bar = [...list.querySelectorAll('*')].map(item => ({ item, style: getComputedStyle(item), rect: item.getBoundingClientRect() })).find(({ item, style, rect }) =>
+            item !== node && !item.contains(node) && (style.position === 'sticky' || style.position === 'fixed')
+            && rect.width > 0 && rect.height > 0 && rect.left <= x && rect.right >= x
+            && rect.top > top && rect.top < floor && rect.bottom >= floor - 2);
+        const usable = bar ? bar.rect.top : floor;
+        list.scrollTop += (box.top + box.bottom - top - usable) / 2;
     });
     await settle(page);
     return look();
