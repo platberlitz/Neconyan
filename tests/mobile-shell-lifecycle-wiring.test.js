@@ -1012,14 +1012,20 @@ describe('mobile shell lifecycle wiring', () => {
         const buildUniversalSearchRowSource = getFunctionSource('buildUniversalSearchRow');
 
         expect(tabsSource).toContain('function focusUniversalSearchInput(');
+        expect(tabsSource).toContain('function isPendingSearchShortcutPreFocus(');
         expect(tabsSource).toContain('function bindSearchShortcutPreFocus(');
+        const debounceActionSource = getFunctionSource('debounceAction');
         const bindSearchShortcutPreFocusSource = getFunctionSource('bindSearchShortcutPreFocus');
         const activateShortcutTargetSource = getFunctionSource('activateShortcutTarget');
+        expect(debounceActionSource).toContain('if (now - lastRun < wait && !shouldBypass?.(event))');
         expect(bindSearchShortcutPreFocusSource).toContain('nnSearchShortcutPreFocusPending = true;');
         expect(bindSearchShortcutPreFocusSource).toContain('button.addEventListener(\'pointercancel\', cancelPreFocus');
         expect(activateShortcutTargetSource).toContain('if (nnSearchShortcutPreFocusPending) {');
         expect(activateShortcutTargetSource).not.toContain('nnSearchShortcutPreFocusAt');
         expect(setUniversalSearchOpenStateSource).toContain('nnSearchShortcutPreFocusPending = false;');
+        expect(tabsSource).toContain('shouldBypassDebounce: () => isPendingSearchShortcutPreFocus(getShortcutTarget(\'left\'))');
+        expect(tabsSource).toContain('shouldBypassDebounce: () => isPendingSearchShortcutPreFocus(getShortcutTarget(\'right\'))');
+        expect(tabsSource).toContain('shouldBypassDebounce: () => isPendingSearchShortcutPreFocus(getShortcutTarget(side))');
         expect(tabsSource).toContain('bindSearchShortcutPreFocus(leftShortcut, () => getShortcutTarget(\'left\'));');
         expect(tabsSource).toContain('bindSearchShortcutPreFocus(rightShortcut, () => getShortcutTarget(\'right\'));');
         expect(setUniversalSearchOpenStateSource).toContain('focusUniversalSearchInput(input);');
