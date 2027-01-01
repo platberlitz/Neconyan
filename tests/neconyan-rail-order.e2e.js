@@ -329,9 +329,26 @@ for (const phone of [false, true]) {
             const target = page.locator('[data-neconyan-primary-nav] > [data-neconyan-route="agents"]');
             const persona = page.locator('#neconyan-workspace-rail .neconyan-rail-button[data-neconyan-route="persona"]');
             await persona.evaluate(element => element.scrollIntoView({ block: 'end' }));
+            const dropRatio = 0.3;
+            if (phone) {
+                // Keep the drop point below the sticky Edit sidebar bar while the Persona grip stays in view.
+                const adjust = await target.evaluate((element, ratio) => {
+                    const rect = element.getBoundingClientRect();
+                    const bar = document.querySelector('[data-neconyan-rail-reorder-bar]');
+                    const barBottom = bar && !bar.hidden ? bar.getBoundingClientRect().bottom : 0;
+                    return Math.max(0, barBottom + 8 - (rect.top + rect.height * ratio));
+                }, dropRatio);
+                await page.locator('.neconyan-rail-scroll').evaluate((scroller, amount) => { scroller.scrollTop -= amount; }, adjust);
+            }
             const grip = persona.locator('.neconyan-rail-grip');
             await expect(grip).toBeInViewport();
             await expect(target).toBeInViewport();
+            const source = await grip.boundingBox();
+            const box = await target.boundingBox();
+            const sourcePoint = { x: source.x + source.width / 2, y: source.y + source.height / 2 };
+            const targetPoint = { x: sourcePoint.x, y: box.y + box.height * dropRatio };
+            expect(await grip.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), sourcePoint)).toBe(true);
+            expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest?.('.neconyan-rail-button')?.dataset.neconyanRoute ?? '', targetPoint)).toBe('agents');
             await dragTo(page, grip, target, phone);
             await expect.poll(() => order(page, 'primary')).toEqual(['home', 'characters', 'model', 'persona', ...groups.primary.slice(3)]);
             expect(await order(page, 'lore')).toEqual(groups.lore.slice(1));
