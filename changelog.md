@@ -266,6 +266,7 @@
 - In **Kamige™ Maker**, **Load save** opened from the Hall now shows its slot label, chapter, scene and date as separate readable lines that wrap even long titles, with the delete button beside the slot instead of stranded below. Swiping between pages no longer leaves a strip of a character sprite behind above the choices card. The art badge now stays visible while art is being drawn in both modes, including on phones, and **Use downloaded art**, **Draw the first scene (Quick Image Gen)** and **Create missing art as I play** now apply to every story on the account. Answers to Beau's meter question now rename the Bonds meters without changing their scores, and named NPCs keep their authored capitalisation, join the cast for Workshop and automatic art, and appear in a natural viewer-facing pose.
 - **Boxes & Kitties** and **Kamige Maker** keep characters’ names, sprites and Bonds when the model adds an NPC prefix, and changing expressions keeps transparent sprites unframed and opaque portraits framed.
 - In **Kamige Maker**, copied choices recover the actions meant for each scene, so taking someone's side and spending time with them no longer look like the same choice.
+- In **Dialogue Colors**, switching it on after a page loads with it off no longer resets your chosen colour palette to **Pastel** in the prompt while the settings save finishes.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -569,6 +570,7 @@
 - PR #1424 (2026-12-31) `fix(boxes-and-kitties): repair saves, art switches and NPCs`
 - PR #1425 (2026-12-31) `fix(bk): preserve npc identity when models add prefixes`
 - PR #1426 (2026-12-31) `fix(kamige): recover repeated Maker choices`
+- PR #1427 (2027-01-01) `fix(character-colors): apply startup record before pending saves`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
