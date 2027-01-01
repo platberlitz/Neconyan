@@ -7199,6 +7199,38 @@ async function writeSettings(accountRoot, revision, change) {
     return withStoryteller(root, view);
 }
 
+function downloadedArtKinds({ useArtPacks, autoArt }) {
+    return {
+        backgrounds: useArtPacks && autoArt.backgrounds !== true,
+        sprites: useArtPacks && autoArt.sprites !== true,
+    };
+}
+
+function downloadedArtNewlyEligible(prevUseArtPacks, prevAutoArt, nextUseArtPacks, nextAutoArt) {
+    const before = downloadedArtKinds({ useArtPacks: prevUseArtPacks, autoArt: prevAutoArt });
+    const after = downloadedArtKinds({ useArtPacks: nextUseArtPacks, autoArt: nextAutoArt });
+    return (after.backgrounds && !before.backgrounds) || (after.sprites && !before.sprites);
+}
+
+// Campaigns with their own art overrides keep those choices, so only stories
+// that actually follow the global switch into downloaded pictures ask again.
+function campaignUnlockedDownloadedArt(broadcast, id) {
+    let loaded;
+    try {
+        loaded = loadCampaign(broadcast.root, id);
+    } catch {
+        return false;
+    }
+    const table = loaded.state?.table ?? {};
+    if (loaded.state?.status !== 'active' || ownLook(loaded.campaign?.frozen, table)) return false;
+    const overrides = table.artOverrides && typeof table.artOverrides === 'object' ? table.artOverrides : {};
+    const nextUseArtPacks = table.useArtPacks !== false;
+    const nextAutoArt = normaliseAutoArtSettings(table.autoArt);
+    const prevUseArtPacks = overrides.useArtPacks ? nextUseArtPacks : broadcast.prevUseArtPacks;
+    const prevAutoArt = overrides.autoArt ? nextAutoArt : broadcast.prevAutoArt;
+    return downloadedArtNewlyEligible(prevUseArtPacks, prevAutoArt, nextUseArtPacks, nextAutoArt);
+}
+
 export async function putSettings(accountRoot, body) {
     const patch = { ...body.patch };
     if (patch.decision !== undefined) {
@@ -7408,6 +7440,7 @@ export async function putSettings(accountRoot, body) {
             || prevAutoArt.sprites !== nextAutoArt.sprites
             || prevAutoArt.limit !== nextAutoArt.limit;
         const useArtPacksChanged = prevUseArtPacks !== nextUseArtPacks;
+        const downloadedArtOpened = downloadedArtNewlyEligible(prevUseArtPacks, prevAutoArt, nextUseArtPacks, nextAutoArt);
         const openingArtChanged = (prevValues.openingArt === true) !== nextValues.openingArt;
         broadcast = {
             root,
@@ -7419,6 +7452,9 @@ export async function putSettings(accountRoot, body) {
             artChanged: autoChanged || useArtPacksChanged || openingArtChanged,
             autoChanged,
             useArtPacksChanged,
+            downloadedArtOpened,
+            prevUseArtPacks,
+            prevAutoArt,
             autoOn: nextAutoArt.backgrounds || nextAutoArt.sprites,
             useArtPacks: nextUseArtPacks,
         };
@@ -7441,7 +7477,9 @@ export async function putSettings(accountRoot, body) {
                     dataRoot: resolveArtDataRoot(broadcast.root),
                     stopTurnedOff: broadcast.autoChanged,
                 });
-                void pickDownloadedArt(broadcast.root, id, { retry: true });
+                if (broadcast.downloadedArtOpened && campaignUnlockedDownloadedArt(broadcast, id)) {
+                    void pickDownloadedArt(broadcast.root, id, { retry: true });
+                }
             }
             broadcastActiveViews(broadcast.root);
         }

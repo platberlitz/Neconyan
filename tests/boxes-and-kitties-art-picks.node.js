@@ -244,6 +244,39 @@ test('an unusable answer leaves keyword matching in charge', async t => {
     assert.match(view.art.sceneBg, /bg-ch-harbour/);
 });
 
+test('changing global art settings asks the story model again only when downloaded art becomes newly available', async t => {
+    const { accountRoot, dataRoot } = makeAccount(t);
+    installChapter(dataRoot, 'genre-cosmic-horror');
+    const asked = narratorPicking(() => 'bg-invented');
+    const begun = await beginCampaign(accountRoot, { ...BEGIN });
+    assert.equal(begun.status, 201);
+    await testing.idle();
+    const baseline = asked.length;
+    assert.ok(baseline > 0, 'the model was asked when the campaign began');
+
+    const patch = async next => {
+        const settings = await getSettings(accountRoot);
+        await putSettings(accountRoot, { revision: settings.revision, patch: next });
+        await testing.idle();
+    };
+    await patch({ autoArt: { limit: 2 } });
+    assert.equal(asked.length, baseline, 'changing only the picture limit does not clear the wait');
+    await patch({ autoArt: { sprites: true } });
+    assert.equal(asked.length, baseline, 'moving another kind to automatic drawing does not clear the wait');
+    await patch({ autoArt: { sprites: false } });
+    assert.equal(asked.length, baseline + 1, 'returning a kind to downloaded pictures asks again');
+    await patch({ useArtPacks: false });
+    assert.equal(asked.length, baseline + 1, 'turning downloaded pictures off does not clear the wait');
+    await patch({ useArtPacks: true });
+    assert.equal(asked.length, baseline + 2, 'turning downloaded pictures back on asks again');
+    await patch({ autoArt: { sprites: true } });
+    await patch({ useArtPacks: false });
+    await patch({ useArtPacks: true });
+    assert.equal(asked.length, baseline + 2, 'turning downloaded pictures on with every kind automatic does not clear the wait');
+    await patch({ autoArt: { sprites: false } });
+    assert.equal(asked.length, baseline + 3, 'a kind returning to downloaded pictures with packs on asks again');
+});
+
 test('switching mid-campaign stops automatic drawing and hands the choice to the model', async t => {
     const { accountRoot, dataRoot } = makeAccount(t);
     installChapter(dataRoot, 'genre-cosmic-horror');
