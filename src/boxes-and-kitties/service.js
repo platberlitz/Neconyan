@@ -962,11 +962,14 @@ function viewOf(root, id, stored, world = readWorld(stored.dir), cast = readCamp
     const progress = progressFor(root, id);
     const notice = storytellerNotice(root, id, loaded.state, openingPending);
     view.storyteller = { notice, openingPending, progress };
-    const hidingChoices = notice?.step === 'choices' && notice?.retry;
-    if (hidingChoices && loaded.state?.status === 'active' && loaded.state.phase === 'awaiting-choice') {
+    const offline = isExplicitOffline(root);
+    const failedChoice = offline ? null : failedLiveChoices.get(streamKey(root, id));
+    if (!offline && loaded.state?.status === 'active' && loaded.state.phase === 'awaiting-choice') {
         const offerData = offerDataFromState(loaded.state);
         const key = menukey(loaded.state, offerData);
-        if (needsLiveChoices(loaded.state, world, offerData) && !isCurrentLiveOffer(loaded.state, id, key)) {
+        const choicesFailed = (failedChoice && failedChoice.key === key) || (notice?.step === 'choices' && notice?.retry);
+        if (choicesFailed && needsLiveChoices(loaded.state, world, offerData) && !isCurrentLiveOffer(loaded.state, id, key)) {
+            view.storyteller.choicesRetry = true;
             if (Array.isArray(view.state?.choices?.offered)) {
                 view.state.choices.offered = view.state.choices.offered.filter(card => card?.kind === 'leave');
             }
@@ -1601,7 +1604,10 @@ function noteSideNotice(root, id, notice, clearStep = null) {
     const key = streamKey(root, id);
     if (notice) {
         sideNotices.set(key, notice);
-        if (!storytellerNotices.get(key)?.retry) storytellerNotices.delete(key);
+        const existing = storytellerNotices.get(key);
+        if (!existing?.retry || (existing.step === 'choices' && (notice.step === 'lead' || notice.step === 'talk'))) {
+            storytellerNotices.delete(key);
+        }
         return;
     }
     if (!clearStep || sideNotices.get(key)?.step === clearStep) sideNotices.delete(key);
@@ -1611,11 +1617,23 @@ function noteSideNotice(root, id, notice, clearStep = null) {
 function storytellerNotice(root, id, state = null, openingPending = false) {
     if (openingPending) return null;
     // Words written ahead need no Storyteller, so nothing went wrong with them.
+    const sKey = streamKey(root, id);
+    const offline = isExplicitOffline(root);
     const asWritten = (state?.turns?.at(-1)?.narrationSource ?? state?.opening?.source) === 'script';
-    const notice = storytellerNotices.get(streamKey(root, id));
-    if (notice && !(asWritten && ['opening', 'turn', 'choices'].includes(notice.step))) return { ...notice };
-    const side = sideNotices.get(streamKey(root, id));
+    const notice = storytellerNotices.get(sKey);
+    if (notice && !(offline && notice.step === 'choices') && !(asWritten && ['opening', 'turn'].includes(notice.step))) return { ...notice };
+    const side = sideNotices.get(sKey);
     if (side) return { ...side };
+    if (!offline && state?.status === 'active' && state.phase === 'awaiting-choice') {
+        const fc = failedLiveChoices.get(sKey);
+        if (fc) {
+            const offerData = offerDataFromState(state);
+            const curKey = menukey(state, offerData);
+            if (fc.key === curKey && !isCurrentLiveOffer(state, id, curKey)) {
+                return { step: 'choices', reason: fc.reason, retry: true, key: fc.key, ...(fc.detail ? { detail: fc.detail } : {}) };
+            }
+        }
+    }
     if (isInitialTemplateOpening(state)) {
         if (!narratorOverride) {
             const setting = narratorSetting(root);
@@ -2960,15 +2978,20 @@ function liveExtras(root, loaded, world, state = loaded?.state) {
 async function upgradeLiveOffer(root, id, loaded, world, { forceRetry = false } = {}) {
     const { state } = loaded;
     if (state?.status !== 'active' || state.phase !== 'awaiting-choice') return loaded;
-    if (isInitialTemplateOpening(state) || isOpeningPending(root, id, state) || runner.liveFor(streamKey(root, id)) || talkWriting(root, id, state)) return loaded;
+    if ((!forceRetry && !state.adventure?.talk && isInitialTemplateOpening(state)) || isOpeningPending(root, id, state) || runner.liveFor(streamKey(root, id)) || talkWriting(root, id, state)) return loaded;
     const data = offerDataFromState(state);
     if (!needsLiveChoices(state, world, data)) return loaded;
     const key = menukey(state, data);
     if (isCurrentLiveOffer(state, id, key)) return loaded;
     const sKey = streamKey(root, id);
+    if (isExplicitOffline(root)) {
+        failedLiveChoices.delete(sKey);
+        if (storytellerNotices.get(sKey)?.step === 'choices') noteStoryteller(root, id, null);
+        return loaded;
+    }
     const existingNotice = storytellerNotices.get(sKey);
     if (!forceRetry && existingNotice?.reason === 'skipped') return loaded;
-    if (!forceRetry && existingNotice?.step === 'choices' && existingNotice?.retry && existingNotice?.key === key) {
+    if (!forceRetry && ((existingNotice?.step === 'choices' && existingNotice?.retry && existingNotice?.key === key) || failedLiveChoices.get(sKey)?.key === key)) {
         return loaded;
     }
     const dedupeKey = `${sKey}:${key}`;
@@ -3002,6 +3025,7 @@ async function upgradeLiveOffer(root, id, loaded, world, { forceRetry = false } 
                 if (!needsLiveChoices(fresh.state, world, freshData) || menukey(fresh.state, freshData) !== key || isCurrentLiveOffer(fresh.state, id, key)) return fresh;
                 const event = { type: 'choices.offered', turn: fresh.state.turn, data: transformed };
                 const next = commitEvents(root, id, fresh.state, [event], { at: game.at, campaign: fresh.campaign });
+                failedLiveChoices.delete(sKey);
                 if (storytellerNotices.get(sKey)?.step === 'choices') noteStoryteller(root, id, null);
                 const updated = { ...fresh, state: next };
                 publish(root, id, { type: 'state', view: viewOf(root, id, updated, world) });
@@ -3019,8 +3043,15 @@ async function upgradeLiveOffer(root, id, loaded, world, { forceRetry = false } 
                         && menukey(fresh.state, freshData) === key
                         && !isCurrentLiveOffer(fresh.state, id, key);
                     if (stillSame) {
+                        failedLiveChoices.set(sKey, {
+                            key,
+                            reason: error.reason,
+                            ...(error.detail ? { detail: error.detail } : {}),
+                        });
                         const prior = storytellerNotices.get(sKey);
-                        if (forceRetry || !prior || prior.step === 'choices') {
+                        const side = sideNotices.get(sKey);
+                        const keepSide = !forceRetry && side && (side.step === 'lead' || side.step === 'talk');
+                        if (!keepSide && (forceRetry || !prior || prior.step === 'choices')) {
                             noteStoryteller(root, id, {
                                 step: 'choices',
                                 reason: error.reason,
@@ -3783,10 +3814,16 @@ async function landTalkReply(root, id, job, outcome) {
             let state = fresh.state;
             if (stillSame && transformed) {
                 state = commitEvents(root, id, state, [{ type: 'choices.offered', turn: state.turn, data: transformed }], { at: now(), campaign: fresh.campaign });
+                failedLiveChoices.delete(key);
                 if (storytellerNotices.get(key)?.step === 'choices') noteStoryteller(root, id, null);
             } else if (stillSame && choiceError) {
+                failedLiveChoices.set(key, {
+                    key: followUp.menuKey,
+                    reason: choiceError.reason,
+                    ...(choiceError.detail ? { detail: choiceError.detail } : {}),
+                });
                 const talkNotice = sideNotices.get(key);
-                if (!(talkNotice?.step === 'talk' && choiceError.reason === 'context_too_small')) {
+                if (talkNotice?.step !== 'talk') {
                     noteStoryteller(root, id, {
                         step: 'choices',
                         reason: choiceError.reason,
@@ -4217,6 +4254,24 @@ const puzzleDrafts = new Map();
 // In-flight live-choice upgrades keyed by "<streamKey>:<menukey>" so concurrent
 // reads or paging back never send duplicate LLM requests.
 const liveOfferUpgrades = new Map();
+// Most recent failed live-choice menu key per campaign streamKey so subsequent
+// reads do not repeat failed LLM calls, un-upgraded stock cards stay hidden,
+// and Retry stays available even while an informative lead/talk notice is shown.
+const failedLiveChoices = new Map();
+
+function isExplicitOffline(root) {
+    return !narratorOverride && narratorSetting(root).kind === 'none';
+}
+
+function clearAccountFailedLiveChoices(root) {
+    const prefix = `${root}:`;
+    for (const key of [...failedLiveChoices.keys()]) {
+        if (key.startsWith(prefix)) failedLiveChoices.delete(key);
+    }
+    for (const [key, notice] of [...storytellerNotices.entries()]) {
+        if (key.startsWith(prefix) && notice?.step === 'choices') storytellerNotices.delete(key);
+    }
+}
 
 /**
  * Plants the lead a new act may add (plan 5.4): code plans it by a recorded
@@ -7755,6 +7810,9 @@ export async function putSettings(accountRoot, body) {
             values: nextValues,
         };
     });
+    if (broadcast?.root && (patch.narrator !== undefined || patch.narratorFallbacks !== undefined || patch.turnChecks !== undefined)) {
+        clearAccountFailedLiveChoices(broadcast.root);
+    }
     if (broadcast?.chatroomChanged) {
         chatroom.onGlobalSettingsChange(broadcast.root, {
             enabled: broadcast.enabled,
@@ -8335,6 +8393,10 @@ export async function removeCampaign(accountRoot, id, body = {}, { requireArchiv
 
     const removedIds = [...new Set([...result.removedIds, ...relatedIds])].sort();
     for (const runId of removedIds) {
+        const sKey = streamKey(root, runId);
+        failedLiveChoices.delete(sKey);
+        storytellerNotices.delete(sKey);
+        sideNotices.delete(sKey);
         publishTerminal(root, runId, { type: 'removed', id: runId });
     }
     return {
@@ -9477,6 +9539,7 @@ export const testing = Object.freeze({
         talkReplies.clear();
         partyReplies.clear();
         liveOfferUpgrades.clear();
+        failedLiveChoices.clear();
         storytellerNotices.clear();
         sideNotices.clear();
         jobProgress.clear();

@@ -452,7 +452,7 @@ export const completedFallback = notice => Boolean(notice?.reason && !notice.ret
     && (notice.step === 'action' || notice.reason === 'checks_failed'));
 
 // `notice` is { step, reason } or null.
-export function storytellerNotice(notice, { onSettings, onRetry, onDismiss, retryBusy = false, label = '', text: wording = '' } = {}) {
+export function storytellerNotice(notice, { onSettings, onRetry, onDismiss, retryBusy = false, choicesRetry = false, label = '', text: wording = '' } = {}) {
     if (!notice?.reason) return null;
     const lead = (wording || notice.reason === 'offline_mode' || notice.reason === 'opening_unkept') ? '' : (label || STEPS[notice.step] || 'This part');
     const fallback = STEP_FALLBACKS[notice.step]?.replace(/^so t/, 'T') ?? 'The house template told this part';
@@ -462,7 +462,7 @@ export function storytellerNotice(notice, { onSettings, onRetry, onDismiss, retr
     const text = wording || checksText || reasonText(notice.reason, notice.detail, notice.retry, notice.step);
     const retryLabel = retryBusy
         ? 'Retrying...'
-        : (notice.step === 'battle' ? 'Retry narration' : notice.retry ? 'Retry' : 'Retry opening');
+        : (notice.step === 'battle' ? 'Retry narration' : (notice.retry || choicesRetry) ? 'Retry' : 'Retry opening');
     const more = h('button', {
         type: 'button', class: 'bk-storyteller-notice-more', 'aria-label': 'Read the whole notice', 'aria-expanded': 'false',
         onclick: () => {

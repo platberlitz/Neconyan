@@ -7,6 +7,7 @@ import express from 'express';
 
 import { router, ROUTE_TABLE, SCHEMAS } from '../src/endpoints/boxes-and-kitties.js';
 import { testing } from '../src/boxes-and-kitties/service.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 const FORBIDDEN_ROUTE_WORDS = /edit|delete|rewind|regenerate|undo|branch|message|prompt|free-text/;
 const FORBIDDEN_BODY_FIELDS = ['text', 'message', 'action', 'prompt', 'edit', 'undo', 'turn', 'roll'];
@@ -209,6 +210,7 @@ test('the router exposes exactly the reviewed route table', () => {
         'POST /campaigns/:id/remove',
         'POST /campaigns/:id/reroll',
         'POST /campaigns/:id/resume',
+        'POST /campaigns/:id/retry-choices',
         'POST /campaigns/:id/retry-opening',
         'POST /campaigns/:id/save',
         'POST /campaigns/:id/say-check',
@@ -288,7 +290,7 @@ test('the router exposes exactly the reviewed route table', () => {
     const mutatingCampaignRoutes = routeTableFromRouter()
         .filter(route => /^(POST|PUT|PATCH|DELETE) \/campaigns\/:id/.test(route))
         .map(route => route.split('/').pop());
-    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', ':slot', 'activate', 'advance', 'adventure', 'answer', 'assign', 'audio', 'cancel', 'chatroom', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'opt-in', 'party', 'party-chat', 'power-upgrade', 'present', 'priority', 'remove', 'reply', 'reroll', 'resume', 'retry', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
+    assert.deepEqual(mutatingCampaignRoutes.sort(), [':assetId', ':id', ':slot', 'activate', 'advance', 'adventure', 'answer', 'assign', 'audio', 'cancel', 'chatroom', 'choose', 'colours', 'cutout', 'draft', 'forfeit', 'generate', 'hint', 'item', 'load', 'look', 'opt-in', 'party', 'party-chat', 'power-upgrade', 'present', 'priority', 'remove', 'reply', 'reroll', 'resume', 'retry', 'retry-choices', 'retry-narration', 'retry-opening', 'save', 'say-check', 'skip', 'skip-narration', 'story-summary', 'table', 'trade', 'trading', 'upload', 'voices']);
 });
 
 test('play schemas are closed and carry no free-text or rewrite fields', () => {
@@ -670,6 +672,8 @@ test('reconnecting after a scene finished sends the current state, not the finis
         streamStory: true,
         storyCalls: 'single',
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             if (String(request.stepNamespace || '').endsWith(':scene-plan')) return { text: '- Lantern swings.\n- Cellar opens.', model: 'mock' };
             const full = 'The brass lantern dips as the cellar trapdoor lifts.\nCold stone smells of rain and old cedar while the shadows settle around your paws.';
             if (request.stream && typeof request.onStream === 'function') {

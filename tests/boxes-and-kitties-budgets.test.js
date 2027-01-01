@@ -490,8 +490,8 @@ describe('Boxes & Kitties budgets', () => {
         // Raised to 1944.75 KiB (1,991,018 B measured) for the live art badge, global art switches, meter-name answers, named register NPC cast art and NPC pose prompts.
         // Raised to 1945.5 KiB (1,991,979 B measured) for the wrapping phone badge and cleared sprite glides.
         // Then to 1946.25 KiB (1,992,858 B) for the same stage slot hand-off.
-        // Then to 1947.25 KiB (1,993,907 B measured) for live choice retry recovery.
-        expect(total).toBeLessThanOrEqual(1947.25 * KIB);
+        // Then to 1947.5 KiB (1,994,176 B measured) for live choice retry recovery.
+        expect(total).toBeLessThanOrEqual(1947.5 * KIB);
     });
 
     test('loads My party only when it opens from a kamige', () => {

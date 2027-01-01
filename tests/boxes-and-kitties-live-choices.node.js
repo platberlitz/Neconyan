@@ -12,6 +12,7 @@ import {
     getSettings,
     loadCampaignFromSave,
     putSettings,
+    removeCampaign,
     restartArchivedCampaign,
     retryChoices,
     saveCampaignOnce,
@@ -128,7 +129,7 @@ function builtRomanceKamigeWorld({ withDecisions = false } = {}) {
 function setNarratorMode(accountRoot, narrator) {
     return getSettings(accountRoot).then(current => putSettings(accountRoot, {
         revision: current.revision,
-        values: { narrator },
+        patch: { narrator },
     }));
 }
 
@@ -939,4 +940,90 @@ test('long freeAction/spoken inputs preserve closing </data> in recent choices a
     const bkOfferPrompt = prompts.find(p => p.ns.includes(':offer:'))?.prompt ?? '';
     assert.match(bkOfferPrompt, /Current scene: The Plague Gate./, 'ordinary B&K prints single scene name');
     assert.doesNotMatch(bkOfferPrompt, /The Plague Gate at The Plague Gate/, 'no redundant scene at place duplication');
+});
+
+test('switching to explicit Offline after an online choice failure restores offline choices, switching back online works cleanly, and campaign removal cleans up', async t => {
+    const accountRoot = tempAccount(t);
+    let shouldFail = true;
+    let calls = 0;
+
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'offline-switch' },
+        orchestration: 'swift',
+        generate: async request => {
+            calls += 1;
+            const ns = String(request.stepNamespace ?? '');
+            if (ns.includes(':opening')) return { text: 'Harbour mist drifts over Vessmoor as the ninth bell echoes.', model: 'mock' };
+            if (ns.includes(':offer:') || ns.endsWith(':choices') || ns.endsWith(':choices:repair')) {
+                if (shouldFail) return { text: 'broken choices', model: 'mock' };
+                return {
+                    text: [
+                        '1 | stealth | difficult | high | harm, exposure | progress | Duck behind the salted timber crates along the pier',
+                        '2 | notice | easy | low | time | info | Trace the wet rope marks leading toward the watch house',
+                        '3 | lore | standard | medium | exposure | info | Match the painted hull emblems against the guild chart',
+                        '4 | tinker | standard | low | time | loot | Ease open the weathered brass lantern box by the mooring post',
+                    ].join('\n'),
+                    model: 'mock',
+                };
+            }
+            return { text: 'Lantern light settles across the cobbles.', model: 'mock' };
+        },
+    });
+
+    // 1. Online opening choice failure hides stock cards and marks choicesRetry.
+    const begun = await beginCampaign(accountRoot, {
+        scenarioId: 'the-ninth-bell',
+        tier: 'alley-cat',
+        length: 'short',
+        character: { name: 'Pip', archetype: 'scout' },
+        accept: true,
+    });
+    const id = begun.body.campaignId;
+    await testing.idle();
+    const failed = await getCampaign(accountRoot, id);
+    assert.equal(failed.storyteller?.notice?.step, 'choices');
+    assert.equal(failed.storyteller?.choicesRetry, true);
+    assert.equal(failed.state.choices.offered.length, 0, 'online failure hides un-upgraded stock cards');
+
+    // 2. Switch to explicit Offline: restores deterministic offline choices immediately with zero LLM calls!
+    const callsBeforeOffline = calls;
+    testing.setNarrator(null);
+    await setNarratorMode(accountRoot, { kind: 'none' });
+    const offlineView = await getCampaign(accountRoot, id);
+    assert.equal(calls, callsBeforeOffline, 'explicit Offline makes zero LLM calls');
+    assert.equal(offlineView.storyteller?.choicesRetry, undefined, 'choicesRetry clears in Offline mode');
+    assert.equal(offlineView.storyteller?.notice?.reason, 'offline_mode');
+    assert.equal(offlineView.state.choices.offered.length, 4, 'offline choices are restored cleanly');
+
+    // 3. Switch back online with a working model: stale failedLiveChoices does not block live upgrade!
+    shouldFail = false;
+    await setNarratorMode(accountRoot, { kind: 'active' });
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'offline-switch-2' },
+        orchestration: 'swift',
+        generate: async request => {
+            calls += 1;
+            const ns = String(request.stepNamespace ?? '');
+            if (ns.includes(':offer:') || ns.endsWith(':choices')) {
+                return {
+                    text: [
+                        '1 | stealth | difficult | high | harm, exposure | progress | Slip past the quarantine gate lantern into the alley',
+                        '2 | notice | easy | low | time | info | Study the chalk quarantine marks along the shuttered door',
+                        '3 | lore | standard | medium | exposure | info | Recall which bell tower rings last in Vessmoor',
+                        '4 | tinker | standard | low | time | loot | Free the jammed brass shutter on the watch lantern',
+                    ].join('\n'),
+                    model: 'mock',
+                };
+            }
+            return { text: 'Fog drifts across the gate.', model: 'mock' };
+        },
+    });
+    const backOnline = await getCampaign(accountRoot, id);
+    assert.equal(backOnline.state.choices.live?.source, 'model', 'switching back online upgrades choices cleanly');
+    assert.equal(backOnline.storyteller?.choicesRetry, undefined);
+    assert.ok(backOnline.state.choices.offered.some(c => /quarantine gate lantern/i.test(c.text)));
+
+    // 4. Removing the campaign cleans up without error.
+    const removed = await removeCampaign(accountRoot, id, { confirm: backOnline.title });
+    assert.equal(removed.removed, true);
 });

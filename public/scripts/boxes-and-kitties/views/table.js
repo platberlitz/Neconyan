@@ -748,8 +748,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let choicesRetryBusy = false;
     function canRetryChoices(target = view) {
         const s = target?.state;
-        const n = target?.storyteller?.notice;
-        return Boolean(s && s.status === 'active' && n?.step === 'choices' && n?.retry === true && !isHeld());
+        const st = target?.storyteller;
+        return Boolean(s && s.status === 'active' && !isHeld() && (st?.choicesRetry === true || (st?.notice?.step === 'choices' && st?.notice?.retry === true)));
     }
 
     async function retryChoices() {

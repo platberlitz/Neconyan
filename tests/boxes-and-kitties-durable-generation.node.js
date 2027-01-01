@@ -39,7 +39,7 @@ function connection() {
     const state = { calls: [], gate: null, started: deferred() };
     const runChatProfile = async request => {
         const live = liveChoiceText(request);
-        if (live !== null) return { outcome: 'ok', text: live, model: 'mock', usage: { inputTokens: 20, outputTokens: 20 } };
+        if (live !== null) return { text: live, model: 'mock' };
         state.calls.push(String(request.stepNamespace));
         if (String(request.stepNamespace).startsWith('bk-pc-card:')) return { text: '{}', model: 'mock' };
         const gate = state.gate;

@@ -276,12 +276,13 @@ export function createTableSide({
 
     function renderNotice() {
         const view = getView();
-        const notice = view.storyteller?.notice ?? null;
+        const choicesRetry = Boolean(view.storyteller?.choicesRetry);
+        const notice = view.storyteller?.notice ?? (choicesRetry ? { step: 'choices', reason: 'model_error', retry: true } : null);
         const allowRetry = canRetryOpening();
         const busyRetry = Boolean(isRetryBusy());
         const dismissible = storytellerMod?.completedFallback(notice) && !allowRetry && !busyRetry;
         const identity = notice ? JSON.stringify([notice.step, notice.reason, notice.detail, notice.seq]) : '';
-        const key = JSON.stringify([identity, allowRetry, busyRetry, Boolean(dismissible)]);
+        const key = JSON.stringify([identity, allowRetry, busyRetry, choicesRetry, Boolean(dismissible)]);
         if (key === noticeKey) return;
         noticeKey = key;
         noticeCard?.remove();
@@ -309,6 +310,7 @@ export function createTableSide({
                 focus?.focus({ preventScroll: true });
             } : null,
             retryBusy: busyRetry,
+            choicesRetry,
         });
         overStage = Boolean(dismissible);
         placeNotice();

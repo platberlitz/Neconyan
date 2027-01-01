@@ -22,6 +22,7 @@ import { readBuild as storedBuild } from '../src/boxes-and-kitties/store/builds.
 import { AT, completeBuild } from './boxes-and-kitties-build-fixture.js';
 import { MIRA_TEXT, SEED, call, makeBuild, startServer } from './boxes-and-kitties-build-run-fixture.js';
 import { setConfigFilePath } from '../src/util.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 // Lore retrieval counts tokens with the app's own counter, which reads the config.
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
@@ -174,7 +175,11 @@ test('a campaign with keepsakes rolls exactly as one without, from the same seed
         binding: { kind: 'profile', profileId: 'notes-mock', fingerprint: 'fp-notes' },
         orchestration: 'off',
         storyCalls: 'single',
-        generate: async () => ({ text: 'The hedge gate creaks open and the lane runs on under the thorns.\nRain ticks on the leaves while the road waits.', model: 'mock' }),
+        generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
+            return { text: 'The hedge gate creaks open and the lane runs on under the thorns.\nRain ticks on the leaves while the road waits.', model: 'mock' };
+        },
     });
     t.after(() => testing.setNarrator(null));
     const runs = [];
