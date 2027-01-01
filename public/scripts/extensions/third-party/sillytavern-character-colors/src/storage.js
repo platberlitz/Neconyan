@@ -1066,6 +1066,14 @@ function hasPendingLocalAutoSyncWork() {
         || storageOperationActive || hasPendingColorStateActivity();
 }
 
+// Activation can queue an ordinary module save just before initAutoSync runs.
+// Only that save may skip deferral; storage operations, debounced writes and
+// pending colour-state edits must keep the startup record deferred.
+function hasOnlyPendingSettingsSaveWork() {
+    return !moduleSettingsDebounceTimer && !storageOperationActive && !hasPendingColorStateActivity()
+        && (ordinaryModuleSaveQueued || moduleSettingsPersistenceActive || moduleSettingsPersistenceQueued > 0);
+}
+
 function flushPendingColorStateActivity() {
     if (!hasPendingColorStateActivity()) return false;
     moduleSettingsActivityEpoch++;
@@ -5537,7 +5545,11 @@ export function initAutoSync() {
     applyStoredSettingsSnapshot(readStoredGlobalSettings(record), { includeColorSchemaVersion: false });
     // Activation can queue a migration save just before this runs. Applying the
     // local startup record immediately keeps it from landing after later edits.
-    applyAutoSyncRecord(record, { force: true, deferWhilePending: false });
+    // Other pending work keeps its normal deferral.
+    const disposition = applyAutoSyncRecord(record, {
+        force: true,
+        deferWhilePending: !hasOnlyPendingSettingsSaveWork(),
+    });
     cleanupLegacyAutoSyncPreference();
 
     if (autoSyncEnabled && (hadLegacyPreference || !record.timestamp || !hasAutoSyncSettingsPayload(record))) {
@@ -5548,6 +5560,7 @@ export function initAutoSync() {
         startAutoSyncPolling();
         void pollAutoSyncServer();
     }
+    return disposition;
 }
 
 function readSeededRegexRuleIds(record) {
