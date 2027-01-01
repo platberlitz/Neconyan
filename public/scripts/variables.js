@@ -1418,11 +1418,11 @@ export function registerVariableCommands() {
                         executes a subcommand defined as a closure if the given value contains a specified word.
                     <li>
                         <pre><code class="language-stscript">/if left=myContent {: /echo My content had some content. :}</code></pre>
-                        executes the defined subcommand, if the provided value of left is truthy (contains some kind of contant that is not empty or false)
+                        executes the defined subcommand, if the provided value of left is truthy (contains some kind of content that is not empty or false)
                     </li>
                     <li>
                         <pre><code class="language-stscript">/if left=tree right={{getvar::object}} {: /echo The object is a tree! :}</code></pre>
-                        executes the defined subcommand, if the left and right values are equals.
+                        executes the defined subcommand, if the left and right values are equal.
                     </li>
                 </ul>
             </div>
@@ -1762,7 +1762,7 @@ export function registerVariableCommands() {
         returns: 'difference of the provided values',
         unnamedArgumentList: [
             SlashCommandArgument.fromProps({
-                description: 'values to subtract, starting form the first provided value',
+                description: 'values to subtract, starting from the first provided value',
                 typeList: [ARGUMENT_TYPE.NUMBER, ARGUMENT_TYPE.VARIABLE_NAME, ARGUMENT_TYPE.LIST],
                 isRequired: true,
                 acceptsMultiple: true,

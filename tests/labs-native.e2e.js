@@ -383,7 +383,7 @@ for (const phone of [false, true]) {
         const saved = reopened.locator('.sbpl-experiment-tab').getByLabel('Saved server results', { exact: true });
         await expect(saved.locator(`option[value="${submission.record.key}"]`)).toHaveCount(1);
         await saved.selectOption(submission.record.key);
-        await reopened.getByRole('button', { name: 'Stop saved work', exact: true }).click();
+        await reopened.getByRole('button', { name: 'Stop this run', exact: true }).click();
         await account.settled(submission.job.id, 'cancelled');
         await app.release();
         expect(app.provider.calls).toHaveLength(2);

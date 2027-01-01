@@ -165,7 +165,7 @@ export function recoverCanvasOperationsLocked(lease, notebookId) {
         } catch (error) {
             if (error.status !== 409) throw error;
             warnings.push({ operationId: pending.operationId, canvasId: journal.canvasId, path: journal.record.path, code: 'CANVAS_RECOVERY_CONFLICT',
-                message: uiText('This canvas was changed outside Neconyan while it was being saved. A backup copy of it was kept.') });
+                message: uiText('This canvas was changed outside Neconyan while it was being saved. Neconyan kept a backup of the version it was trying to save.') });
         }
     }
     return warnings;

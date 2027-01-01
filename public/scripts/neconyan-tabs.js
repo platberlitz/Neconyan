@@ -13779,7 +13779,7 @@ function buildSamplingPanel() {
     const empty = createElement('div', {
         id: 'sb-sampling-empty',
         className: 'sb-sampling-empty sb-shell-callout',
-        html: '<strong>No unified samplers for this backend yet</strong><p>This POC currently supports Chat Completions, Text Completions, Kobold/Kobold Horde, and NovelAI.</p>',
+        html: '<strong>No unified samplers for this backend yet</strong><p>This page currently supports Chat Completion, Text Completion, Kobold/Kobold Horde and NovelAI.</p>',
     });
 
     column.append(sections, empty);
@@ -16034,7 +16034,7 @@ function buildServerAdminPanel() {
     const thumbnailActions = createElement('div', { className: 'sb-server-actions' });
     const thumbnailUseRecommendedButton = createElement('button', { className: 'menu_button menu_button_icon sb-server-action', text: 'Use desktop recommended', attrs: { type: 'button' } });
     const thumbnailUseRecommendedMobileButton = createElement('button', { className: 'menu_button menu_button_icon sb-server-action', text: 'Use mobile recommended', attrs: { type: 'button' } });
-    const thumbnailSaveButton = createElement('button', { className: 'menu_button menu_button_icon sb-server-action', text: 'Save thumbnails', attrs: { type: 'button' } });
+    const thumbnailSaveButton = createElement('button', { className: 'menu_button menu_button_icon sb-server-action', text: 'Save thumbnail settings', attrs: { type: 'button' } });
     const thumbnailSaveClearButton = createElement('button', { className: 'menu_button menu_button_icon sb-server-action menu_button_primary', text: 'Save & Clear Cache', attrs: { type: 'button' } });
     const thumbnailClearButton = createElement('button', { className: 'menu_button menu_button_icon sb-server-action', text: 'Clear cache only', attrs: { type: 'button' } });
     const thumbnailNote = createElement('div', { className: 'sb-server-note', text: 'Desktop thumbnails default to PNG at full resolution. Enable the mobile preset to serve smaller JPG thumbnails to phone-sized screens.' });
@@ -18516,7 +18516,7 @@ function injectThemePicker() {
     }
 
     const card = createElement('div', { id: 'sb-theme-card', className: 'sb-theme-card' });
-    const description = createElement('p', { text: 'Switch the navigation shell between built-in visual directions.' });
+    const description = createElement('p', { text: 'Choose one of the built-in styles for the app\'s frame and navigation.' });
     const optionRow = createElement('div', { className: 'sb-theme-option-row' });
     const bottomBarSliderGroup = createThemeSliderGroup({
         title: 'Bottom Bar Size',

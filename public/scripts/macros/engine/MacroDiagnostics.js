@@ -3,7 +3,7 @@
 /** @typedef {import('chevrotain').ILexingError} ILexingError */
 /** @typedef {import('chevrotain').IRecognitionException} IRecognitionException */
 
-import { t } from '/scripts/i18n.js';
+import { t, translate } from '/scripts/i18n.js';
 import { Popup, POPUP_RESULT } from '/scripts/popup.js';
 import { power_user } from '/scripts/power-user.js';
 import { accountStorage } from '/scripts/util/AccountStorage.js';
@@ -44,13 +44,13 @@ async function onboardingExperimentalMacroEngineUnsafe(feature = null) {
     const shown = accountStorage.getItem('slash_command_experimental_engine_warning_shown');
     if (shown === 'true') return;
 
-    const result = await Popup.show.confirm(t`Experimental Macro Engine`, `
+    const result = await Popup.show.confirm(translate('New macro engine', 'Experimental Macro Engine'), `
         <p>${t`You are using experimental macro features that require the new macro engine.`}</p>
         ${feature ? `<div class="info-block hint">
                 <span>${t`Recognized Feature: `}<strong>${feature}</strong></span>
             </div>` : ''}
         <p>${t`For more information on the new macro engine, visit the <br />${`<a href="https://platberlitz.github.io/neconyan-docs/macros/">${t`Macro Documentation`}</a>`}.`}</p>
-        <p>${t`You can enable the engine any time under:<br />${t`User Settings`} → ${t`Experimental Macro Engine`}`}</p>
+        <p>${t`Open Settings, then Advanced, then Prompt context, then turn on New macro engine.`}</p>
         <p>${t`Would you like to enable it now?`}</p>`);
     if (result == POPUP_RESULT.AFFIRMATIVE) {
         power_user.experimental_macro_engine = true;

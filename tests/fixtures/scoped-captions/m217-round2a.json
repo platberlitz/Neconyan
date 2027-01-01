@@ -555,7 +555,6 @@
     "scoped.ica.regex_placement",
     "scoped.ica.regex_prompt",
     "scoped.ica.regex_raw",
-    "scoped.ica.this_template",
     "scoped.ica.window_message",
     "scoped.image_edit.erase",
     "scoped.image_edit.paint",

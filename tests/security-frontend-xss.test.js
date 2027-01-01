@@ -63,7 +63,7 @@ describe('frontend XSS hardening: popups and macro autocomplete', () => {
         expect(source).toContain('t`Delete Persona` + `: ${escapeHtml(name)}`');
         expect(source).toContain('t`Are you sure you want to remove the default persona?`, escapeHtml(power_user.personas[avatarId])');
         expect(source).toContain('set \\"${escapeHtml(power_user.personas[avatarId])}\\" as the default persona?');
-        expect(source).toContain('t`Auto-selected persona based on ${escapeHtml(connectType)} connection.<br />Your messages will now be sent as ${escapeHtml(power_user.personas[chatPersona])}.`');
+        expect(source).toContain('t`Selected the persona locked to this chat.<br />Your messages will now be sent as ${escapeHtml(power_user.personas[chatPersona])}.`');
         expect(source).toContain('t`Are you sure you want to duplicate this persona?`, escapeHtml(personaName)');
         expect(source).toContain('const safeName = escapeHtml(name1);');
         expect(source).toContain('const safeFilter = escapeHtml(nameFilter);');

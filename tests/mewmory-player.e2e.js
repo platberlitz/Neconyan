@@ -102,7 +102,7 @@ for (const phone of [false, true]) {
         await expect(editor).toContainText('Your character is user-controlled');
         await expect(editor.getByLabel('AI-controlled character', { exact: true })).toHaveCount(0);
         await editor.getByRole('button', { name: 'Cancel edit', exact: true }).click();
-        await workspace.getByRole('button', { name: 'Preview next memory', exact: true }).click();
+        await workspace.getByRole('button', { name: 'Preview memories', exact: true }).click();
         const preview = workspace.locator('.mewmory-prompt');
         await expect(preview).not.toContainText('user-controlled player reference');
         await expect(preview).not.toContainText('mapmaker with a blue coat and a brass compass');

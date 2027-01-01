@@ -252,14 +252,14 @@ export function registerEnvMacros() {
     // System / env extras macros (from MacroEnv.system / MacroEnv.extra)
     MacroRegistry.registerMacro('model', {
         category: MacroCategory.STATE,
-        description: 'Model name for the currently selected API (Chat Completion or Chat Completion).',
+        description: 'Model name for the currently selected API (Text Completion or Chat Completion).',
         returns: 'Model name.',
         handler: ({ env }) => env.system.model,
     });
 
     MacroRegistry.registerMacro('original', {
         category: MacroCategory.CHARACTER,
-        description: uiText('Original message content for {{original}} substitution in in character prompt overrides.'),
+        description: uiText('Original message content for {{original}} substitution in character prompt overrides.'),
         returns: 'Original message content.',
         handler: ({ env }) => {
             const value = env.functions.original();

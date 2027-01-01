@@ -2451,7 +2451,7 @@ async function toggleDefaultPersona(avatarId, { quiet = false } = {}) {
 
         power_user.default_persona = avatarId;
         if (power_user.persona_show_notifications && !isPersonaPanelOpen()) {
-            toastr.success(t`Set to ${power_user.personas[avatarId]}.This persona will be used by default when you open a new chat.`, t`Default Persona`);
+            toastr.success(t`Set to ${power_user.personas[avatarId]}. This persona will be used by default when you open a new chat.`, t`Default Persona`);
         }
     }
 
@@ -2746,7 +2746,11 @@ async function loadPersonaForCurrentChat({ doRender = false } = {}) {
         if (power_user.persona_show_notifications) {
             let message = fromHistory
                 ? t`Switched to ${escapeHtml(power_user.personas[chatPersona])}, the persona you last used in this chat.`
-                : t`Auto-selected persona based on ${escapeHtml(connectType)} connection.<br />Your messages will now be sent as ${escapeHtml(power_user.personas[chatPersona])}.`;
+                : connectType === 'chat'
+                    ? t`Selected the persona locked to this chat.<br />Your messages will now be sent as ${escapeHtml(power_user.personas[chatPersona])}.`
+                    : connectType === 'character'
+                        ? t`Selected the persona connected to this character or group.<br />Your messages will now be sent as ${escapeHtml(power_user.personas[chatPersona])}.`
+                        : t`Selected your default persona.<br />Your messages will now be sent as ${escapeHtml(power_user.personas[chatPersona])}.`;
             if (willAutoLock) {
                 message += '<br /><br />' + t`Auto-locked this persona to current chat.`;
             }
@@ -3627,7 +3631,7 @@ function registerPersonaSlashCommands() {
         }),
         SlashCommandNamedArgument.fromProps({
             name: 'avatarPromptResize',
-            description: t`Whether to show the avatar resize/crop dialog when uploading. Ignored if "Never resize avatars" is enabled in settings.`,
+            description: t`Whether to show the avatar resize/crop dialogue when uploading. Ignored if 'Keep avatars full size' is enabled in settings.`,
             typeList: [ARGUMENT_TYPE.BOOLEAN],
             defaultValue: 'true',
             enumProvider: commonEnumProviders.boolean('trueFalse'),

@@ -72,7 +72,7 @@ export function createKeyTestSection(getEntry, getDefaults) {
         const broken = invalidRegexKeys(entry);
         warning.hidden = !broken.length;
         warning.textContent = formatInterfaceSlots(translate('Broken regex keys: ${0}', 'scoped.lorebook_keytest.broken_keys'), i18n, broken.length);
-        warning.title = broken.map(key => t`${key} looks like a regex but is not valid, so SillyTavern matches it as plain text.`).join('\n');
+        warning.title = broken.map(key => t`${key} looks like a regex but is not valid, so Neconyan matches it as plain text.`).join('\n');
         if (section.hidden || !section.open) return;
         rows.replaceChildren();
         preview.replaceChildren();

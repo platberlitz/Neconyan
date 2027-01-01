@@ -107,8 +107,8 @@ export async function clonedResponseIncludes(response, expected, maxBytes = 64 *
 export function getCorsFailureMessage(url, currentOrigin = globalThis.location?.origin || "") {
     const origin = String(currentOrigin || "").trim();
     return origin && origin !== "null"
-        ? formatLocaleSlots(uiText("Cannot reach ${0} (CORS). Enable enableCorsProxy in SillyTavern config.yaml or launch A1111 with --cors-allow-origins=${1}"), url, origin)
-        : formatLocaleSlots(uiText("Cannot reach ${0} (CORS). Enable enableCorsProxy in SillyTavern config.yaml"), url);
+        ? formatLocaleSlots(uiText("Cannot reach ${0} (CORS). Enable enableCorsProxy in Neconyan's config.yaml or launch A1111 with --cors-allow-origins=${1}"), url, origin)
+        : formatLocaleSlots(uiText("Cannot reach ${0} (CORS). Enable enableCorsProxy in Neconyan's config.yaml"), url);
 }
 
 function isLoopbackUrl(url) {

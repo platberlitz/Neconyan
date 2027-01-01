@@ -46,7 +46,7 @@ async function openRoleplay(account) {
     const page = await account.open({ workspace: false });
     await page.addLocatorHandler(page.locator('#qig-setup-wizard'), wizard => wizard.locator('button').last().click());
     // Legacy macro mode offers to switch the new engine on. Decline, as someone keeping the old mode would.
-    await page.addLocatorHandler(page.locator('dialog.popup[open]', { hasText: 'Experimental Macro Engine' }),
+    await page.addLocatorHandler(page.locator('dialog.popup[open]', { hasText: 'New macro engine' }),
         dialog => dialog.locator('.popup-button-cancel').click());
     await selectCharacter(page, account.avatar);
     return page;

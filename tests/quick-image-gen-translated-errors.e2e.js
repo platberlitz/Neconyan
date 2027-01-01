@@ -12,7 +12,7 @@ const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGM4EWV
 const LOCAL_URL = 'http://127.0.0.1:17861';
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'GET, POST, HEAD, OPTIONS' };
 const PROFILE_FAILED = 'The selected separate AI profile \'${0}\' failed: ${1} Check the profile\'s API type, endpoint, and API key in Connection Manager. The request was NOT sent to the main chat AI.';
-const UNREACHABLE = 'Cannot reach ${0} (CORS). Enable enableCorsProxy in SillyTavern config.yaml or launch A1111 with --cors-allow-origins=${1}';
+const UNREACHABLE = 'Cannot reach ${0} (CORS). Enable enableCorsProxy in Neconyan\'s config.yaml or launch A1111 with --cors-allow-origins=${1}';
 
 // German for the new captions, served to the page only. Active and Default are captions of the app too ("Aktiv", "Standard").
 const captions = {

@@ -2792,7 +2792,7 @@ async function updateExpressionsAgentStatus() {
         const messages = {
             missing: t`Add the Expressions Agent template from the Agents library.`,
             disabled: t`Enable Agents and the Expressions Agent for this chat type.`,
-            inline: t`Set the Expressions Agent to Companion execution.`,
+            inline: t`In the Expressions Agent, set 'Where results go' to 'Companion note'.`,
             hidden: t`Unhide the Expressions Agent to allow automatic classification.`,
             manual: t`Set the Expressions Agent to run automatically.`,
         };
@@ -3513,7 +3513,7 @@ export async function init() {
                 }
                 extension_settings.expressions[key] = value;
                 saveSettingsDebounced();
-                status.text(value ? t`Model ready. It will run on generated images and Redo crop/cleanup.` : '');
+                status.text(value ? t`Model ready. It will run on generated images and when you use 'Redo cleanup'.` : '');
             } catch (error) {
                 if (matting) this.checked = previous;
                 else this.value = String(previous);

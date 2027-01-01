@@ -546,7 +546,7 @@ export function renderCharacterEditorPurrks() {
         'p',
         'neconyan-purrks-subtitle',
         editorBulkSelection ? t`Select the Purrks you want to delete.`
-            : t`Switchable prompt traits, moods, keyword triggers and Scene AI directives that travel with this card. System prompt and After chat history Purrks follow the 'Prefer character prompt' settings.`,
+            : t`Switchable prompt traits, moods, keyword triggers and Scene AI directives that travel with this card. System prompt and After chat history Purrks follow the settings 'Use the card's main prompt' and 'Use the card's instructions'.`,
     );
 
     const directorBar = el('div', 'neconyan-purrks-director-bar');

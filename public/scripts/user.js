@@ -619,7 +619,7 @@ async function deleteUser(handle, callback) {
         }
 
         if (handle !== confirmHandle) {
-            toastr.error('The login name you typed does not match', 'Could not delete user');
+            toastr.error('The handle you typed does not match', 'Could not delete user');
             throw new Error('Handles do not match');
         }
 

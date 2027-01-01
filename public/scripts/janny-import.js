@@ -11,7 +11,7 @@ import { formatInterfaceCount, formatLocaleSlots } from './localization-format.j
 
 const JANNY_UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 export const JANNY_BRIDGE_URL = '/api/plugins/neconyan-botsearcher/url-card';
-const importGuidance = translate => translate('JannyAI sits behind a Cloudflare check. Open BotSearcher (Extensions > BotSearcher), choose JannyAI, open "JannyAI imports need a Cloudflare check first", press "Open JannyAI login window" and pass the check there, then import the link again. You can also download the card PNG from JannyAI and import the file.');
+const importGuidance = translate => translate('JannyAI sits behind a Cloudflare check. Open BotSearcher (Extensions > BotSearcher), choose JannyAI, open \'JannyAI imports need a security check first\', press \'Open JannyAI login window\' and pass the check there, then import the link again. You can also download the card PNG from JannyAI and import the file.');
 const serverBrowserNote = translate => translate('Logging in or passing the check in your own browser does not count: the import runs in a separate browser on the Neconyan server.');
 const checkServerBrowser = translate => translate('Open BotSearcher (Extensions > BotSearcher), choose JannyAI and press "Refresh status". If it does not show as ready and logged in, press "Open JannyAI login window", close any popups and finish any login or Cloudflare check in that window, then import the link again. If it keeps failing and BotSearcher shows no JanitorAI settings waiting to be restored, restart Neconyan.');
 

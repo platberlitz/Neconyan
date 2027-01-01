@@ -185,7 +185,7 @@ export function renderCreatorPurrks(workspace, main) {
         if (!changed) return;
         workspace.status(added
             ? (added === 1
-                ? `Added ${added} AI-generated Purrk to the draft. Undo removes them.`
+                ? `Added ${added} AI-generated Purrk to the draft. Undo removes it.`
                 : `Added ${added} AI-generated Purrks to the draft. Undo removes them.`)
             : `This card already has ${MAX_PURRKS_PER_CARD} Purrks, so nothing was added.`);
     }).finally(() => workspace.render()), true);

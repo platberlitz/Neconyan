@@ -3312,7 +3312,7 @@ async function displayWorldEntries(name, data, navigation = navigation_option.no
         }
 
         if (counter > 0) {
-            toastr.info(`Backfilled ${counter} titles`);
+            toastr.info(`Titles filled in: ${counter}`);
             await saveWorldInfo(name, data);
             updateEditor(navigation_option.previous);
         }
@@ -3825,7 +3825,7 @@ function enableKeysInputHelper({ template, entry, entryPropName, name, data }) {
             content.html(highlightRegex(item.text));
             content.addClass('regex_item').prepend($('<span>').addClass('regex_icon').text('•*').attr('title', t`Regex`));
         } else if (classifyKey(item.text) === 'invalid-regex') {
-            const warning = t`Looks like a regex but is not valid, so SillyTavern matches it as plain text.`;
+            const warning = t`Looks like a regex but is not valid, so Neconyan matches it as plain text.`;
             content.addClass('invalid_regex_item').attr('title', `${item.text}\n\n${warning}\n\n${edit}`)
                 .prepend($('<span>').addClass('regex_icon invalid_regex_icon fa-solid fa-triangle-exclamation').attr({ title: warning, 'aria-label': warning }));
         }

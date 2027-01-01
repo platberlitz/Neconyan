@@ -33,7 +33,7 @@ const PROBLEMS = {
     unsafe: [() => t`Link or shortcut`, () => t`Replace it with a normal copy of the file, then check again.`],
     changing: [() => t`Still changing`, () => t`Wait for the copy or sync to finish, then check again.`],
     unreadable: [() => t`Unreadable`, () => t`Check the file's permissions, then check again.`],
-    moved: [() => t`Moved here`, () => t`Undo the rename, or use Repair the whole library below.`],
+    moved: [() => t`Moved here`, () => t`Undo the rename, or use 'Repair the whole library instead' below.`],
     damaged: [() => t`Damaged`, () => t`Repair will not accept this file. Restore it from a backup or the original copy, then check again.`],
 };
 
@@ -402,7 +402,7 @@ export function mountRoleplayRecovery(container) {
         if (!report.focus && counts.candidates && report.trackedBytes) parts.push(t`A whole-library repair would back up about ${formatSize(report.trackedBytes)}.`);
         summary.textContent = parts.join(' ');
         pendingNote.textContent = report.pending
-            ? 'An unfinished save is still waiting in this account, so nothing can be repaired here yet. Reload Neconyan to let it finish. If this keeps appearing, use Repair the whole library below.'
+            ? 'An unfinished save is still waiting in this account, so nothing can be repaired here yet. Reload Neconyan to let it finish. If this keeps appearing, use \'Repair the whole library instead\' below.'
             : '';
         visible(pendingNote, Boolean(report.pending));
         visible(group, report.candidates.length > 0);

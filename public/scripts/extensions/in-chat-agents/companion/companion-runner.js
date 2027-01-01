@@ -3119,7 +3119,7 @@ async function runPlotCompassBeforeConversationInternal(agentId) {
     if (!agent || !isOpeningNoteCompanionAgent(agent) || chat.some(isValidCompanionMessage) || !isCurrent()) return null;
 
     const promptMessages = await buildCompanionPromptMessages(agent, chat.length, 'normal');
-    const label = String(agent.name ?? '').trim() || 'The companion';
+    const label = String(agent.name ?? '').trim() || (isTropeGuardAgent(agent) ? t`Trope Guard` : t`Plot Compass`);
     if (!isCurrent()) throw new Error(formatLocaleSlots(uiText('The chat changed before ${0} could run.'), label));
     const response = await requestPromptTransform(agent, promptMessages, getCompanionConfig(agent).maxTokens, {
         acceptOutput: output => !isCompanionRefusal(output), fallbackOnRefusal: true,

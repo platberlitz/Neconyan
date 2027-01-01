@@ -19124,7 +19124,7 @@ async function autoLabelDatedChats() {
 
     const confirm = await callGenericPopup(
         `<h3>${t`Auto-label timestamp-named chats?`}</h3>
-        <p>${escapeHtml(String(dirtyChats.length))} ${t`chat(s) will use background LLM generations and be renamed one at a time.`}</p>
+        <p>${t`Chats to rename: ${dirtyChats.length}. They are renamed one at a time, each with an LLM request in the background.`}</p>
         <p>${t`Current chats are safe to rename, and existing chat contents are not changed.`}</p>`,
         POPUP_TYPE.CONFIRM,
         null,
@@ -19137,7 +19137,6 @@ async function autoLabelDatedChats() {
     const signal = beginChatHistoryTool(t`Auto-labeling chats…`);
     const existingNames = getExistingChatNameSet(allChats);
     const renamed = [];
-    let skipped = 0;
 
     try {
         await saveChatConditional();
@@ -19157,21 +19156,18 @@ async function autoLabelDatedChats() {
 
                 if (result.status === 'renamed') {
                     renamed.push(result.newFileName);
-                } else {
-                    skipped++;
                 }
             } catch (error) {
                 if (isChatHistoryToolAbort(error)) {
                     throw error;
                 }
 
-                skipped++;
                 console.warn('Could not auto-label chat:', chatItem.file_name, error);
             }
         }
 
         await displayPastChats(renamed.slice(-1));
-        const message = `${t`Auto-labeled`} ${renamed.length}/${dirtyChats.length} ${t`chat(s).`}${skipped ? ` ${skipped} ${t`skipped.`}` : ''}`;
+        const message = t`Chats auto-labelled: ${renamed.length} of ${dirtyChats.length}.`;
         toastr.success(message, t`Auto-label Chat`);
         endChatHistoryTool(message);
     } catch (error) {
@@ -19468,7 +19464,7 @@ function renderChatCleanupList(candidates) {
         return `<li><code>${escapeHtml(chatItem.file_name)}</code> <small>${escapeHtml(lastMessageDate)}</small></li>`;
     }).join('');
     const moreCount = Math.max(0, candidates.length - 16);
-    const moreText = moreCount ? `<p>${escapeHtml(String(moreCount))} ${t`more chat(s) not shown.`}</p>` : '';
+    const moreText = moreCount ? `<p>${t`Chats not shown here: ${moreCount}.`}</p>` : '';
     return `<ol class="chat_cleanup_preview_list">${listItems}</ol>${moreText}`;
 }
 
@@ -19483,13 +19479,13 @@ async function previewChatCleanup() {
 
         await callGenericPopup(
             `<h3>${t`Cleanup preview`}</h3>
-            <p>${escapeHtml(String(candidates.length))} ${t`chat(s) match. The current chat and newest kept chats are protected.`}</p>
+            <p>${t`Chats that match: ${candidates.length}. The current chat and the newest kept chats are protected.`}</p>
             ${renderChatCleanupList(candidates)}`,
             POPUP_TYPE.TEXT,
             '',
             { wider: true, allowVerticalScrolling: true },
         );
-        setChatHistoryStatus(`${candidates.length} ${t`chat(s) match the cleanup settings.`}`);
+        setChatHistoryStatus(t`Chats that match the cleanup settings: ${candidates.length}.`);
     } catch (error) {
         console.error('Could not preview chat cleanup:', error);
         toastr.error(String(error?.message || error), t`Chat Cleanup`);
@@ -19515,7 +19511,7 @@ async function runChatCleanup() {
     const move = await confirmDelete({
         today: async () => await callGenericPopup(
             `<h3>${t`Clean old chats?`}</h3>
-            <p>${escapeHtml(String(candidates.length))} ${t`chat(s) will be deleted. This cannot be undone from this screen.`}</p>
+            <p>${t`Chats to delete: ${candidates.length}. This cannot be undone from this screen.`}</p>
             ${renderChatCleanupList(candidates)}`,
             POPUP_TYPE.CONFIRM,
             null,
@@ -19555,7 +19551,7 @@ async function runChatCleanup() {
         }
 
         await displayPastChats();
-        const message = `${t`Deleted`} ${deletedNames.length} ${t`old chat(s).`}`;
+        const message = t`Old chats deleted: ${deletedNames.length}.`;
         if (!await move.offerUndo()) toastr.success(message, t`Chat Cleanup`);
         endChatHistoryTool(message);
     } catch (error) {
