@@ -7441,6 +7441,7 @@ export async function putSettings(accountRoot, body) {
                     dataRoot: resolveArtDataRoot(broadcast.root),
                     stopTurnedOff: broadcast.autoChanged,
                 });
+                void pickDownloadedArt(broadcast.root, id, { retry: true });
             }
             broadcastActiveViews(broadcast.root);
         }
