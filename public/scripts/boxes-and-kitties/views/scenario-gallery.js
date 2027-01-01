@@ -260,15 +260,15 @@ export function createScenarioGallery({ scenarios, initialScenario, genres = [],
         const fresh = await api.scenarios();
         bundled = Array.isArray(fresh?.bundled) ? fresh.bundled : bundled;
         mine = Array.isArray(fresh?.mine) ? fresh.mine : [];
-        const current = stillCurrent();
-        const wanted = current ? keepId : selected;
+        const still = stillCurrent();
+        const wanted = still ? keepId : selected;
         const build = activeBuild && wanted === activeBuild;
         if (!build) activeBuild = '';
         selected = build || wanted === ''
             ? wanted
             : all().some(card => card.id === wanted) || (surpriseCard && wanted === surpriseCard.id) ? wanted : (bundled[0]?.id || '');
         render();
-        if (current && !quiet) onPick?.(current(), { origin: 'programmatic' });
+        if (still && !quiet) onPick?.(current(), { origin: 'programmatic' });
     }
 
     async function guarded(work, failure) {
