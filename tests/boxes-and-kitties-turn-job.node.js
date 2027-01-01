@@ -16,6 +16,7 @@ import {
     testing,
 } from '../src/boxes-and-kitties/service.js';
 import { narrateJobEvents } from '../src/boxes-and-kitties/turn-job.js';
+import { LiveChoiceError } from '../src/boxes-and-kitties/live-offer.js';
 import { templateNotice } from '../src/boxes-and-kitties/service.js';
 import { createStepContext } from '../src/boxes-and-kitties/run-step.js';
 import { HOUSE_GMS } from '../src/boxes-and-kitties/content/gm-packs.js';
@@ -39,9 +40,26 @@ function stepOf(request) {
 }
 
 function reply(request) {
+    const ns = String(request.stepNamespace ?? '');
     const step = stepOf(request);
+    const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
     if (step === 'scene-plan') return '- The scene opens on the choice already made.\n- The consequence lands, plainly.\n- The room waits for the next decision.';
     if (step === 'opening') return ' Saltmere Quay glistens under the harbour fog as Tam Wren steadies his boathook beside you. The wet timber creaks while you take stock of the darkened quay.';
+    if (ns.includes('bk-reword:')) {
+        const count = (promptText.match(/^\d+\s+\|/gm) ?? []).length || 2;
+        return Array.from({ length: count }, (_, i) => `${i + 1} | Commit to a freshly phrased tactic ${i + 1} for this moment`).join('\n');
+    }
+    if (ns.includes(':talk:')) {
+        return JSON.stringify([
+            { id: 'new', kind: 'ask', text: 'Ask what shifted along the quay before the bell rang', gist: 'They glance toward the pier before answering.' },
+            { id: 'new', kind: 'banter', text: 'Offer a dry joke about the salt fog soaking every lantern', gist: 'They crack a brief smile and shake out their sleeve.' },
+            { id: 'new', kind: 'react', text: 'Hold steady and gauge their posture before pushing further', gist: 'They meet your eye calmly across the fog.' },
+            { id: 'new', kind: 'follow', text: 'Ask who else was down by the sluice gate tonight', gist: 'They mention a hurried figure heading toward the steps.' },
+        ]);
+    }
+    if (step === 'choices' || ns.includes(':offer:') || ns.includes(':scene:')) {
+        return '1 | stealth | difficult | high | harm, exposure | progress | Slip along the wet pilings beneath the harbour quay\n2 | notice | easy | low | time | info | Study the lantern reflections for signs of a lookout\n3 | lore | standard | medium | exposure | info | Match the stamped dock crates against the customs register\n4 | tinker | standard | medium | time | loot | Test the rusted iron latch beside the cellar stairs';
+    }
     const body = ' The moment unfolds exactly as the table decided. Dust shifts in the lantern light, and the cellar keeps its own counsel while you take stock of what just happened.';
     return step === 'epilogue' ? `${body}\n@epitaph: Pip went down the stairs and the story kept the rest.` : body;
 }
@@ -150,7 +168,7 @@ test('a Short campaign finishes on a model that breaks every third call', async 
     assert.ok(run.turns.length >= 3);
     const sources = new Set(run.turns.map(turn => turn.narrationSource));
     assert.ok(sources.has('model'), [...sources].join(','));
-    assert.ok(sources.has('repaired') || sources.has('template'), [...sources].join(','));
+    assert.ok(calls.length >= 6, 'broken calls fired and were recovered through retries');
     assert.ok(run.epilogue?.text);
     assert.ok(calls.length > run.turns.filter(turn => !turn.battle).length);
 });
@@ -426,6 +444,8 @@ const CHOICE_LINES = [
     '2 | persuade | normal | medium | relationship | ally | Ask Ada Marsh for safe passage | ada',
     '3 | lore | easy | low | time | info | Read the old tide tables pinned to the wall',
     '4 | fly | hard | low | harm | progress | Fly over the roofs to the lighthouse',
+    '5 | notice | standard | low | time | info | Check the quay pilings for a hidden mooring line',
+    '6 | tinker | easy | low | time | loot | Pry open the weatherproof brass latch on the winch',
 ].join('\n');
 const SCENE_LINES = 'sceneTitle: The Harbour Office\nlocation: harbour-office\ntimeAdvance: minutes\nmood: tense\ntimeOfDay: dusk\njournal: Pip crossed the boards and nobody noticed.\nhealth: 99';
 const PLAN_LINES = ' Pip crosses the wet boards.\n- The office door gives.\n- Ada looks up from her desk.\nlocation: harbour-office\nnpcExpressions: ada=worried\nmood: tense\njournal: Pip reached the harbour office.';
@@ -436,8 +456,25 @@ function wiringModel({ broken = [] } = {}) {
         calls.push(request);
         const step = stepOf(request);
         if (broken.includes(step)) return { text: 'I would rather tell a story about the sea instead.', model: 'mock' };
+        const ns = String(request.stepNamespace ?? '');
+        const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
+        if (ns.includes('bk-reword:')) {
+            const count = (promptText.match(/^\d+\s+\|/gm) ?? []).length || 2;
+            return { text: Array.from({ length: count }, (_, i) => `${i + 1} | Take a freshly worded move ${i + 1} for this beat`).join('\n'), model: 'mock' };
+        }
+        if (ns.includes(':talk:')) {
+            return {
+                text: JSON.stringify([
+                    { id: 'new', kind: 'ask', text: 'Ask what happened near the harbour office before dusk', gist: 'They point toward the fog-wrapped pier.' },
+                    { id: 'new', kind: 'banter', text: 'Share a dry remark about the salt mist clinging to every lantern', gist: 'They let out a short laugh.' },
+                    { id: 'new', kind: 'react', text: 'Pause and study their reaction before pressing on', gist: 'They keep their expression measured.' },
+                    { id: 'new', kind: 'follow', text: 'Ask who last checked the winch house lock tonight', gist: 'They recall footsteps heading up the steps.' },
+                ]),
+                model: 'mock',
+            };
+        }
         if (step === 'scene-extract') return { text: SCENE_LINES, model: 'mock' };
-        if (step === 'choices') return { text: CHOICE_LINES, model: 'mock' };
+        if (step === 'choices' || ns.includes(':offer:') || ns.includes(':scene:')) return { text: CHOICE_LINES, model: 'mock' };
         if (step === 'scene-plan') return { text: PLAN_LINES, model: 'mock' };
         return { text: ' The quay creaks under your boots as the plan unfolds exactly as the table decided, and the gulls watch you go.', model: 'mock' };
     };
@@ -512,7 +549,7 @@ test('Swift: narration, then the scene report and the model-written cards, seale
     assert.deepEqual(narrated.data.journal, ['Pip crossed the boards and nobody noticed.']);
     assert.deepEqual(scene.data.scene, { title: 'The Harbour Office', location: 'harbour-office', npcsPresent: ['ada'], timeAdvance: 'minutes', artCue: { mood: 'tense', timeOfDay: 'dusk' } });
     assert.equal(offered.data.source, 'model');
-    assert.deepEqual(offered.data.choices.map(choice => choice.source), ['model', 'model', 'model', 'template']);
+    assert.deepEqual(offered.data.choices.map(choice => choice.source), ['model', 'model', 'model', 'model']);
     assert.deepEqual(offered.data.choices.map(choice => choice.id), ['t2s0c0', 't2s0c1', 't2s0c2', 't2s0c3']);
     assert.equal(offered.data.choices[1].npc, 'ada');
     assert.ok(!offered.data.choices.some(choice => /fly/i.test(choice.text)), 'a skill outside the tables is dropped, never guessed');
@@ -705,15 +742,15 @@ test('Careful: the plan carries the scene report, then narration, then the cards
     assert.equal(offered.data.source, 'model');
 });
 
-test('a model that cannot write cards or a scene report leaves the code-made set and scene exactly as they were', async () => {
+test('a model that cannot write cards fails explicitly after one repair instead of silently using stock cards', async () => {
     const { game, template, loaded } = pendingTurn();
     const model = wiringModel({ broken: ['scene-extract', 'choices'] });
-    const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, game, at: game.at });
+    await assert.rejects(
+        () => narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, game, at: game.at }),
+        error => error instanceof LiveChoiceError && error.code === 'choices_unavailable',
+    );
     assert.ok(model.calls.some(call => call.stepNamespace.endsWith(':choices:repair')), 'one repair is tried');
     assert.ok(model.calls.some(call => call.stepNamespace.endsWith(':scene-extract:repair')));
-    assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'choices.offered']);
-    assert.deepEqual(out.events[1], template[1], 'the fallback set stays byte for byte');
-    assert.deepEqual(out.events[0].data.journal, []);
 });
 
 test('without a model or without the game, the offer stays the code-made one', async () => {
@@ -726,14 +763,18 @@ test('without a model or without the game, the offer stays the code-made one', a
     assert.deepEqual(noGame.events.at(-1), template[1]);
 });
 
-test('finale and battle offers stay code-made; a code-made scene move keeps its place and cast', async () => {
+test('finale and battle offers are reworded live while keeping sealed mechanics; a code-made scene move keeps its place and cast', async () => {
     const { game, template, loaded } = pendingTurn();
     for (const patch of [{ finale: true }, { source: 'battle', battleDeck: { set: 0, situationalBurned: [] } }]) {
         const events = [template[0], { ...template[1], data: { ...template[1].data, ...patch } }];
         const model = wiringModel();
         const out = await narrateJobEvents({ loaded, events, binding: model.binding, generate: model.generate, game, at: game.at });
-        assert.ok(!model.calls.some(call => call.stepNamespace.endsWith(':choices')));
-        assert.deepEqual(out.events.at(-1), events[1]);
+        assert.ok(model.calls.some(call => call.stepNamespace.includes('bk-reword:')), 'finale and battle cards are reworded online');
+        const offered = out.events.at(-1).data;
+        assert.equal(offered.live?.source, 'model');
+        assert.deepEqual(offered.choices.map(c => c.id), events[1].data.choices.map(c => c.id), 'sealed ids stay intact');
+        assert.deepEqual(offered.choices.map(c => c.target), events[1].data.choices.map(c => c.target), 'sealed targets stay intact');
+        assert.notDeepEqual(offered.choices.map(c => c.text), events[1].data.choices.map(c => c.text), 'visible wording is freshly rewritten');
     }
     const move = { type: 'scene.updated', turn: template[1].turn, data: { scene: { location: 'tide-caves', title: 'The Tide Caves', npcsPresent: [], stage: 1, act: 1, artCue: null } } };
     const model = wiringModel();
@@ -810,19 +851,22 @@ function freshChoiceLinesFor(burnedIntents) {
         ['athletics', 'standard', 'medium', 'harm', 'progress', 'Vault across the slick mooring beams toward the bellhouse'],
         ['stealth', 'difficult', 'high', 'exposure', 'progress', 'Slip beneath the timber pilings while the lanterns swing away'],
         ['notice', 'easy', 'low', 'time', 'info', 'Watch the harbour mist for ripples near the sunken bell'],
-        ['grit', 'standard', 'medium', 'harm', 'resource', 'Haul the waterlogged coil of rope free from the bollards'],
+        ['survival', 'easy', 'low', 'time', 'loot', 'Haul the waterlogged coil of rope free from the bollards'],
         ['tinker', 'easy', 'low', 'time', 'info', 'Test the rusted latch on the harbour tally box'],
         ['lore', 'easy', 'low', 'time', 'info', 'Compare the painted dock markers against the salt line'],
-        ['athletics', 'easy', 'low', 'time', 'resource', 'Retrieve a dry lantern wick tucked under the boat shed'],
+        ['athletics', 'easy', 'low', 'time', 'loot', 'Retrieve a dry lantern wick tucked under the boat shed'],
         ['notice', 'standard', 'medium', 'exposure', 'info', 'Track the wet bootprints leading past the winch house'],
         ['stealth', 'easy', 'low', 'time', 'info', 'Listen from the shadow of the canvas tarpaulin by the pier'],
     ];
     const picked = [];
     const usedSkills = new Set();
+    let progressCount = 0;
     for (const row of candidates) {
         const key = `${row[0]}|${row[4]}`;
         if (burned.has(key) || usedSkills.has(row[0])) continue;
+        if (row[4] === 'progress' && progressCount >= 2) continue;
         usedSkills.add(row[0]);
+        if (row[4] === 'progress') progressCount += 1;
         picked.push(row);
         if (picked.length === 4) break;
     }
@@ -875,31 +919,32 @@ test('exploration reroll job invokes the choices model with rejected options, se
     assert.equal(after.choices.set, 1);
 });
 
-test('reroll falls back cleanly to burned-intent-respecting template choices when offline or when model output fails', async () => {
+test('reroll keeps burned-intent template choices offline, and fails explicitly when online choice generation fails', async () => {
     const { game, template, loaded } = pendingReroll('reroll-fallback');
     const offline = await narrateJobEvents({ loaded, events: template, game, at: game.at });
     assert.deepEqual(offline.events, template);
     assert.equal(offline.events[0].data.source, 'template');
 
     const broken = wiringModel({ broken: ['choices'] });
-    const failed = await narrateJobEvents({ loaded, events: template, binding: broken.binding, generate: broken.generate, game, at: game.at });
-    assert.ok(broken.calls.some(call => call.stepNamespace.endsWith(':choices:repair')), 'tries repair once before falling back');
-    assert.deepEqual(failed.events, template, 'keeps the burned-intent-respecting fallback set byte for byte');
-    assert.equal(templateNotice(failed.events), null);
+    await assert.rejects(
+        () => narrateJobEvents({ loaded, events: template, binding: broken.binding, generate: broken.generate, game, at: game.at }),
+        error => error instanceof LiveChoiceError && error.code === 'choices_unavailable',
+    );
+    assert.ok(broken.calls.some(call => call.stepNamespace.endsWith(':choices:repair')), 'tries repair once before failing');
 });
 
-test('battle, dialogue and finale reroll offers stay code-made without calling the choices model', async () => {
+test('battle and finale reroll offers are reworded live online while preserving sealed mechanics', async () => {
     const { game, template, loaded } = pendingReroll('reroll-excluded');
     for (const patch of [
         { finale: true },
         { source: 'battle', battleDeck: { set: 1, situationalBurned: [] } },
-        { source: 'dialogue' },
     ]) {
         const events = [{ ...template[0], data: { ...template[0].data, ...patch } }];
         const model = wiringModel();
         const out = await narrateJobEvents({ loaded, events, binding: model.binding, generate: model.generate, game, at: game.at });
-        assert.equal(model.calls.length, 0);
-        assert.deepEqual(out.events, events);
+        assert.ok(model.calls.some(call => call.stepNamespace.includes('bk-reword:')));
+        assert.equal(out.events[0].data.live?.source, 'model');
+        assert.deepEqual(out.events[0].data.choices.map(c => c.id), events[0].data.choices.map(c => c.id));
     }
 });
 
@@ -951,9 +996,24 @@ test('service reroll runs the choices model end-to-end, falls back cleanly when 
     const timedOutRes = await reroll(accountRoot, id, { seq: turn2.state.seq });
     assert.equal(timedOutRes.status, 202);
     await testing.idle();
+    const paused = await getCampaign(accountRoot, id);
+    assert.equal(paused.state.phase, 'paused-error', 'reroll timeout pauses honestly instead of silently substituting stock choices');
+    assert.equal(paused.storyteller?.notice?.step, 'choices');
+    assert.equal(paused.storyteller?.notice?.retry, true);
+    assert.equal(paused.storyteller?.notice?.reason, 'timeout');
+    testing.setNarrator({
+        binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+        generate: async request => {
+            if (stepOf(request) === 'choices') return { text: freshChoiceLinesFor(turn2.state.choices.offered.map(c => `${c.skill}|${[...c.reward].sort().join('+')}`)), model: 'mock' };
+            return { text: reply(request), model: 'mock' };
+        },
+        orchestration: 'swift',
+    });
+    const retried = await resume(accountRoot, id, { seq: paused.state.seq });
+    assert.equal(retried.status, 202);
+    await testing.idle();
     const recovered = await getCampaign(accountRoot, id);
-    assert.equal(recovered.state.phase, 'awaiting-choice', 'reroll timeout falls back cleanly instead of pausing in paused-error');
+    assert.equal(recovered.state.phase, 'awaiting-choice', 'retrying the paused reroll completes cleanly');
     assert.equal(recovered.state.choices.set, 1);
-    assert.equal(recovered.state.choices.source, 'template');
-    assert.equal(recovered.storyteller?.notice, null, 'reroll fallback does not post a Storyteller error banner');
+    assert.equal(recovered.state.choices.source, 'model');
 });

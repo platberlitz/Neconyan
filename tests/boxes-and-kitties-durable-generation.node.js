@@ -15,6 +15,7 @@ import { getJob, listJobs } from '../src/jobs/store.js';
 import { featureRoot, campaignDir } from '../src/boxes-and-kitties/store/paths.js';
 import { eventsPath } from '../src/boxes-and-kitties/store/state.js';
 import { readLog } from '../src/boxes-and-kitties/store/events.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
 const PROSE = ' Thistle crowns rattle along the hedge-wall while Sir Hesketh Marr watches the court beside you. The steward lowers his lantern and every eye in the garden settles on what you do next.';
@@ -37,6 +38,8 @@ function deferred() {
 function connection() {
     const state = { calls: [], gate: null, started: deferred() };
     const runChatProfile = async request => {
+        const live = liveChoiceText(request);
+        if (live !== null) return { outcome: 'ok', text: live, model: 'mock', usage: { inputTokens: 20, outputTokens: 20 } };
         state.calls.push(String(request.stepNamespace));
         if (String(request.stepNamespace).startsWith('bk-pc-card:')) return { text: '{}', model: 'mock' };
         const gate = state.gate;

@@ -24,6 +24,7 @@ import { providerStep } from '../src/jobs/artifacts.js';
 import * as tm from '../src/boxes-and-kitties/rules/turn-machine.js';
 import { makeAccount } from './boxes-and-kitties-store-fixture.js';
 import { commit as commitGame, newGame } from './boxes-and-kitties-play-harness.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -84,6 +85,8 @@ function makeTrackedGenerate({ delayMs = 25, strictSingleSlot = false, replyFor 
             req.signal?.throwIfAborted?.();
             if (replyFor) return { text: await replyFor(req, calls.length) };
             const ns = String(req.stepNamespace || '');
+            const live = liveChoiceText(req);
+            if (live !== null) return { text: live };
             if (ns.endsWith(':scene-plan')) return { text: PLAN_LINES };
             if (ns.endsWith(':scene-extract')) return { text: 'sceneTitle: The Harbour Office\nlocation: harbour-office\ntimeAdvance: minutes\nmood: tense' };
             if (ns.endsWith(':choices')) return { text: CHOICE_LINES };
@@ -436,22 +439,20 @@ describe('Boxes & Kitties concurrency & providerScope (M3.5)', () => {
                 return ' The quay creaks under your boots as the plan unfolds just as the table decided, and the fog coils around the posts.';
             },
         });
-        const isolatedOut = await narrateJobEvents({
-            loaded,
-            events: template,
-            binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
-            generate: partialFail.generate,
-            orchestration: 'careful',
-            jobContext: createStepContext({ directories: { root: account.root }, concurrency: 'parallel' }),
-            at: game.at,
-            game,
-        });
-        assert.equal(isolatedOut.events.filter(e => e.type === 'turn.narrated').length, 1);
-        assert.equal(isolatedOut.events.find(e => e.type === 'turn.narrated')?.data?.source, 'model');
-        const offeredEvent = isolatedOut.events.find(e => e.type === 'choices.offered');
-        assert.ok(offeredEvent?.data?.choices?.length >= 2, 'choices must fall back to deterministic code cards');
-        const committed = commitGame(loaded.state, isolatedOut.events, game);
-        assert.equal(committed.turns.length, loaded.state.turns.length + 1);
+        await assert.rejects(
+            () => narrateJobEvents({
+                loaded,
+                events: template,
+                binding: { kind: 'profile', profileId: 'mock', fingerprint: 'f' },
+                generate: partialFail.generate,
+                orchestration: 'careful',
+                jobContext: createStepContext({ directories: { root: account.root }, concurrency: 'parallel' }),
+                at: game.at,
+                game,
+            }),
+            error => error?.code === 'choices_unavailable' && /choices provider crash/.test(error?.detail ?? ''),
+            'online choice crash must fail explicitly without silently substituting stock cards',
+        );
     });
 
     it('respects parallel vs single-slot concurrency during worldgen fan-out and persists concurrency in service settings', async t => {

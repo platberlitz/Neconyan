@@ -33,6 +33,7 @@ import { campaignDir, campaignFile, featureRoot } from '../src/boxes-and-kitties
 import { reasonText } from '../public/scripts/boxes-and-kitties/components/storyteller.js';
 import { commit } from './boxes-and-kitties-play-harness.js';
 import { adventureGame } from './boxes-and-kitties-puzzle-helpers.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 const TITLE = 'The Drowned Logbook Page';
 const GOAL = 'Someone tore a page from the harbour book. Find out who, and why it mattered.';
@@ -271,6 +272,8 @@ test('a new act drafts its lead after the act break answers: model words, else s
         streamStory: false,
         storyCalls: 'single',
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             const namespace = String(request.stepNamespace || '');
             if (namespace.includes('bk-puzzle-draft')) {
                 asked.push(namespace);
@@ -350,6 +353,8 @@ test('when a play lead cannot fit the context window, the stock lead stays and t
         storyCalls: 'single',
         limits,
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             if (String(request.stepNamespace || '').includes('bk-puzzle-draft')) {
                 leadRequests.push(request);
                 return {

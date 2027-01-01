@@ -25,6 +25,7 @@ import { testing } from '../src/boxes-and-kitties/service.js';
 import { setConfigFilePath } from '../src/util.js';
 import { makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
 import { call, startServer } from './boxes-and-kitties-build-run-fixture.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
@@ -62,6 +63,8 @@ function narrate(t, room = () => FEED) {
         limits: { configured: 24576, context: 400000 },
         streamStory: false,
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             const step = stepOf(request);
             calls.push({ step, request });
             return { text: step === 'chatroom' ? await room(request) : storyReply(step), model: 'mock' };
@@ -490,6 +493,7 @@ test('an older campaign reads unchanged with no chatroom.json, and its room can 
     fs.cpSync(PART1, server.root, { recursive: true });
     const dir = campaignDir(server.root, PART1_ID);
     const files = () => Object.fromEntries(fs.readdirSync(dir).sort().map(name => [name, digest(path.join(dir, name))]));
+    testing.setNarrator(null);
     const before = files();
     assert.equal((await viewOf(server, PART1_ID)).chatroom, undefined);
     const room = await roomOf(server, PART1_ID);

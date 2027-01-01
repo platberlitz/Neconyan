@@ -22,9 +22,17 @@ function stepOf(request) {
 }
 
 function reply(request) {
+    const ns = String(request.stepNamespace ?? '');
     const step = stepOf(request);
     if (step === 'scene-plan') return '- The choice lands.\n- The room answers.';
-    if (step === 'choices') return null;
+    if (ns.includes('bk-reword:')) {
+        const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
+        const count = (promptText.match(/^\d+\s+\|/gm) ?? []).length || 2;
+        return Array.from({ length: count }, (_, i) => `${i + 1} | Try a freshly phrased tactic for card ${i + 1} right now`).join('\n');
+    }
+    if (step === 'choices' || ns.includes(':offer:') || ns.includes(':scene:')) {
+        return '1 | stealth | difficult | high | harm, exposure | progress | Slip along the wet pilings beneath the harbour quay\n2 | notice | easy | low | time | info | Study the lantern reflections for signs of a lookout\n3 | lore | standard | medium | exposure | info | Match the stamped dock crates against the customs register\n4 | tinker | standard | medium | time | loot | Test the rusted iron latch beside the cellar stairs';
+    }
     return ' Rain beads on the lantern glass while the archivist turns the register towards you, and the clock above the stacks ticks once, loud as a dropped coin.';
 }
 

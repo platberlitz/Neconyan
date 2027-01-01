@@ -340,11 +340,12 @@ function buildOfflineChatReply(body) {
         ].join('\n');
     }
 
-    if (joined.includes('Propose ') && joined.includes('choices') || stepHeader.endsWith(':choices')) {
+    if ((joined.includes('Propose ') && joined.includes('choices')) || stepHeader.endsWith(':choices') || stepHeader.endsWith(':choices:repair') || stepHeader.includes(':offer:')) {
         return [
-            '1 | notice | easy | low | none | clue | Check the wet rope lines beside the mooring rings. | none',
-            '2 | persuade | mid | mid | heat | ally | Ask the night watchman what boat came in before dusk. | watchman',
-            '3 | athletics | hard | high | wound | progress | Climb the slick pilings to inspect the shuttered winch. | none',
+            '1 | stealth | difficult | high | harm, exposure | progress | Slip along the wet pilings beneath the harbour quay',
+            '2 | notice | easy | low | time | info | Study the lantern reflections for signs of a lookout',
+            '3 | lore | standard | medium | exposure | info | Match the stamped dock crates against the customs register',
+            '4 | tinker | standard | low | time | loot | Test the rusted iron latch beside the cellar stairs',
         ].join('\n');
     }
 

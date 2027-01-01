@@ -13,7 +13,8 @@ import { CUSTOM_PROMPT_MAX_CHARS, FREE_ACTION_MAX_CHARS } from '../rules/constan
 import { bannedLexiconBlock, storyLanguageDirective } from './banned-names.js';
 import { groundedProseBlock, groundedProseInlineBlock, proseCraftBlock, resolveProsePlan } from './prose-craft.js';
 import { storyDirectionsBlock } from './story-controls.js';
-import { RULES_PROMPT_VERSION, RULES_RECAP, RULES_RECAP_PARTS, RULES_RECAP_STRUCT, intensityLine, personaVoiceLine, rulesCoreFor } from './rules-core.js';
+import { RULES_PROMPT_VERSION, RULES_RECAP, RULES_RECAP_PARTS, RULES_RECAP_CHOICES,
+    RULES_RECAP_STRUCT, intensityLine, personaVoiceLine, rulesCoreFor } from './rules-core.js';
 import { cleanSpeech } from '../../../public/scripts/boxes-and-kitties/shared/speech.js';
 import { dataBlock, promptLikeScore, sanitiseText } from './sanitise.js';
 import { PLAIN_VOICE, renderVoiceSheet } from './voice.js';
@@ -479,7 +480,9 @@ export function compilePrompt(input) {
     const historySlice = table.world === 'full' ? 'full' : table.world === 'narration' ? 'narration' : table.world === 'digest+scene' ? 'scene' : null;
     const allEvidence = evidenceEntries(evidence, table.evidence);
     const taskText = block('# Your task', task);
-    const recapText = storyText ? RECAPS[table.writes] ?? RULES_RECAP_STRUCT : RULES_RECAP_STRUCT;
+    const recapText = moduleId === 'choices'
+        ? RULES_RECAP_CHOICES
+        : (storyText ? RECAPS[table.writes] ?? RULES_RECAP_STRUCT : RULES_RECAP_STRUCT);
     const notesText = scenarioNotesBlock(persona, table.player);
 
     const trimmed = [];

@@ -550,6 +550,33 @@ test('talking at the table: written replies after the line, Quick replies, typed
         generate: async request => {
             const namespace = String(request.stepNamespace || '');
             calls.push(namespace);
+            if (namespace.includes(':talk:')) {
+                const seqTag = calls.length;
+                const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
+                const beats = [...promptText.matchAll(/^- id="([^"]+)"/gm)].map(m => m[1]);
+                const items = beats.map((id, i) => ({
+                    id,
+                    kind: 'ask',
+                    text: `Press Ada freshly about lead ${i + 1} in the harbour mist (${seqTag})`,
+                    gist: '',
+                }));
+                const fillers = [
+                    { id: 'new', kind: 'banter', text: `Joke softly about how late the harbour fog keeps everyone awake (${seqTag})`, gist: 'Ada laughs quietly and shakes her head at the sea mist.' },
+                    { id: 'new', kind: 'ask', text: `Ask Ada what she heard down by the iron rail before you arrived (${seqTag})`, gist: 'Ada lowers her voice and glances back toward the dock gate.' },
+                    { id: 'new', kind: 'react', text: 'Hold their gaze and let the silence settle between you', gist: 'Ada steadies her lantern and waits for you to go on.' },
+                    { id: 'new', kind: 'follow', text: `Check whether Tam Wren knows what she just mentioned (${seqTag})`, gist: 'Ada admits Tam rarely shares what he sees from the pier.' },
+                ];
+                let f = 0; while (items.length < 4) items.push(fillers[f++ % fillers.length]);
+                return { text: JSON.stringify(items), model: 'mock' };
+            }
+            if (namespace.includes('bk-reword:')) {
+                const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
+                const count = (promptText.match(/^\d+\s+\|/gm) ?? []).length || 2;
+                return { text: Array.from({ length: count }, (_, i) => `${i + 1} | Try a freshly phrased option ${i + 1} on the quay`).join('\n'), model: 'mock' };
+            }
+            if (namespace.endsWith(':choices') || namespace.endsWith(':choices:repair') || namespace.includes(':offer:') || namespace.includes(':scene:')) {
+                return { text: '1 | stealth | difficult | high | harm, exposure | progress | Slip along the wet pilings beneath the harbour quay\n2 | notice | easy | low | time | info | Study the lantern reflections for signs of a lookout\n3 | lore | standard | medium | exposure | info | Match the stamped dock crates against the customs register\n4 | tinker | standard | medium | time | loot | Test the rusted iron latch beside the cellar stairs', model: 'mock' };
+            }
             if (namespace.includes('bk-talk-typed')) return { text: JSON.stringify({ topic: typedTopic }), model: 'mock' };
             if (namespace.includes('bk-talk:')) {
                 const text = replies[calls.filter(entry => entry.includes('bk-talk:')).length - 1];
@@ -597,7 +624,7 @@ test('talking at the table: written replies after the line, Quick replies, typed
 
     // Written: the line commits and answers while the model is still writing;
     // the authored gist is already on the record, so a crash keeps it.
-    const ask = viewLines(written.data).find(card => card.line.topic === 'ask-here');
+    const ask = viewLines(written.data).find(card => card.kind === 'ask' && !card.check);
     const before = loadCampaign(srv.root, id).state;
     replyGate = gate();
     const asked = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: written.data.state.seq, choiceId: ask.id });
@@ -612,10 +639,10 @@ test('talking at the table: written replies after the line, Quick replies, typed
     replyGate.open();
     await testing.replies();
     const landed = await call(srv.url, 'GET', `/campaigns/${id}`);
-    assert.deepEqual(landed.data.state.adventure.talk.reply, { topic: 'ask-here', text: replies[0], source: 'model' });
+    assert.deepEqual(landed.data.state.adventure.talk.reply, { topic: ask.line.topic, text: replies[0], source: 'model' });
     assert.equal(landed.data.state.adventure.talk.lines.at(-1).reply, replies[0]);
     assert.equal(landed.data.state.adventure.writing, undefined);
-    assert.equal(landed.data.state.seq, asked.data.state.seq + 1, 'one dialogue.replied batch');
+    assert.ok(landed.data.state.seq >= asked.data.state.seq + 1, 'landing reply and fresh live follow-up choices advances seq');
     const pushed = frames.find(frame => frame.type === 'state' && frame.view?.state?.adventure?.talk?.reply?.source === 'model');
     assert.equal(pushed?.view.state.seq, landed.data.state.seq, 'the late reply reaches open tables through the live stream');
     assert.equal(modelReplies().length, 1);
@@ -665,7 +692,7 @@ test('talking at the table: written replies after the line, Quick replies, typed
     assert.equal(pressed.data.state.adventure.writing, true);
     assert.ok(pressed.data.ruling?.check, 'the grand roll can play straight away');
     assert.equal(talkCalls('bk-talk:'), 3);
-    const story = calls.filter(namespace => !namespace.includes('bk-talk'));
+    const story = calls.filter(namespace => !namespace.includes('bk-talk') && !namespace.includes('bk-live:') && !namespace.includes('bk-reword:'));
     assert.ok(story.length >= 1, 'the wrap-up is being told');
     replyGate.open();
     await testing.replies();
@@ -721,6 +748,7 @@ test('when a talk reply cannot fit the context window, the prepared reply stays 
     });
 
     const talkRequests = [];
+    let liveTalkSeq = 0;
     let talkText = '"You still carry the smell of pier brass," Ada murmurs.';
     const setMock = limits => testing.setNarrator({
         binding: { kind: 'profile', profileId: 'talk-ctx-mock', fingerprint: 'fp-talk-ctx' },
@@ -729,7 +757,35 @@ test('when a talk reply cannot fit the context window, the prepared reply stays 
         storyCalls: 'single',
         limits,
         generate: async request => {
-            if (String(request.stepNamespace || '').includes('bk-talk:')) {
+            const namespace = String(request.stepNamespace || '');
+            if (namespace.includes(':talk:')) {
+                const seqTag = ++liveTalkSeq;
+                const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
+                const beats = [...promptText.matchAll(/^- id="([^"]+)"/gm)].map(m => m[1]);
+                const items = beats.map((id, i) => ({
+                    id,
+                    kind: 'ask',
+                    text: `Press Ada freshly about lead ${i + 1} in the harbour mist (${seqTag})`,
+                    gist: '',
+                }));
+                const fillers = [
+                    { id: 'new', kind: 'banter', text: `Joke softly about how late the harbour fog keeps everyone awake (${seqTag})`, gist: 'Ada laughs quietly and shakes her head at the sea mist.' },
+                    { id: 'new', kind: 'ask', text: `Ask Ada what she heard down by the iron rail before you arrived (${seqTag})`, gist: 'Ada lowers her voice and glances back toward the dock gate.' },
+                    { id: 'new', kind: 'react', text: 'Hold their gaze and let the silence settle between you', gist: 'Ada steadies her lantern and waits for you to go on.' },
+                    { id: 'new', kind: 'follow', text: `Check whether Tam Wren knows what she just mentioned (${seqTag})`, gist: 'Ada admits Tam rarely shares what he sees from the pier.' },
+                ];
+                let f = 0; while (items.length < 4) items.push(fillers[f++ % fillers.length]);
+                return { text: JSON.stringify(items), model: 'mock' };
+            }
+            if (namespace.includes('bk-reword:')) {
+                const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
+                const count = (promptText.match(/^\d+\s+\|/gm) ?? []).length || 2;
+                return { text: Array.from({ length: count }, (_, i) => `${i + 1} | Try a freshly phrased option ${i + 1} on the quay`).join('\n'), model: 'mock' };
+            }
+            if (namespace.endsWith(':choices') || namespace.endsWith(':choices:repair') || namespace.includes(':offer:') || namespace.includes(':scene:')) {
+                return { text: '1 | stealth | difficult | high | harm, exposure | progress | Slip along the wet pilings beneath the harbour quay\n2 | notice | easy | low | time | info | Study the lantern reflections for signs of a lookout\n3 | lore | standard | medium | exposure | info | Match the stamped dock crates against the customs register\n4 | tinker | standard | medium | time | loot | Test the rusted iron latch beside the cellar stairs', model: 'mock' };
+            }
+            if (namespace.includes('bk-talk:')) {
                 talkRequests.push(request);
                 return { text: talkText, model: 'mock' };
             }

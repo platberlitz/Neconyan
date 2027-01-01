@@ -385,6 +385,7 @@ test('a new file that builds a prompt has to be sorted here first', () => {
         'modules/build-review.js': 'judges',
         'modules/chatroom.js': 'an audience feed beside the story',
         'modules/choices.js': 'the options themselves',
+        'modules/live-choices.js': 'writes live scene, dialogue and reworded choices',
         'modules/free-action-adjudicate.js': 'sorts what the player typed',
         'modules/pc-card.js': 'a digest of the persona',
         'modules/pc-suggest.js': 'suggests an archetype',

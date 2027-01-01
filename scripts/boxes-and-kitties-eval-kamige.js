@@ -2160,7 +2160,7 @@ export const CASES = {
             if (bond.stage !== stage) throw new Error(`The stage reads ${bond.stage}, not ${stage}.`);
             const { events } = await narrateJobEvents({
                 loaded: { campaign: { id: game.campaignId, frozen: { tier: game.tierId, length: game.lengthId, signature: game.signatureId, genre: game.genreId } }, world: game.world, state: play.state },
-                events: tm.turnJob(play.state, game).events, binding: live.binding, generate: live.generate, orchestration: 'fast',
+                events: tm.turnJob(play.state, game).events, binding: live.binding, generate: live.generate, orchestration: 'fast', skipChoices: true,
                 jobContext: createStepContext({ attemptTimeoutMs: ATTEMPT_MS }), game, at: game.at,
             });
             const refused = live.refusedSince(from);

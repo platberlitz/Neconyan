@@ -15,6 +15,7 @@ import { createBuild } from '../src/boxes-and-kitties/store/builds.js';
 import { createCastSelection } from '../src/boxes-and-kitties/store/cast.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { CROWN, completeBuild, makeCharacterPng } from './boxes-and-kitties-build-fixture.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 export const SEED = 'fixture-seed';
 export const MIRA_TEXT = 'Mira is a lantern-keeper with silver hair who never lies.';
@@ -84,6 +85,10 @@ export function connection() {
             }
             // A real provider answers later, so parts of one group overlap.
             await new Promise(resolve => setImmediate(resolve));
+            if (!moduleId) {
+                const liveText = liveChoiceText(request);
+                if (liveText !== null) return { text: liveText, model: 'mock' };
+            }
             const scripted = state.answers.get(moduleId);
             if (typeof scripted === 'function') return scripted(request);
             if (scripted !== undefined) return { text: scripted, model: 'mock' };

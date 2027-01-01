@@ -14,6 +14,7 @@ import { surpriseOptions } from '../src/boxes-and-kitties/surprise.js';
 import { readPersona } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { SCHEMAS } from '../src/endpoints/boxes-and-kitties.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
@@ -66,6 +67,8 @@ async function setup(t) {
 function capture() {
     const prompts = {};
     const generate = async request => {
+        const live = liveChoiceText(request);
+        if (live !== null) return { text: live, model: 'mock' };
         const step = String(request.stepNamespace ?? '').replace(/:repair$/, '').split(':').at(-1);
         (prompts[step] ??= []).push((request.messages ?? []).map(message => String(message.content ?? '')).join('\n'));
         if (step === 'opening') return { text: 'Tighnari steps out of the reeds as the lanterns of Sumeru City glow along the river.' };

@@ -201,15 +201,17 @@ async function play(steps) {
     told.first = openRun(server, ids.campaign).state;
 
     const settledGame = async () => {
+        let lastAnswer = null;
         for (let tries = 0; tries < 200; tries++) {
             const answer = await game('GET /campaigns/:id');
+            lastAnswer = answer;
             if ([404, 409].includes(answer.status)) return { status: 'over' };
             const { state } = good(answer);
             if (['awaiting-choice', 'awaiting-advance'].includes(state.phase) || !['active', 'ending'].includes(state.status)) return state;
             told.replies.pop();
             await new Promise(resolve => setTimeout(resolve, 15));
         }
-        throw new Error(`the turn was never told: ${told.replies.at(-1).text.slice(0, 200)}`);
+        throw new Error(`the turn was never told: ${JSON.stringify({ st: lastAnswer?.status, phase: lastAnswer?.data?.state?.phase, notice: lastAnswer?.data?.storyteller?.notice, turn: lastAnswer?.data?.state?.turn })}`);
     };
     let state = await settledGame();
     await everyRoute(steps, state);
@@ -265,7 +267,7 @@ async function everyRoute({ server, ids, ask, maker, game }, state) {
     await game('POST /campaigns/:id/advance', { seq, advanceId: 'nothing-here' });
     for (const what of ['reroll', 'resume', 'skip', 'battle/retry-narration', 'trading']) await game(`POST /campaigns/:id/${what}`, { seq });
     await game('POST /campaigns/:id/forfeit', { seq, confirm: 'no' });
-    for (const what of ['retry-opening', 'skip-narration', 'story-summary/draft', 'story-summary', 'assets/generate', 'assets/upload', 'assets/assign', 'save', 'activate', 'remove']) await game(`POST /campaigns/:id/${what}`, {});
+    for (const what of ['retry-opening', 'retry-choices', 'skip-narration', 'story-summary/draft', 'story-summary', 'assets/generate', 'assets/upload', 'assets/assign', 'save', 'activate', 'remove']) await game(`POST /campaigns/:id/${what}`, {});
     await game('POST /campaigns/:id/assets/jobs/:jobId/cancel', {});
     await game('POST /campaigns/:id/assets/:assetId/cutout', {});
     await game('DELETE /campaigns/:id/assets/:assetId', {});

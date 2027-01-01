@@ -8,12 +8,11 @@
 import { clone } from './rules/canonical.js';
 import { applyPreview, event } from './rules/preview.js';
 import { battleSummaryLine } from './rules/battle-flow.js';
-import { choiceCtx, turnRuling } from './rules/turn-machine.js';
+import { turnRuling } from './rules/turn-machine.js';
 import { leadCards, puzzleSceneEvents } from './rules/puzzles.js';
 import { talkCards } from './rules/dialogue.js';
 import { resolveConcurrency, runParallelSteps } from './concurrency.js';
 import battleNarrationModule from './modules/battle-narration.js';
-import choicesModule, { composeSet, resealChoices } from './modules/choices.js';
 import epilogueModule from './modules/epilogue.js';
 import narrationModule from './modules/narration.js';
 import openingModule from './modules/opening.js';
@@ -37,13 +36,14 @@ import perkNameModule from './modules/perk-name.js';
 import { levelledBatch } from './rules/levels-flow.js';
 import { campaignSeed } from './store/secret.js';
 import { readBattleBlock } from './prompts/battle-block.js';
-import { baseContext, battleContext, epilogueContext, loreScanText, openingContext, sheetSummary, turnContext } from './prompts/context.js';
+import { battleContext, epilogueContext, loreScanText, openingContext, turnContext } from './prompts/context.js';
 import { renderLines } from './prompts/narration-format.js';
 import { battleTemplate } from './templates/battle-narration.js';
 import { PLAIN_VOICE, VOICE_SCHEMA } from './prompts/voice.js';
 import { gmVoiceSheet } from './gm-voice-source.js';
 import { mergeSoftIntoScene, softScenePatch } from './soft-state.js';
 import { createStepContext, isTerminalStepError, optionalStepContext, runBkModelStep, runBkRewrite } from './run-step.js';
+import { menukey, needsLiveChoices, transformOfferData } from './live-offer.js';
 import { failureDetail } from './llm-dispatch.js';
 import { checkNarration, narrationHint, reviewChoices } from './decision-sites.js';
 import { checkedRegisterEvents, implicitIntroductions } from './rules/register.js';
@@ -456,10 +456,9 @@ async function reviewedChoices(jobContext, options, ctx, namespace, artifact) {
     const verdict = await reviewChoices(decision, { scene: ctx.history?.scene ?? '', proposals: written, persona: ctx.persona ?? null }, { signal: jobContext.signal });
     if (!verdict.ok || !verdict.drop.size) return save(null);
     const kept = written.filter((_proposal, index) => !verdict.drop.has(index));
-    const set = kept.length ? composeSet(kept, ctx.offer) : null;
-    // The memo keeps proposals only; offerChoices seals them against the state in hand.
-    if (!set) return save({ source: 'model', modelCount: 0 });
-    return save({ source: 'model', modelCount: set.modelCount, proposals: set.proposals });
+    // Never top up with stock cards online: keep surviving model cards (at least 2) or fail cleanly.
+    if (kept.length < 2) return save({ source: 'model', modelCount: 0, proposals: [] });
+    return save({ source: 'model', modelCount: kept.length, proposals: kept });
 }
 
 function throwIfAborted(signal) {
@@ -469,7 +468,7 @@ function throwIfAborted(signal) {
     throw error;
 }
 
-function findPendingOffer(events, turnIndex) {
+function findPendingOffer(events, turnIndex, state, world) {
     const turnData = events[turnIndex]?.data;
     if (turnData?.nextPhase && turnData.nextPhase !== 'awaiting-choice') return null;
     let hasCodeSceneUpdate = false;
@@ -477,7 +476,7 @@ function findPendingOffer(events, turnIndex) {
         const entry = events[i];
         if (entry.type === 'turn.narrated' || entry.type === 'battle.narrated') break;
         if (entry.type === 'scene.updated') hasCodeSceneUpdate = true;
-        if (entry.type === 'choices.offered' && modelOffer(entry.data)) {
+        if (entry.type === 'choices.offered' && modelOffer(entry.data, state, world)) {
             return { offerIndex: i, offerEvent: entry, hasCodeSceneUpdate };
         }
     }
@@ -857,6 +856,8 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
                 : templateArtifact(jobContext, narrationModule, ctx, ['step-error']);
             if (batch.byKey.choices?.ok) {
                 prefetchedOffer = batch.byKey.choices.value;
+            } else if (batch.byKey.choices?.error?.name === 'LiveChoiceError' && artifact.source !== 'fallback') {
+                throw batch.byKey.choices.error;
             }
         } else {
             const res = await draftNarrativeBlock(jobContext, options, {
@@ -1006,26 +1007,30 @@ async function narrateTurn(jobContext, options, state, data, { offers = false, u
     return { data: told, soft: soft && Object.keys(sceneSoft).length > 1 ? sceneSoft : null, prefetchedOffer, register };
 }
 
-/** The model writes the cards of an ordinary set; the code-made set stays when it cannot. */
+/** The model writes every offer; online failures surface instead of stock cards. */
 async function offerChoices(jobContext, options, state, data) {
     const { loaded, gm, binding, generate, game } = options;
+    if (!needsLiveChoices(state, loaded.world, data)) return data;
     jobContext.onStep?.({ step: 'choices', phase: 'choices', label: 'Weighing your next moves' });
-    const seal = choiceCtx(state, { ...game, world: loaded.world }, data.set);
-    const ctx = {
-        ...baseContext({ ...loaded, state, gm }),
-        ruling: { sheet: sheetSummary(state) },
-        offer: { state, world: loaded.world, seal, fallback: data.choices, source: data.source ?? 'template' },
-    };
-    const namespace = `bk:${loaded.campaign.id}:offer-${data.turn}-${data.set}`;
-    const artifact = await runBkModelStep(jobContext, { module: choicesModule, ctx, binding, namespace, generate });
-    const reviewed = await reviewedChoices(jobContext, options, ctx, namespace, artifact);
-    const diff = choicesModule.toDiff(resealChoices(reviewed ?? artifact.value, ctx), ctx);
-    return { ...data, choices: diff.choices, source: diff.source };
+    const key = menukey(state, data);
+    const callStep = (module, ctx, namespace) => runBkModelStep(jobContext, { module, ctx, binding, namespace, generate });
+    return transformOfferData({
+        loaded,
+        world: loaded.world,
+        state,
+        game,
+        gm,
+        extras: { persona: loaded.persona ?? null, gm, cast: loaded.cast ?? null, accountSettings: loaded.accountSettings ?? null },
+        data,
+        key,
+        callStep,
+        ordinaryNamespace: `bk:${loaded.campaign.id}:offer-${data.turn}-${data.set}`,
+        reviewOffer: (ctx, namespace, artifact) => reviewedChoices(jobContext, options, ctx, namespace, artifact),
+    });
 }
 
-// An ordinary set: not a battle deck, dialogue offer, the finale or a kamige scene's own cards, which stay code-made.
-function modelOffer(data) {
-    return Boolean(data) && !data.finale && !['battle', 'dialogue', 'scene'].includes(data.source) && !data.battleDeck;
+function modelOffer(data, state, world) {
+    return needsLiveChoices(state, world, data);
 }
 
 function offersFollow(events, index) {
@@ -1260,7 +1265,7 @@ async function namePerks(jobContext, settings, events) {
  * @returns {Promise<{events: object[], usage: object}>}
  */
 export async function narrateJobEvents(options) {
-    const { loaded, at = null } = options;
+    const { loaded, at = null, skipChoices = false } = options;
     // Levelling first (plan 9.7), so the narration knows a level was gained and an earned perk has its name.
     let events = options.events;
     const jobContext = options.jobContext ?? createStepContext({ concurrency: options.concurrency });
@@ -1293,7 +1298,7 @@ export async function narrateJobEvents(options) {
         let register = [];
         if (item.type === 'turn.narrated' && narratable(state, item.data)) {
             const offers = offersFollow(events, index);
-            const upcomingOffer = offers ? findPendingOffer(events, index) : null;
+            const upcomingOffer = !skipChoices && offers ? findPendingOffer(events, index, state, loaded.world) : null;
             const told = await narrateTurn(jobContext, settings, state, clone(item.data), {
                 offers,
                 upcomingOffer,
@@ -1303,7 +1308,8 @@ export async function narrateJobEvents(options) {
             });
             next = { ...item, data: told.data };
             register = told.register ?? [];
-            pending = offers ? { soft: told.soft, prefetchedOffer: told.prefetchedOffer ?? null } : null;
+            const turnFailed = told.data?.source === 'template';
+            pending = offers ? { soft: told.soft, prefetchedOffer: turnFailed ? null : (told.prefetchedOffer ?? null), turnFailed } : null;
         } else if (item.type === 'scene.updated' && pending?.soft) {
             // A code-made move decides place, title and cast; the report adds mood, time and faces.
             next = { ...item, data: { ...item.data, scene: mergeSoftIntoScene(item.data.scene ?? {}, pending.soft, state) } };
@@ -1322,11 +1328,15 @@ export async function narrateJobEvents(options) {
                     state = leads.after;
                 }
             }
-            if (settings.game && modelOffer(item.data)) {
-                next = {
-                    ...item,
-                    data: pending?.prefetchedOffer ?? await offerChoices(jobContext, settings, state, clone(item.data)),
-                };
+            if (!skipChoices && settings.game && modelOffer(item.data, state, loaded.world)) {
+                try {
+                    next = {
+                        ...item,
+                        data: pending?.prefetchedOffer ?? await offerChoices(jobContext, settings, state, clone(item.data)),
+                    };
+                } catch (error) {
+                    if (!(pending?.turnFailed && error?.name === 'LiveChoiceError')) throw error;
+                }
             }
             if (hadTurn && settings.game && state.adventure && !next.data.finale && state.mode !== 'battle') {
                 const leads = leadCards(state, { ...settings.game, at }, next.data.set ?? 0);
