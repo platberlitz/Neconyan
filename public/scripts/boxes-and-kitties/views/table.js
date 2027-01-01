@@ -141,7 +141,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 isTalk: () => view.state.mode === 'dialogue',
                 onSendSpeech: line => ensureTalk().then(() => talk?.speak(line) ?? false),
                 onSubmitFreeAction: text => chooseFreeAction(text),
-                onChange: () => renderChoices(),
+                onChange: request => renderChoices(request),
             });
             composer.setBusy(submittingFreeAction);
             renderChoices();
@@ -942,6 +942,7 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             return;
         }
         heldStory = false;
+        pendingFocus = null;
         unfitted = false;
         const turns = Array.isArray(view.state.turns) ? view.state.turns : [];
         if (pendingRuling && turns.some(turn => turn.n === pendingRuling.n)) pendingRuling = null;
@@ -987,26 +988,50 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     }
 
     let pressed = false;
+    let pressCleanup = null;
+    let pressTimer = 0;
     let owed = false;
     let unfitted = false;
     let heldStory = false;
+    let pendingFocus = null;
+
+    function clearPress(keepPressed = false) {
+        pressCleanup?.abort();
+        pressCleanup = null;
+        clearTimeout(pressTimer);
+        pressTimer = 0;
+        if (!keepPressed) pressed = false;
+    }
+
+    function releasePress() {
+        clearPress(true);
+        pressTimer = setTimeout(() => {
+            pressTimer = 0;
+            pressed = false;
+            if (destroyed) return;
+            if (owed) renderChoices();
+            if (heldStory) renderStory();
+        });
+    }
+
     manuscript.addEventListener('pointerdown', event => {
         if (!event.target.closest?.('.bk-choices')) return;
+        clearPress();
         pressed = true;
         const done = new AbortController();
-        const land = () => {
-            done.abort();
-            setTimeout(() => {
-                pressed = false;
-                if (owed && !destroyed) renderChoices();
-                if (heldStory && !destroyed) renderStory();
-            });
-        };
-        for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, land, { signal: done.signal });
+        pressCleanup = done;
+        const opts = { capture: true, signal: done.signal };
+        for (const type of ['pointerup', 'pointercancel']) window.addEventListener(type, releasePress, opts);
+        // A press released outside the window may send no pointer event; never leave redraws frozen.
+        window.addEventListener('blur', releasePress, { signal: done.signal });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) releasePress(); }, { signal: done.signal });
+        pressTimer = setTimeout(releasePress, 4000);
     });
 
     /** Redrawn choices are laid out over their pages again, unless the caller draws the story itself. */
-    function renderChoices() {
+    function renderChoices(request) {
+        if (request?.cancelFocus) pendingFocus = null;
+        else if (request?.focus) pendingFocus = request.focus;
         drawChoices();
         if (owed || unfitted || !('bkSmallPages' in element.dataset)) return;
         unfitted = true;
@@ -1024,6 +1049,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (!dealt && lastSetKey) lastSetKey = '-';
         owed = pressed && sameSet;
         if (owed) return;
+        const requestedFocus = pendingFocus;
+        pendingFocus = null;
         const focused = document.activeElement;
         const was = sameSet && focused?.closest('.bk-choices') && manuscript.contains(focused) ? focused : null;
         storyPages.restoreChoices();
@@ -1164,7 +1191,15 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         pillWanted = true;
         syncPill();
         pill.textContent = choiceCountLabel(primary.length + people);
-        if (sayFocused) choicesBox.querySelector('#bk-say-input')?.focus({ preventScroll: true });
+        if (requestedFocus) {
+            const target = choicesBox.querySelector(requestedFocus);
+            if (target) {
+                target.focus({ preventScroll: true });
+                if (typeof target.setSelectionRange === 'function' && target.value != null) {
+                    target.setSelectionRange(target.value.length, target.value.length);
+                }
+            }
+        } else if (sayFocused) choicesBox.querySelector('#bk-say-input')?.focus({ preventScroll: true });
         else if (freeFocused) choicesBox.querySelector('#bk-free-action-input')?.focus({ preventScroll: true });
         else if (was) {
             const { choiceId } = was.dataset;
@@ -1667,6 +1702,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         releaseCache,
         destroy() {
             destroyed = true;
+            clearPress();
+            owed = false;
+            heldStory = false;
+            pendingFocus = null;
             rolls?.cancelRoll();
             document.removeEventListener('visibilitychange', onVisibilityChange);
             shortLandscape.removeEventListener?.('change', onShortLandscape);
