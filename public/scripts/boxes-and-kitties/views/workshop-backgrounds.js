@@ -230,10 +230,9 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
         const toggle = (key, label) => {
             const input = h('input', { type: 'checkbox', checked: Boolean(auto[key]), disabled: busy || !canMutate() });
             input.addEventListener('change', () => run('Updating automatic art...', async () => {
-                const change = { ...auto, [key]: input.checked, limit: auto.limit || 4 };
-                await saveGlobalArt({ autoArt: change });
-                const next = data.autoArt = change;
+                await saveGlobalArt(() => ({ autoArt: { [key]: input.checked } }));
                 await refresh();
+                const next = data.autoArt || {};
                 say(next.backgrounds || next.sprites
                     ? 'Automatic Quick Image Gen updated (backgrounds capped at 4 per story; missing sprite expressions reuse your Library first and draw up to 3 new images per turn via your image provider).'
                     : 'Automatic Quick Image Gen turned off for every story.');
@@ -276,9 +275,7 @@ export async function renderBackgrounds({ campaignId, initialSlot = '', api, say
                     className: 'bk-as-use-downloaded',
                     disabled: busy || !canMutate(),
                     onclick: () => run('Switching to downloaded art...', async () => {
-                        const change = { ...auto, backgrounds: false, sprites: false, limit: auto.limit || 4 };
-                        await saveGlobalArt({ useArtPacks: true, autoArt: change });
-                        data.autoArt = change;
+                        await saveGlobalArt(() => ({ useArtPacks: true, autoArt: { backgrounds: false, sprites: false } }));
                         await refresh();
                         say('Switched to downloaded art. Automatic drawing is off for every story.');
                     }),
