@@ -1,1 +1,0 @@
-In **Boxes & Kitties** and live **Kamige Maker** stories, you can move the plot along with **Act or speak**. You get more varied conversation starters and follow-ups, and live scenes offer skill checks when the usual actions run out.

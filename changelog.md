@@ -267,6 +267,7 @@
 - **Boxes & Kitties** and **Kamige Maker** keep characters’ names, sprites and Bonds when the model adds an NPC prefix, and changing expressions keeps transparent sprites unframed and opaque portraits framed.
 - In **Kamige Maker**, copied choices recover the actions meant for each scene, so taking someone's side and spending time with them no longer look like the same choice.
 - In **Dialogue Colors**, switching it on after a page loads with it off no longer resets your chosen colour palette to **Pastel** in the prompt while the settings save finishes.
+- In **Boxes & Kitties** and live **Kamige Maker** stories, you can move the plot along with **Act or speak**. You get more varied conversation starters and follow-ups, and live scenes offer skill checks when the usual actions run out.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -573,6 +574,7 @@
 - PR #1427 (2027-01-01) `fix(character-colors): apply startup record before pending saves`
 - PR #1428 (2027-01-01) `test(settings): keep search checks independent of saved drawer state`
 - PR #1429 (2027-01-01) `test(settings): cover kittyless highlight with an open import drawer`
+- PR #1430 (2027-01-01) `fix(boxes-and-kitties): let typed actions move the story forward`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
