@@ -291,7 +291,7 @@ test('undo toast, failed deletes, memory-check fallback, lorebook relink and del
     await screen.locator('[data-filter="lorebooks"]').click();
     await screen.locator('.nn-litterbox-row', { hasText: bookName }).getByRole('button', { name: `Restore ${bookName}`, exact: true }).click();
     await expect(screen.locator('.nn-litterbox-row', { hasText: bookName })).toHaveCount(0);
-    await screen.getByRole('button', { name: 'Close', exact: true }).click();
+    await screen.locator('.popup-button-ok').click();
 
     await openStory(page, title);
     await expect.poll(() => openBook(page)).toBe(bookName);
