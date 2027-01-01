@@ -69,6 +69,12 @@ const SAFE_FLAVOUR_RE = /^(?:i\s+)?(?:adjust|straighten|brush|tidy|smooth)\s+my\
 
 const AGGRESSIVE_RE = /\b(?:attack|strike|slash|stab|punch|kick|bash|smash|shoot|throw|hurl|tackle|charge|climb|leap|vault|lunge|shove|topple|push|bite|claw)\b/i;
 
+const RECOVER_RE = /\b(?:(?:bandage|dress|bind|tend|treat|clean|salve|poultice)\s+(?:up\s+)?(?:my|your)\s+(?:wounds?|cuts?|injuries|arm|leg|hand)|(?:put|apply)\s+(?:a\s+)?(?:bandage|salve|poultice)\s+(?:on|to)\s+(?:my|your)\s+(?:wounds?|cuts?|injuries)|(?:rest|resting)\s+(?:for\s+)?(?:a\s+)?(?:moment|while|bit|awhile)\b|(?:sit|lie)\s+down\s+(?:to\s+)?rest|catch\s+(?:my|your)\s+breath|(?:take\s+)?(?:a\s+)?(?:short\s+)?rest\s+to\s+(?:recover|heal)|recover(?:ing)?\s+(?:my|your)\s+(?:wounds?|breath|strength)|heal(?:ing)?\s+(?:my|your|myself|yourself)\b|(?:tend|treat)\s+(?:to\s+)?(?:myself|yourself))\b/i;
+
+const STANDALONE_REST_RE = /^(?:i\s+(?:(?:will|want\s+to|need\s+to|am\s+going\s+to)\s+)?)?(?:take\s+)?(?:a\s+)?(?:short\s+)?rest(?:\s+(?:for\s+(?:a\s+)?(?:short\s+)?(?:while|moment|bit)|now|here))?\.?$/i;
+
+const isRecoveryAction = text => RECOVER_RE.test(text) || STANDALONE_REST_RE.test(String(text || '').trim());
+
 function pickSkillFromText(text, fallback = 'fate') {
     for (const entry of SKILL_KEYWORDS) {
         if (entry.re.test(text)) return entry.skill;
@@ -219,7 +225,12 @@ export function adjudicateFreeActionDeterministic(rawText, ctx = {}) {
     const npc = findPresentNpc(text, state, ctx.world);
     const item = findOwnedItem(text, sheet, { battleOnly: false });
     const stakes = aggressive ? ['harm', 'time'] : ['time', 'exposure'];
-    const reward = npc && (skill === 'persuade' || skill === 'deceive') ? ['info', 'ally'] : ['info'];
+    const recovering = isRecoveryAction(text);
+    const reward = recovering
+        ? ['recover']
+        : npc && (skill === 'persuade' || skill === 'deceive')
+            ? ['progress', 'ally']
+            : ['progress', 'info'];
 
     return {
         classification: 'check',

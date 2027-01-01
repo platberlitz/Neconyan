@@ -4,7 +4,7 @@ import { buildCheckRecord, publicCheck } from './check-record.js';
 import { consumedStatusEffects, resolveEffects, turnTickEffects } from './effects.js';
 import { buildExplorationCalloutEffects, nextCalloutState } from './free-action-callout.js';
 import { combineGuardAndAdjudication } from './free-action-adjudicator.js';
-import { bkOutcome, formatRuling, outcomeKey, OUTCOMES } from './outcome.js';
+import { bkOutcome, formatRuling, isSuccessOutcome, outcomeKey, OUTCOMES } from './outcome.js';
 import { PlayError } from './play-error.js';
 import { checkSay } from './speech.js';
 import { freeActionChoiceId, sealFreeAction } from './stakes.js';
@@ -50,7 +50,7 @@ import {
 } from './battle-flow.js';
 import { applyPreview, event } from './preview.js';
 import { neglectEffects } from './bonds.js';
-import { currentScene, heartEvents, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, sceneTopics, settleScene, skippableLines, systemOn } from './kamige.js';
+import { currentScene, freeformScenePlan, heartEvents, openChapter, openNextScene, sceneCardEffects, sceneNarration, sceneOffer, sceneTopics, settleScene, skippableLines, systemOn } from './kamige.js';
 import { hearingTurnEvents, presentEvidence, pressStatement, readTyped, runningHearing, startHearing, unsettledIn, yielded } from './testimony.js';
 import { shortText } from './short-text.js';
 import { personaModeOf } from '../narrative-policy.js';
@@ -497,6 +497,27 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         events.push(...heard);
         after = applyPreview(after, heard, game.at);
     }
+    let freeformAdvanced = false;
+    const fallbackCard = (choice.sceneCard?.done || []).some(id => String(id).startsWith('fallback-'));
+    const hasProgress = (choice.reward || []).includes('progress');
+    if (!callout && hasProgress && rollRequired && isSuccessOutcome(outcome) && after.kamige && after.status === 'active' && after.sheet.health.now > 0 && (choice.origin === 'free-action' || fallbackCard)) {
+        const plan = freeformScenePlan(after, game.world);
+        if (plan) {
+            const advance = [];
+            if (plan.cut.length) advance.push(event('scene.skipped', state.turn, { lines: plan.cut, cut: true }));
+            for (const decision of plan.decisions) advance.push(event('decision.made', state.turn, { scene: plan.scene, decision, option: 'freeform' }));
+            if (plan.effects.length) {
+                const cut = resolveEffects(after, plan.effects, effectCtx);
+                if (cut.effects.length) advance.push(event('effects.applied', state.turn, { effects: cut.effects, stage: 'outcome' }));
+                advance.push(...cut.events.map(entry => event(entry.type, state.turn, entry.data)));
+            }
+            if (advance.length) {
+                events.push(...advance);
+                after = applyPreview(after, advance, game.at);
+            }
+            freeformAdvanced = true;
+        }
+    }
     const ending = evaluateEnding(after, game.world, {
         signatureId: game.signatureId ?? 'none',
         killedBy: killedBy || (callout ? 'callout' : null),
@@ -504,7 +525,7 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         check: rollRequired && !callout ? { skill: choice.skill, target: choice.target, outcome } : null,
     });
     if (!ending && after.kamige) {
-        const closing = settleScene(after, game, { force: choice.kind === 'scene-on' });
+        const closing = settleScene(after, game, { force: choice.kind === 'scene-on' || freeformAdvanced });
         events.push(...closing);
         after = applyPreview(after, closing, game.at);
     }
