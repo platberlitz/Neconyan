@@ -290,8 +290,10 @@ async function verifyAllLayouts(page, { phone, tag, captureLayouts = [] }) {
             const actualSep = Math.abs((g.pc.box.figure.left + g.pc.box.figure.right) / 2 - (g.gm.box.figure.left + g.gm.box.figure.right) / 2);
             expect(actualSep, `${tag} ${preset}: figures stand apart (${Math.round(actualSep)}px vs ${Math.round(minSep)}px)`).toBeGreaterThanOrEqual(minSep);
         } else {
-            // Solo and rail layouts show one figure: whoever holds the line.
+            // Solo and rail layouts show one figure: during ordinary narration, a pictured Persona takes the solo spot.
             expect(shown.length, `${tag} ${preset}: one figure on a ${cast} stage`).toBe(1);
+            expect(g.pc.visible, `${tag} ${preset}: Persona visible on solo narration`).toBe(true);
+            expect(g.gm.visible, `${tag} ${preset}: GM hidden on solo narration`).toBe(false);
         }
 
         for (const actor of shown) {
@@ -307,7 +309,7 @@ async function verifyAllLayouts(page, { phone, tag, captureLayouts = [] }) {
 
         // The face of every visible figure sits clear of the dialogue box or beside the column.
         const dockTop = g.bubbleTop ?? g.manuscriptTop ?? g.viewportH;
-        const sideBySideManuscript = !phone && preset === 'casebook-column' && g.manuscriptLeft !== null;
+        const sideBySideManuscript = !phone && ['casebook-column', 'pantheon-plaque', 'phantom-stage'].includes(preset) && g.manuscriptLeft !== null;
         for (const actor of shown) {
             const headBottom = actor.box.figure.top + (actor.persona ? actor.box.height / actor.box.nh * PERSONA_HEAD_PX : actor.box.height * 0.33);
             if (sideBySideManuscript) {

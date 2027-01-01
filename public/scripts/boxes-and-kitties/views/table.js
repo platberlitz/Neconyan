@@ -1422,8 +1422,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
             stageCrest.dataset.bkActorId = crest.actorId;
             stageCrest.replaceChildren(h('b', { text: crest.monogram }), h('span', { text: crest.name }));
         }
+        // Solo layouts show one figure; pictured Personas take the solo narration spot while initials stay beside the GM.
         const keepB = Boolean(b && (!a || (focus[1] === 'speaking' && !(kind === 'choices' && b.role === 'player'))));
-        primaryActorSlot.dataset.bkSolo = keepB ? 'drop' : 'keep';
+        const soloNarrationPersona = Boolean(narrated && !narrationCast && a?.role === 'gm' && b?.role === 'player' && b?.portraitUrl);
+        primaryActorSlot.dataset.bkSolo = keepB || soloNarrationPersona ? 'drop' : 'keep';
         secondaryActorSlot.dataset.bkSolo = keepB || narrated || beside ? 'keep' : 'drop';
         stageActors.dataset.bkDuo = String(Boolean(a && b));
         Object.assign(stage.dataset, {
