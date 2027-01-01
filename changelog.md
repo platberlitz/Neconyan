@@ -268,6 +268,7 @@
 - In **Kamige Maker**, copied choices recover the actions meant for each scene, so taking someone's side and spending time with them no longer look like the same choice.
 - In **Dialogue Colors**, switching it on after a page loads with it off no longer resets your chosen colour palette to **Pastel** in the prompt while the settings save finishes.
 - In **Boxes & Kitties** and live **Kamige Maker** stories, you can move the plot along with **Act or speak**. You get more varied conversation starters and follow-ups, and live scenes offer skill checks when the usual actions run out.
+- English captions are tidied up: spelling slips are gone, and texts name buttons and settings as they are called now, such as **Manage chat files** and **Rebuild chat index**. The translations follow.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -568,6 +569,7 @@
 - PR #1420 (2026-12-30) `feat(settings): give Chat images a native Neconyan window`
 - PR #1421 (2026-12-30) `fix(i18n): correct the French interface wording`
 - PR #1422 (2026-12-30) `test(agents): count the tracker kit from its own list`
+- PR #1423 (2027-01-01) `fix(i18n): correct about 100 English captions`
 - PR #1424 (2026-12-31) `fix(boxes-and-kitties): repair saves, art switches and NPCs`
 - PR #1425 (2026-12-31) `fix(bk): preserve npc identity when models add prefixes`
 - PR #1426 (2026-12-31) `fix(kamige): recover repeated Maker choices`
