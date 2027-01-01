@@ -34,14 +34,6 @@ async function saveShot(page, name) {
     await page.screenshot({ path: path.join(SCREENS_DIR, `${name}.png`), fullPage: false });
 }
 
-function firstSpeakerId(prompt) {
-    const match = prompt.match(/SPEAKERS:\s*([^\n]+)/);
-    if (!match) return null;
-    const entry = match[1].match(/([a-z0-9][a-z0-9_-]*)\s*\(/i);
-    if (!entry) return null;
-    return entry[1] === 'pc' ? null : entry[1];
-}
-
 function makeCompletion(body, content, index) {
     return {
         id: `bk-part2-${index}`,
@@ -65,11 +57,10 @@ function buildPart2Reply(body, index) {
             'Fresh pivots: Let the locksmith interrupt with the wrong key ring; Put the clock chime ahead of schedule.',
         ].join('\n'), index);
     }
-    const npc = firstSpeakerId(prompt);
     if (/Open the story\./.test(prompt)) {
         const lines = [
             '@narrate: Brass lanterns swing softly over the rain-slick cobbles while the brass lockplate clicks open.',
-            npc ? `@say ${npc} (pleased): "Mind the wet step by the cellar gate, traveller."` : '@narrate: Warm tea steams beside the rolled parchment map.',
+            '@aside (pleased): "Mind the wet step by the cellar gate, traveller."',
         ];
         return makeCompletion(body, lines.join('\n'), index);
     }
@@ -78,7 +69,7 @@ function buildPart2Reply(body, index) {
         const mustShow = mustShowMatch ? mustShowMatch[1].trim() : 'The move resolves cleanly.';
         const lines = [
             `@narrate: ${mustShow} Coal smoke drifts past the arched doorway as the latch catches.`,
-            npc ? `@say ${npc} (smug): "Clean work. Keep that lantern steady."` : '@narrate: The brass hinges settle into quiet balance.',
+            '@aside (smug): "Clean work. Keep that lantern steady."',
         ];
         return makeCompletion(body, lines.join('\n'), index);
     }
