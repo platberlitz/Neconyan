@@ -202,21 +202,23 @@ export function sceneOffer(state, game, ctx) {
     const done = list(state.kamige.scene.done);
     const scripted = hasScript(game.world, scene);
     const checks = answered ? [] : sceneCheckCards(scene, state, game.world, ctx, done);
-    const ordinary = () => (scripted
-        ? checks
-        : (checks.length ? checks : sceneFallbackCards(state, game.world, ctx, done)));
+    // Fallback actions stand in only for a live scene that would otherwise
+    // offer talk and nothing else, and only when success can move the scene on.
+    const fallback = () => (scripted || !freeformScenePlan(state, game.world)
+        ? []
+        : sceneFallbackCards(state, game.world, ctx, done));
     const unheard = unheardLines(state, game.world, scene);
     if (unheard.length) {
         if (unheard.some(line => ctx.canTalk(line.npc))) {
-            return { choices: scripted ? checks : ordinary() };
+            return { choices: checks.length ? checks : fallback() };
         }
-        return { choices: [...ordinary(), goOn('Move on without them', { sceneCard: { done: unheard.map(line => line.id), cut: true } })] };
+        return { choices: [...checks, goOn('Move on without them', { sceneCard: { done: unheard.map(line => line.id), cut: true } })] };
     }
     const pending = pendingDecision(state, game.world, scene);
     // A decision marked first is taken before anybody is heard or anything is asked.
     const hearing = pending?.decision.first ? null : hearingOffer(state, game, scene, ctx, id);
     if (hearing) return { ...hearing, choices: [...hearing.choices, ...(runningHearing(state, game.world) ? [] : checks)] };
-    if (!pending) return { choices: [...ordinary(), goOn('Move on')] };
+    if (!pending) return { choices: [...checks, goOn('Move on')] };
     const { decision, options } = pending;
     return {
         choices: [

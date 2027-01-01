@@ -95,23 +95,20 @@ export function sceneFallbackCards(state, world, ctx, done) {
     const options = Object.entries(PROGRESS_LINES)
         .filter(([skill]) => !noFights || !['melee', 'ranged'].includes(skill))
         .map(([skill, line]) => proposalFrom({
-            skill, band: 'standard', risk: 'medium', stakes: line.stakes, reward: ['progress'], text: line.text,
+            skill, band: 'trivial', risk: 'medium', stakes: ['resource'], reward: ['progress'], text: line.text,
         }))
         .filter(proposal => validateChoice(proposal, validation).length === 0)
         .sort((a, b) => skillRating(state.sheet, b.skill) - skillRating(state.sheet, a.skill));
-    for (const option of options) {
-        add(option, `progress-${option.skill}`);
-        if (proposals.length >= 3) break;
-    }
+    if (options.length) add(options[0], `progress-${options[0].skill}`);
     if (options.length && !proposals.some(entry => (entry.proposal.reward || []).includes('progress'))) {
-        const option = options[0];
+        const option = { ...options[0], text: 'Push on toward what you came here to do' };
         const key = `again-${option.skill}-${(done || []).length}`;
         if (proposals.length < 3 && validateChoice(option, validation).length === 0) {
             shapes.add(`${option.skill}|${[...(option.reward || [])].sort().join('+')}|${[...(option.stakes || [])].sort().join('+')}`);
             proposals.push({ proposal: option, key });
         }
     }
-    if (proposals.length < 2) {
+    if (!proposals.some(entry => (entry.proposal.reward || []).includes('progress'))) {
         add(proposalFrom({
             text: 'Look around for another way forward', skill: 'notice', band: 'easy', risk: 'low', stakes: ['time'], reward: ['info'],
         }), 'look');
