@@ -14,6 +14,7 @@ import {
     testing,
 } from '../src/boxes-and-kitties/service.js';
 import { DEFAULT_JOB_STALL_TIMEOUT_MS } from '../src/boxes-and-kitties/jobs.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 function account(t) {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-bk-progress-'));
@@ -46,7 +47,13 @@ function makeModules(runChatProfile) {
             },
             getChatProfileContextLimit: () => 128000,
         },
-        service: { runChatProfile },
+        service: {
+            runChatProfile: async request => {
+                const live = liveChoiceText(request);
+                if (live !== null) return { reply: live, text: live, model: 'mock' };
+                return runChatProfile(request);
+            },
+        },
         version: { getSettingsRevision: () => 3 },
     };
 }

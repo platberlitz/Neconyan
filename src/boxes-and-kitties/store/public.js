@@ -565,7 +565,9 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
     const decisionWords = choosing ? publicDecisionWords(state, world, id => locationName(world, id)) : null;
     const offered = choosing ? (state.choices?.offered ?? []).map(choice => {
         const view = publicChoice(choice);
-        view.text = decisionWords?.labels?.get(choice.decision?.option) ?? view.text;
+        if (!state.choices?.live) {
+            view.text = decisionWords?.labels?.get(choice.decision?.option) ?? view.text;
+        }
         return view;
     }) : [];
     const encounter = choosing && state.choices?.encounter ? publicChoice(state.choices.encounter) : null;
@@ -634,6 +636,7 @@ export function publicCampaign(campaign, world, state, persona = null, assets = 
             choices: {
                 set: state.choices?.set ?? 0,
                 source: state.choices?.source ?? null,
+                ...(state.choices?.live ? { live: { source: state.choices.live.source } } : {}),
                 finale: !!state.choices?.finale,
                 offered,
                 encounter,

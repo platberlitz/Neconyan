@@ -37,6 +37,7 @@ import { publicCampaign } from '../src/boxes-and-kitties/store/public.js';
 import { buildChronicle } from '../src/boxes-and-kitties/store/seal.js';
 import { commitEvents, loadCampaign, writePersona } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, campaignFile, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 import { reasonText } from '../public/scripts/boxes-and-kitties/components/storyteller.js';
 import { commit, newGame } from './boxes-and-kitties-play-harness.js';
 import { adventureGame, goTo, settle } from './boxes-and-kitties-puzzle-helpers.js';
@@ -550,6 +551,33 @@ test('talking at the table: written replies after the line, Quick replies, typed
         generate: async request => {
             const namespace = String(request.stepNamespace || '');
             calls.push(namespace);
+            if (namespace.includes(':talk:')) {
+                const seqTag = calls.length;
+                const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
+                const beats = [...promptText.matchAll(/^- id="([^"]+)"/gm)].map(m => m[1]);
+                const items = beats.map((id, i) => ({
+                    id,
+                    kind: 'ask',
+                    text: `Press Ada freshly about lead ${i + 1} in the harbour mist (${seqTag})`,
+                    gist: '',
+                }));
+                const fillers = [
+                    { id: 'new', kind: 'banter', text: `Joke softly about how late the harbour fog keeps everyone awake (${seqTag})`, gist: 'Ada laughs quietly and shakes her head at the sea mist.' },
+                    { id: 'new', kind: 'ask', text: `Ask Ada what she heard down by the iron rail before you arrived (${seqTag})`, gist: 'Ada lowers her voice and glances back toward the dock gate.' },
+                    { id: 'new', kind: 'react', text: 'Hold their gaze and let the silence settle between you', gist: 'Ada steadies her lantern and waits for you to go on.' },
+                    { id: 'new', kind: 'follow', text: `Check whether Tam Wren knows what she just mentioned (${seqTag})`, gist: 'Ada admits Tam rarely shares what he sees from the pier.' },
+                ];
+                let f = 0; while (items.length < 4) items.push(fillers[f++ % fillers.length]);
+                return { text: JSON.stringify(items), model: 'mock' };
+            }
+            if (namespace.includes('bk-reword:')) {
+                const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
+                const count = (promptText.match(/^\d+\s+\|/gm) ?? []).length || 2;
+                return { text: Array.from({ length: count }, (_, i) => `${i + 1} | Try a freshly phrased option ${i + 1} on the quay`).join('\n'), model: 'mock' };
+            }
+            if (namespace.endsWith(':choices') || namespace.endsWith(':choices:repair') || namespace.includes(':offer:') || namespace.includes(':scene:')) {
+                return { text: '1 | stealth | difficult | high | harm, exposure | progress | Slip along the wet pilings beneath the harbour quay\n2 | notice | easy | low | time | info | Study the lantern reflections for signs of a lookout\n3 | lore | standard | medium | exposure | info | Match the stamped dock crates against the customs register\n4 | tinker | standard | medium | time | loot | Test the rusted iron latch beside the cellar stairs', model: 'mock' };
+            }
             if (namespace.includes('bk-talk-typed')) return { text: JSON.stringify({ topic: typedTopic }), model: 'mock' };
             if (namespace.includes('bk-talk:')) {
                 const text = replies[calls.filter(entry => entry.includes('bk-talk:')).length - 1];
@@ -597,7 +625,7 @@ test('talking at the table: written replies after the line, Quick replies, typed
 
     // Written: the line commits and answers while the model is still writing;
     // the authored gist is already on the record, so a crash keeps it.
-    const ask = viewLines(written.data).find(card => card.line.topic === 'ask-here');
+    const ask = viewLines(written.data).find(card => card.kind === 'ask' && !card.check);
     const before = loadCampaign(srv.root, id).state;
     replyGate = gate();
     const asked = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: written.data.state.seq, choiceId: ask.id });
@@ -612,10 +640,10 @@ test('talking at the table: written replies after the line, Quick replies, typed
     replyGate.open();
     await testing.replies();
     const landed = await call(srv.url, 'GET', `/campaigns/${id}`);
-    assert.deepEqual(landed.data.state.adventure.talk.reply, { topic: 'ask-here', text: replies[0], source: 'model' });
+    assert.deepEqual(landed.data.state.adventure.talk.reply, { topic: ask.line.topic, text: replies[0], source: 'model' });
     assert.equal(landed.data.state.adventure.talk.lines.at(-1).reply, replies[0]);
     assert.equal(landed.data.state.adventure.writing, undefined);
-    assert.equal(landed.data.state.seq, asked.data.state.seq + 1, 'one dialogue.replied batch');
+    assert.ok(landed.data.state.seq >= asked.data.state.seq + 1, 'landing reply and fresh live follow-up choices advances seq');
     const pushed = frames.find(frame => frame.type === 'state' && frame.view?.state?.adventure?.talk?.reply?.source === 'model');
     assert.equal(pushed?.view.state.seq, landed.data.state.seq, 'the late reply reaches open tables through the live stream');
     assert.equal(modelReplies().length, 1);
@@ -665,7 +693,7 @@ test('talking at the table: written replies after the line, Quick replies, typed
     assert.equal(pressed.data.state.adventure.writing, true);
     assert.ok(pressed.data.ruling?.check, 'the grand roll can play straight away');
     assert.equal(talkCalls('bk-talk:'), 3);
-    const story = calls.filter(namespace => !namespace.includes('bk-talk'));
+    const story = calls.filter(namespace => !namespace.includes('bk-talk') && !namespace.includes('bk-live:') && !namespace.includes('bk-reword:'));
     assert.ok(story.length >= 1, 'the wrap-up is being told');
     replyGate.open();
     await testing.replies();
@@ -729,14 +757,17 @@ test('when a talk reply cannot fit the context window, the prepared reply stays 
         storyCalls: 'single',
         limits,
         generate: async request => {
-            if (String(request.stepNamespace || '').includes('bk-talk:')) {
+            const namespace = String(request.stepNamespace || '');
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
+            if (namespace.includes('bk-talk:')) {
                 talkRequests.push(request);
                 return { text: talkText, model: 'mock' };
             }
             return { text: '@narrate: The lantern flickers while the quay settles.', model: 'mock' };
         },
     });
-    setMock({ context: 32_768, configured: 4096 });
+    setMock({ context: 1_000_000, configured: 24_576 });
 
     const loaded = loadCampaign(srv.root, id);
     const turn = loaded.state.turn;
@@ -748,7 +779,9 @@ test('when a talk reply cannot fit the context window, the prepared reply stays 
 
     const opened = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: seeded.seq, choiceId: chip.id });
     assert.equal(opened.status, 202, JSON.stringify(opened.data));
-    const firstTopic = viewLines(opened.data).find(card => card.kind === 'banter') || viewLines(opened.data)[0];
+    const firstTopic = viewLines(opened.data).find(card => card.kind === 'banter') || viewLines(opened.data).find(card => card.kind !== 'leave');
+    assert.ok(firstTopic, 'live talk topic offered before tightening context');
+    setMock({ context: 32_768, configured: 4096 });
     const picked = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: opened.data.state.seq, choiceId: firstTopic.id });
     assert.equal(picked.status, 202, JSON.stringify(picked.data));
     await testing.replies();
@@ -762,10 +795,21 @@ test('when a talk reply cannot fit the context window, the prepared reply stays 
     assert.match(notice?.detail || '', /16384 kept for the reply.*context window is 32768; raise the context size or pick a larger model/);
     assert.match(reasonText(notice.reason, notice.detail, false, notice.step), /prepared reply was used/);
 
-    // With enough context, the whole Persona + Scenario Notes + higher profile output limit are sent and the talk notice clears.
+    assert.equal(afterTight.data.storyteller?.choicesRetry, true, 'players can still recover the choice menu while keeping the talk notice');
+    assert.ok(viewLines(afterTight.data).every(card => card.kind === 'leave'), 'stock talk topics are not silently substituted when choices fail');
+    const rereadTight = await call(srv.url, 'GET', `/campaigns/${id}`);
+    assert.equal(rereadTight.data.storyteller?.notice?.step, 'talk');
+    assert.equal(rereadTight.data.storyteller?.choicesRetry, true);
+
+    // With enough context, retrying choices recovers the menu, then the whole Persona + Scenario Notes + higher profile output limit are sent and the talk notice clears.
     setMock({ context: 1_000_000, configured: 24_576 });
-    const secondTopic = viewLines(afterTight.data)[0];
-    const picked2 = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: afterTight.data.state.seq, choiceId: secondTopic.id });
+    const retried = await call(srv.url, 'POST', `/campaigns/${id}/retry-choices`, {});
+    assert.equal(retried.status, 200, JSON.stringify(retried.data));
+    assert.equal(retried.data.state.choices.live?.source, 'model');
+    assert.equal(retried.data.storyteller?.choicesRetry, undefined);
+    const secondTopic = viewLines(retried.data).find(card => card.kind !== 'leave');
+    assert.ok(secondTopic, 'recovered live talk topic is offered');
+    const picked2 = await call(srv.url, 'POST', `/campaigns/${id}/choose`, { seq: retried.data.state.seq, choiceId: secondTopic.id });
     assert.equal(picked2.status, 202, JSON.stringify(picked2.data));
     await testing.replies();
 

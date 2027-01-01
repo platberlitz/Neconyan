@@ -371,6 +371,7 @@ import {
     runParallelSteps,
 } from './concurrency.js';
 import { createStepContext, fallbackReason, runBkModelStep } from './run-step.js';
+import { isCurrentLiveOffer, LiveChoiceError, menukey, needsLiveChoices, offerDataFromState, transformOfferData } from './live-offer.js';
 import { failureDetail } from './llm-dispatch.js';
 import {
     DECISION_DEFAULTS,
@@ -959,7 +960,21 @@ function viewOf(root, id, stored, world = readWorld(stored.dir), cast = readCamp
     const openingPending = isOpeningPending(root, id, loaded.state);
     if (job || openingPending) view.state.canEditLength = false;
     const progress = progressFor(root, id);
-    view.storyteller = { notice: storytellerNotice(root, id, loaded.state, openingPending), openingPending, progress };
+    const notice = storytellerNotice(root, id, loaded.state, openingPending);
+    view.storyteller = { notice, openingPending, progress };
+    const offline = isExplicitOffline(root);
+    const failedChoice = offline ? null : failedLiveChoices.get(streamKey(root, id));
+    if (!offline && loaded.state?.status === 'active' && loaded.state.phase === 'awaiting-choice') {
+        const offerData = offerDataFromState(loaded.state);
+        const key = menukey(loaded.state, offerData);
+        const choicesFailed = (failedChoice && failedChoice.key === key) || (notice?.step === 'choices' && notice?.retry);
+        if (choicesFailed && needsLiveChoices(loaded.state, world, offerData) && !isCurrentLiveOffer(loaded.state, id, key)) {
+            view.storyteller.choicesRetry = true;
+            if (Array.isArray(view.state?.choices?.offered)) {
+                view.state.choices.offered = view.state.choices.offered.filter(card => card?.kind === 'leave');
+            }
+        }
+    }
     const summaryState = loaded.state?.summary;
     const summarySource = summaryState?.source === 'model' ? 'model' : 'code';
     const summaryThrough = Number(summaryState?.throughTurn) || 0;
@@ -1589,7 +1604,10 @@ function noteSideNotice(root, id, notice, clearStep = null) {
     const key = streamKey(root, id);
     if (notice) {
         sideNotices.set(key, notice);
-        if (!storytellerNotices.get(key)?.retry) storytellerNotices.delete(key);
+        const existing = storytellerNotices.get(key);
+        if (!existing?.retry || (existing.step === 'choices' && (notice.step === 'lead' || notice.step === 'talk'))) {
+            storytellerNotices.delete(key);
+        }
         return;
     }
     if (!clearStep || sideNotices.get(key)?.step === clearStep) sideNotices.delete(key);
@@ -1599,11 +1617,23 @@ function noteSideNotice(root, id, notice, clearStep = null) {
 function storytellerNotice(root, id, state = null, openingPending = false) {
     if (openingPending) return null;
     // Words written ahead need no Storyteller, so nothing went wrong with them.
+    const sKey = streamKey(root, id);
+    const offline = isExplicitOffline(root);
     const asWritten = (state?.turns?.at(-1)?.narrationSource ?? state?.opening?.source) === 'script';
-    const notice = storytellerNotices.get(streamKey(root, id));
-    if (notice && !(asWritten && ['opening', 'turn'].includes(notice.step))) return { ...notice };
-    const side = sideNotices.get(streamKey(root, id));
+    const notice = storytellerNotices.get(sKey);
+    if (notice && !(offline && notice.step === 'choices') && !(asWritten && ['opening', 'turn'].includes(notice.step))) return { ...notice };
+    const side = sideNotices.get(sKey);
     if (side) return { ...side };
+    if (!offline && state?.status === 'active' && state.phase === 'awaiting-choice') {
+        const fc = failedLiveChoices.get(sKey);
+        if (fc) {
+            const offerData = offerDataFromState(state);
+            const curKey = menukey(state, offerData);
+            if (fc.key === curKey && !isCurrentLiveOffer(state, id, curKey)) {
+                return { step: 'choices', reason: fc.reason, retry: true, key: fc.key, ...(fc.detail ? { detail: fc.detail } : {}) };
+            }
+        }
+    }
     if (isInitialTemplateOpening(state)) {
         if (!narratorOverride) {
             const setting = narratorSetting(root);
@@ -1784,7 +1814,7 @@ function finishJob(root, id, loaded, world, events, at) {
     }
 }
 
-const RETRY_STEPS = new Set(['turn']);
+const RETRY_STEPS = new Set(['turn', 'choices']);
 
 // A turn or round the model could not tell waits for Retry: the roll stays
 // sealed and built-in words never stand in for the storyteller's.
@@ -2024,6 +2054,19 @@ async function executeJob(job) {
             } catch (error) {
                 if (job.abandoned && !job.timedOut) return;
                 if (isCampaignFenced(root, id)) return;
+                if (error instanceof LiveChoiceError) {
+                    await withLock(campaignLockKey(root, id), () => {
+                        if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return;
+                        const fresh = loadCampaign(root, id);
+                        if (!canCommitAfterMidTurnTableChanges(loaded, fresh)) return;
+                        clearProgress(root, id);
+                        const notice = { step: 'choices', reason: error.reason, ...(error.detail ? { detail: error.detail } : {}) };
+                        if (holdForRetry(root, id, fresh, world, game, notice)) return;
+                        noteStoryteller(root, id, { ...notice, retry: true });
+                        publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
+                    });
+                    return;
+                }
                 if (job.timedOut || error?.name === 'AbortError') {
                     await withLock(campaignLockKey(root, id), () => {
                         if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return;
@@ -2033,7 +2076,7 @@ async function executeJob(job) {
                         const step = templateNotice(prepared.events);
                         const notice = { step: step?.step || (job.kind === 'epilogue' ? 'ending' : job.kind === 'reroll' ? 'choices' : 'turn'), reason: 'timeout' };
                         if (holdForRetry(root, id, fresh, world, game, notice)) return;
-                        if (job.kind !== 'reroll') noteStoryteller(root, id, notice);
+                        noteStoryteller(root, id, notice);
                         finishJob(root, id, fresh, world, withEndingNotice(prepared.events, notice), game.at);
                     });
                     return;
@@ -2263,6 +2306,42 @@ async function executeOpening(job) {
             publishFresh(root, id);
             return;
         }
+        let liveChoiceEvent = null;
+        let choiceFailure = null;
+        const liveState = tm.applyPreview(loaded.state, narrated.events, game.at);
+        const liveData = offerDataFromState(liveState);
+        if (needsLiveChoices(liveState, world, liveData)) {
+            const choiceNarrator = (await resolveNarrator(root, 'choices')).narrator;
+            if (choiceNarrator) {
+                const key = menukey(liveState, liveData);
+                try {
+                    const callStep = (module, ctx, namespace) => runBkModelStep(jobContext, {
+                        module,
+                        ctx,
+                        binding: choiceNarrator.binding,
+                        generate: choiceNarrator.generate,
+                        namespace,
+                    });
+                    const extras = liveExtras(root, loaded, world, liveState);
+                    const transformed = await transformOfferData({
+                        loaded,
+                        world,
+                        state: liveState,
+                        game,
+                        gm: extras.gm,
+                        extras,
+                        data: liveData,
+                        key,
+                        callStep,
+                    });
+                    liveChoiceEvent = { type: 'choices.offered', turn: liveState.turn, data: transformed };
+                } catch (error) {
+                    const reason = error instanceof LiveChoiceError ? error.reason : openingFailureNotice(error).reason;
+                    const detail = error instanceof LiveChoiceError ? error.detail : '';
+                    choiceFailure = { step: 'choices', reason, retry: true, key, ...(detail ? { detail } : {}) };
+                }
+            }
+        }
         await withLock(campaignLockKey(root, id), () => {
             clearProgress(root, id);
             job.openingDone = true;
@@ -2281,8 +2360,9 @@ async function executeOpening(job) {
                 publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
                 return;
             }
-            noteStoryteller(root, id, notice ?? fittedNotice(narrated.events));
-            let state = commitEvents(root, id, fresh.state, narrated.events, { at: game.at, campaign: fresh.campaign });
+            noteStoryteller(root, id, choiceFailure ?? notice ?? fittedNotice(narrated.events));
+            const commitList = liveChoiceEvent ? [...narrated.events, liveChoiceEvent] : narrated.events;
+            let state = commitEvents(root, id, fresh.state, commitList, { at: game.at, campaign: fresh.campaign });
             committed = true;
             job.openingCommitted = true;
             noteOpeningStage(job, 'commit');
@@ -2869,11 +2949,137 @@ function staleState(error, root, id, loaded) {
     return error;
 }
 
+// Runs one direct live-choice model step outside the job runner. Online failures
+// are thrown as visible refusals; offline/no narrator never reaches here.
+async function liveCallStep(root, id, narrator) {
+    const jobContext = await directStepContext(root, narrator, { checkFence: () => isCampaignFenced(root, id) });
+    return (module, ctx, namespace) => runBkModelStep(jobContext, {
+        module,
+        ctx,
+        binding: narrator.binding,
+        generate: narrator.generate,
+        namespace,
+        allowRetry: true,
+    });
+}
+
+// Upgrades an awaiting-choice menu to live LLM choices outside the campaign
+// lock, deduplicated per campaign+menukey so reloads and paging back never
+// send duplicate requests.
+function liveExtras(root, loaded, world, state = loaded?.state) {
+    return {
+        persona: personaFor(state, world, readPersona(loaded.dir), loaded.campaign?.keepsakes),
+        gm: loaded.campaign?.frozen?.gm ?? null,
+        cast: readCampaignCast(loaded.dir),
+        accountSettings: readSettings(root).values,
+    };
+}
+
+async function upgradeLiveOffer(root, id, loaded, world, { forceRetry = false } = {}) {
+    const { state } = loaded;
+    if (state?.status !== 'active' || state.phase !== 'awaiting-choice') return loaded;
+    if ((!forceRetry && !state.adventure?.talk && isInitialTemplateOpening(state)) || isOpeningPending(root, id, state) || runner.liveFor(streamKey(root, id)) || talkWriting(root, id, state)) return loaded;
+    const data = offerDataFromState(state);
+    if (!needsLiveChoices(state, world, data)) return loaded;
+    const key = menukey(state, data);
+    if (isCurrentLiveOffer(state, id, key)) return loaded;
+    const sKey = streamKey(root, id);
+    if (isExplicitOffline(root)) {
+        failedLiveChoices.delete(sKey);
+        if (storytellerNotices.get(sKey)?.step === 'choices') noteStoryteller(root, id, null);
+        return loaded;
+    }
+    const existingNotice = storytellerNotices.get(sKey);
+    if (!forceRetry && existingNotice?.reason === 'skipped') return loaded;
+    if (!forceRetry && ((existingNotice?.step === 'choices' && existingNotice?.retry && existingNotice?.key === key) || failedLiveChoices.get(sKey)?.key === key)) {
+        return loaded;
+    }
+    const dedupeKey = `${sKey}:${key}`;
+    if (liveOfferUpgrades.has(dedupeKey)) {
+        await liveOfferUpgrades.get(dedupeKey);
+        return withLock(campaignLockKey(root, id), () => openLive(root, id));
+    }
+    const work = (async () => {
+        const { narrator } = await resolveNarrator(root, 'choices');
+        if (!narrator) return loaded;
+        const game = gameFor(loaded, world, now(), root);
+        try {
+            const extras = liveExtras(root, loaded, world, state);
+            const callStep = await liveCallStep(root, id, narrator);
+            const transformed = await transformOfferData({
+                loaded,
+                world,
+                state,
+                game,
+                gm: extras.gm,
+                extras,
+                data,
+                key,
+                callStep,
+            });
+            return await withLock(campaignLockKey(root, id), () => {
+                if (isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return loaded;
+                const fresh = openLive(root, id, { write: true });
+                if (fresh.state?.status !== 'active' || fresh.state.phase !== 'awaiting-choice') return fresh;
+                const freshData = offerDataFromState(fresh.state);
+                if (!needsLiveChoices(fresh.state, world, freshData) || menukey(fresh.state, freshData) !== key || isCurrentLiveOffer(fresh.state, id, key)) return fresh;
+                const event = { type: 'choices.offered', turn: fresh.state.turn, data: transformed };
+                const next = commitEvents(root, id, fresh.state, [event], { at: game.at, campaign: fresh.campaign });
+                failedLiveChoices.delete(sKey);
+                if (storytellerNotices.get(sKey)?.step === 'choices') noteStoryteller(root, id, null);
+                const updated = { ...fresh, state: next };
+                publish(root, id, { type: 'state', view: viewOf(root, id, updated, world) });
+                return updated;
+            });
+        } catch (error) {
+            if (error instanceof LiveChoiceError) {
+                return await withLock(campaignLockKey(root, id), () => {
+                    if (isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return loaded;
+                    const fresh = openLive(root, id);
+                    const freshData = offerDataFromState(fresh.state);
+                    const stillSame = fresh.state?.status === 'active'
+                        && fresh.state.phase === 'awaiting-choice'
+                        && needsLiveChoices(fresh.state, world, freshData)
+                        && menukey(fresh.state, freshData) === key
+                        && !isCurrentLiveOffer(fresh.state, id, key);
+                    if (stillSame) {
+                        failedLiveChoices.set(sKey, {
+                            key,
+                            reason: error.reason,
+                            ...(error.detail ? { detail: error.detail } : {}),
+                        });
+                        const prior = storytellerNotices.get(sKey);
+                        const side = sideNotices.get(sKey);
+                        const keepSide = !forceRetry && side && (side.step === 'lead' || side.step === 'talk');
+                        if (!keepSide && (forceRetry || !prior || prior.step === 'choices')) {
+                            noteStoryteller(root, id, {
+                                step: 'choices',
+                                reason: error.reason,
+                                retry: true,
+                                key,
+                                ...(error.detail ? { detail: error.detail } : {}),
+                            });
+                        }
+                        publish(root, id, { type: 'state', view: viewOf(root, id, fresh, world) });
+                    }
+                    return fresh;
+                });
+            }
+            throw error;
+        }
+    })().finally(() => liveOfferUpgrades.delete(dedupeKey));
+    liveOfferUpgrades.set(dedupeKey, work);
+    return work;
+}
+
 // Runs one play command under the campaign lock: check, commit, then accept the job.
-async function play(accountRoot, id, command, body) {
+// Live choice generation for synchronous transitions (such as entering Talk or
+// leaving Talk) runs immediately after releasing the lock so LLM latency never
+// stalls campaign locks and online choice errors recover cleanly with Retry.
+async function play(accountRoot, id, command, body, options = {}) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
-    return withLock(campaignLockKey(root, id), () => {
+    const step = await withLock(campaignLockKey(root, id), () => {
         const loaded = openLive(root, id, { write: true });
         if (loaded.state?.parked === true) {
             throw new StoreError(409, 'campaign_parked', 'That adventure is waiting in the Hall. Resume it before taking a turn.');
@@ -2896,11 +3102,39 @@ async function play(accountRoot, id, command, body) {
             recordFamilyDraws(root, familyIdFor(loaded.campaign), id, result.events);
         }
         const jobId = ensureJob(root, id, state) ?? runner.liveFor(streamKey(root, id))?.id ?? null;
-        const view = viewOf(root, id, { ...loaded, state }, world);
-        if (result.events?.length) publish(root, id, { type: 'state', view });
+        const deferTalk = typeof options.deferTalk === 'function'
+            ? Boolean(options.deferTalk(result, state))
+            : Boolean(options.deferTalk);
+        const offered = result.events?.some(event => event.type === 'choices.offered') ?? false;
+        const offerData = offered ? offerDataFromState(state) : null;
+        const shouldUpgrade = offered
+            && !jobId
+            && !deferTalk
+            && state.status === 'active'
+            && state.phase === 'awaiting-choice'
+            && needsLiveChoices(state, world, offerData)
+            && !isCurrentLiveOffer(state, id, menukey(state, offerData));
+        const nextLoaded = { ...loaded, state };
+        const view = viewOf(root, id, nextLoaded, world);
+        if (result.events?.length && !shouldUpgrade) publish(root, id, { type: 'state', view });
         prefetchTactics(root, id, state, game.tierId);
-        return { result, view, jobId };
+        return { result, loaded: nextLoaded, world, view, jobId, shouldUpgrade };
     });
+
+    if (!step.shouldUpgrade) {
+        return { result: step.result, view: step.view, jobId: step.jobId };
+    }
+
+    let finalLoaded = step.loaded;
+    try {
+        finalLoaded = await upgradeLiveOffer(root, id, step.loaded, step.world);
+    } catch (error) {
+        if (!(error instanceof LiveChoiceError)) throw error;
+        finalLoaded = openLive(root, id, { write: false });
+    }
+    const finalView = viewOf(root, id, finalLoaded, step.world);
+    publish(root, id, { type: 'state', view: finalView });
+    return { result: step.result, view: finalView, jobId: step.jobId };
 }
 
 /**
@@ -2967,6 +3201,11 @@ function guardedLine(say) {
 export async function getCampaign(accountRoot, id) {
     assertCampaignId(id);
     const root = await ready(accountRoot);
+    const snap = await withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id);
+        return { loaded, world: readWorld(loaded.dir) };
+    });
+    await upgradeLiveOffer(root, id, snap.loaded, snap.world);
     return withLock(campaignLockKey(root, id), () => {
         const loaded = openLive(root, id);
         ensureJob(root, id, loaded.state);
@@ -3146,7 +3385,8 @@ function talkWriting(root, id, state) {
 function talkSeq(loaded, body) {
     const seq = loaded.state.seq;
     if (!Number.isInteger(body?.seq) || body.seq >= seq || loaded.state.mode !== 'dialogue') return body;
-    const since = describeChangesSince(eventsPath(loaded.dir), loaded.campaign.id, { fromSeq: body.seq, toSeq: seq, allowed: ['dialogue.replied'] });
+    const allowed = body?.choiceId ? ['dialogue.replied'] : ['dialogue.replied', 'choices.offered'];
+    const since = describeChangesSince(eventsPath(loaded.dir), loaded.campaign.id, { fromSeq: body.seq, toSeq: seq, allowed });
     return since.compatible && since.types.length ? { ...body, seq } : body;
 }
 
@@ -3460,18 +3700,25 @@ async function startHearingReply(root, id, job) {
  * non-blocking notice when the model could not write it (for example when the
  * context window could not hold the Persona).
  */
-function landTalkReply(root, id, job, outcome) {
+async function landTalkReply(root, id, job, outcome) {
     const key = streamKey(root, id);
-    return withLock(campaignLockKey(root, id), () => {
-        if (talkReplies.get(key) === job) talkReplies.delete(key);
-        if (job.abandoned || isCampaignFenced(root, id)) return;
+    let followUp = null;
+    await withLock(campaignLockKey(root, id), () => {
+        if (job.abandoned || isCampaignFenced(root, id)) {
+            if (talkReplies.get(key) === job) talkReplies.delete(key);
+            return;
+        }
         let loaded;
         try {
             loaded = openLive(root, id, { write: true });
         } catch {
+            if (talkReplies.get(key) === job) talkReplies.delete(key);
             return;
         }
-        if (!(job.hearing ? reactionLands(loaded.state, job.hearing) : replyLands(loaded.state, job))) return;
+        if (!(job.hearing ? reactionLands(loaded.state, job.hearing) : replyLands(loaded.state, job))) {
+            if (talkReplies.get(key) === job) talkReplies.delete(key);
+            return;
+        }
         const world = readWorld(loaded.dir);
         let state = loaded.state;
         const reply = outcome && typeof outcome === 'object' && ('reply' in outcome || 'failure' in outcome) ? outcome.reply : outcome;
@@ -3501,8 +3748,96 @@ function landTalkReply(root, id, job, outcome) {
         } else if (failure && failure.reason !== 'offline_mode') {
             noteSideNotice(root, id, { step: 'talk', ...failure });
         }
+        const offerData = offerDataFromState(state);
+        const menuKey = menukey(state, offerData);
+        const needsFollowUp = !job.hearing
+            && state.status === 'active'
+            && state.phase === 'awaiting-choice'
+            && Boolean(state.adventure?.talk)
+            && offerData.source === 'dialogue'
+            && needsLiveChoices(state, world, offerData)
+            && !isCurrentLiveOffer(state, id, menuKey);
+        if (needsFollowUp) {
+            followUp = { loaded: { ...loaded, state }, world, offerData, menuKey };
+            // Keep talkReplies active until follow-up choices land so the table
+            // never flashes raw stock topics before the LLM replies.
+            return;
+        }
+        if (talkReplies.get(key) === job) talkReplies.delete(key);
         publish(root, id, { type: 'state', view: viewOf(root, id, { ...loaded, state }, world) });
     });
+
+    if (!followUp) return;
+
+    let transformed = null;
+    let choiceError = null;
+    try {
+        const { narrator } = await resolveNarrator(root, 'choices');
+        if (narrator && !job.abandoned && !isCampaignFenced(root, id)) {
+            const game = gameFor(followUp.loaded, followUp.world, now(), root);
+            const extras = liveExtras(root, followUp.loaded, followUp.world, followUp.loaded.state);
+            const callStep = await liveCallStep(root, id, narrator);
+            transformed = await transformOfferData({
+                loaded: followUp.loaded,
+                world: followUp.world,
+                state: followUp.loaded.state,
+                game,
+                gm: extras.gm,
+                extras,
+                data: followUp.offerData,
+                key: followUp.menuKey,
+                callStep,
+            });
+        }
+    } catch (error) {
+        choiceError = error instanceof LiveChoiceError
+            ? error
+            : new LiveChoiceError('model_error', error?.message ?? 'Could not write follow-up choices.');
+    }
+
+    try {
+        await withLock(campaignLockKey(root, id), () => {
+            if (talkReplies.get(key) === job) talkReplies.delete(key);
+            if (job.abandoned || isCampaignFenced(root, id) || !fs.existsSync(campaignDir(root, id))) return;
+            let fresh;
+            try {
+                fresh = openLive(root, id, { write: true });
+            } catch {
+                return;
+            }
+            const freshData = offerDataFromState(fresh.state);
+            const stillSame = fresh.state.status === 'active'
+                && fresh.state.phase === 'awaiting-choice'
+                && needsLiveChoices(fresh.state, followUp.world, freshData)
+                && menukey(fresh.state, freshData) === followUp.menuKey
+                && !isCurrentLiveOffer(fresh.state, id, followUp.menuKey);
+            let state = fresh.state;
+            if (stillSame && transformed) {
+                state = commitEvents(root, id, state, [{ type: 'choices.offered', turn: state.turn, data: transformed }], { at: now(), campaign: fresh.campaign });
+                failedLiveChoices.delete(key);
+                if (storytellerNotices.get(key)?.step === 'choices') noteStoryteller(root, id, null);
+            } else if (stillSame && choiceError) {
+                failedLiveChoices.set(key, {
+                    key: followUp.menuKey,
+                    reason: choiceError.reason,
+                    ...(choiceError.detail ? { detail: choiceError.detail } : {}),
+                });
+                const talkNotice = sideNotices.get(key);
+                if (talkNotice?.step !== 'talk') {
+                    noteStoryteller(root, id, {
+                        step: 'choices',
+                        reason: choiceError.reason,
+                        retry: true,
+                        key: followUp.menuKey,
+                        ...(choiceError.detail ? { detail: choiceError.detail } : {}),
+                    });
+                }
+            }
+            publish(root, id, { type: 'state', view: viewOf(root, id, { ...fresh, state }, followUp.world) });
+        });
+    } finally {
+        if (talkReplies.get(key) === job) talkReplies.delete(key);
+    }
 }
 
 /**
@@ -3575,7 +3910,7 @@ async function chooseInTalk(accountRoot, root, id, body, snap, isFreeAction) {
     };
     let played;
     try {
-        played = await play(accountRoot, id, command, body);
+        played = await play(accountRoot, id, command, body, { deferTalk: () => Boolean(job) });
     } catch (error) {
         if (job && talkReplies.get(key) === job) talkReplies.delete(key);
         throw error;
@@ -3916,6 +4251,27 @@ export async function advance(accountRoot, id, body) {
 
 // Leads being drafted for a new act, one per campaign.
 const puzzleDrafts = new Map();
+// In-flight live-choice upgrades keyed by "<streamKey>:<menukey>" so concurrent
+// reads or paging back never send duplicate LLM requests.
+const liveOfferUpgrades = new Map();
+// Most recent failed live-choice menu key per campaign streamKey so subsequent
+// reads do not repeat failed LLM calls, un-upgraded stock cards stay hidden,
+// and Retry stays available even while an informative lead/talk notice is shown.
+const failedLiveChoices = new Map();
+
+function isExplicitOffline(root) {
+    return !narratorOverride && narratorSetting(root).kind === 'none';
+}
+
+function clearAccountFailedLiveChoices(root) {
+    const prefix = `${root}:`;
+    for (const key of [...failedLiveChoices.keys()]) {
+        if (key.startsWith(prefix)) failedLiveChoices.delete(key);
+    }
+    for (const [key, notice] of [...storytellerNotices.entries()]) {
+        if (key.startsWith(prefix) && notice?.step === 'choices') storytellerNotices.delete(key);
+    }
+}
 
 /**
  * Plants the lead a new act may add (plan 5.4): code plans it by a recorded
@@ -4003,6 +4359,25 @@ export async function retryOpening(accountRoot, id) {
         publish(root, id, { type: 'state', view });
         return { status: 202, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
     });
+}
+
+export async function retryChoices(accountRoot, id) {
+    assertCampaignId(id);
+    const root = await ready(accountRoot);
+    const snap = await withLock(campaignLockKey(root, id), () => {
+        const loaded = openLive(root, id, { write: true });
+        if (loaded.state.status !== 'active') {
+            throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
+        }
+        if (loaded.state.phase !== 'awaiting-choice') {
+            throw new StoreError(409, 'choices_not_waiting', 'No choice menu is waiting right now.');
+        }
+        if (storytellerNotices.get(streamKey(root, id))?.step === 'choices') noteStoryteller(root, id, null);
+        return { loaded, world: readWorld(loaded.dir) };
+    });
+    await upgradeLiveOffer(root, id, snap.loaded, snap.world, { forceRetry: true });
+    const view = await withLock(campaignLockKey(root, id), () => viewOf(root, id, openLive(root, id), snap.world));
+    return { status: 200, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
 }
 
 /**
@@ -5669,7 +6044,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
         if (world.sealed?.kamige) await writeCampaignLook(root, created.id, kamigeLook(root));
         if (snapshot) rememberPersona(root, snapshot.persona.personaId);
         if (castSelection) deleteCastSelection(root, castSelection.id);
-        return withLock(campaignLockKey(root, created.id), () => {
+        const prepared = await withLock(campaignLockKey(root, created.id), () => {
             const loaded = { dir: created.dir, campaign: created.campaign, state: created.state };
             let state = created.state;
             if (workshop.copyOnBegin(root, created.id) > 0) state = loadCampaign(root, created.id).state;
@@ -5689,7 +6064,15 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
                 }
                 : undefined;
             scheduleOpeningArt(root, created.id, openingArt, autoArt);
-            const view = viewOf(root, created.id, { ...loaded, state }, world);
+            return { loaded: { ...loaded, state }, needsUpgrade: Boolean(state.opening && state.opening.source !== 'template') };
+        });
+        // A built opening is already committed, so its first menu asks the model here, outside the lock.
+        if (prepared.needsUpgrade) {
+            await upgradeLiveOffer(root, created.id, prepared.loaded, world);
+        }
+        return withLock(campaignLockKey(root, created.id), () => {
+            const fresh = openLive(root, created.id);
+            const view = viewOf(root, created.id, fresh, world);
             return { status: 201, body: { campaignId: created.id, state: view.state, campaign: view } };
         });
     });
@@ -7472,6 +7855,9 @@ export async function putSettings(accountRoot, body) {
             values: nextValues,
         };
     });
+    if (broadcast?.root && (patch.narrator !== undefined || patch.narratorFallbacks !== undefined || patch.turnChecks !== undefined)) {
+        clearAccountFailedLiveChoices(broadcast.root);
+    }
     if (broadcast?.chatroomChanged) {
         chatroom.onGlobalSettingsChange(broadcast.root, {
             enabled: broadcast.enabled,
@@ -8055,6 +8441,10 @@ export async function removeCampaign(accountRoot, id, body = {}, { requireArchiv
 
     const removedIds = [...new Set([...result.removedIds, ...relatedIds])].sort();
     for (const runId of removedIds) {
+        const sKey = streamKey(root, runId);
+        failedLiveChoices.delete(sKey);
+        storytellerNotices.delete(sKey);
+        sideNotices.delete(sKey);
         publishTerminal(root, runId, { type: 'removed', id: runId });
     }
     return {
@@ -8757,7 +9147,8 @@ export async function loadCampaignFromSave(accountRoot, id, body = {}) {
         if (type === 'removed') void artQueue.cancelCampaignJobs(root, result.predecessorId, { waitMs: 500 });
         publishTerminal(root, result.predecessorId, { type, id: result.predecessorId });
     }
-    const loaded = openLive(root, result.id);
+    let loaded = openLive(root, result.id);
+    loaded = await upgradeLiveOffer(root, result.id, loaded, readWorld(loaded.dir));
     const view = viewOf(root, result.id, loaded);
     return {
         status: result.idempotent ? 200 : 201,
@@ -8896,9 +9287,11 @@ export async function restartArchivedCampaign(accountRoot, id, body = {}) {
             reopen: staged => rememberTellings(root, staged, now()),
         });
     });
-    const loaded = openLive(root, result.id);
+    let loaded = openLive(root, result.id);
     if (!result.idempotent && loaded.state.kamige) markTold(root, kamigeKeyOf(loaded.campaign));
-    if (!result.idempotent && isInitialTemplateOpening(loaded.state)) ensureOpeningJob(root, result.id);
+    const initialTemplate = isInitialTemplateOpening(loaded.state);
+    if (!result.idempotent && initialTemplate) ensureOpeningJob(root, result.id);
+    if (!initialTemplate) loaded = await upgradeLiveOffer(root, result.id, loaded, readWorld(loaded.dir));
     if (result.parkedId && !result.idempotent) {
         publish(root, result.parkedId, { type: 'state', view: viewOf(root, result.parkedId, openLive(root, result.parkedId)) });
     }
@@ -8934,7 +9327,8 @@ export async function activateCampaign(accountRoot, id, body = {}) {
             at: now(),
         });
     });
-    const loaded = openLive(root, id);
+    let loaded = openLive(root, id);
+    loaded = await upgradeLiveOffer(root, id, loaded, readWorld(loaded.dir));
     const view = viewOf(root, id, loaded);
     publish(root, id, { type: 'state', view });
     return { status: 200, body: { ...result, campaign: view } };
@@ -9192,6 +9586,8 @@ export const testing = Object.freeze({
         for (const job of talkReplies.values()) job.abandoned = true;
         talkReplies.clear();
         partyReplies.clear();
+        liveOfferUpgrades.clear();
+        failedLiveChoices.clear();
         storytellerNotices.clear();
         sideNotices.clear();
         jobProgress.clear();

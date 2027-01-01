@@ -37,6 +37,7 @@ import {
 import { createStepContext, runBkModelStep } from '../src/boxes-and-kitties/run-step.js';
 import narrationModule from '../src/boxes-and-kitties/modules/narration.js';
 import { stockOptions } from '../src/boxes-and-kitties/rules/powers.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
 
@@ -98,6 +99,8 @@ function connection({ fail = null, captureFail = null } = {}) {
         },
         service: {
             runChatProfile: async request => {
+                const live = liveChoiceText(request);
+                if (live !== null) return { reply: live, text: live, model: 'mock' };
                 calls.push(request);
                 const failure = fail?.(request);
                 if (failure) throw failure;

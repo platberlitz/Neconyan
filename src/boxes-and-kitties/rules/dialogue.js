@@ -94,7 +94,7 @@ function wordsOr(value, min, max, stock) {
     return clean.length >= min && clean.length <= max ? clean : clip(stock, max);
 }
 
-function keysOf(text) {
+export function keysOf(text) {
     return [...new Set(words(text).filter(word => word.length >= 4 && !STOP_WORDS.has(word)))].slice(0, 8);
 }
 
@@ -399,7 +399,18 @@ export function availableTopics(state, world, npc) {
     if (!state?.adventure) return [];
     const talk = state.adventure.talk?.npc === npc ? state.adventure.talk : null;
     const spent = spentTopics(state, npc);
-    return dialogueFor(state, world, npc).topics
+    const base = dialogueFor(state, world, npc).topics;
+    const live = state.choices?.liveTopics;
+    let topics = base;
+    if (live && talk && live.npc === npc && live.exchange === talk.exchange && Array.isArray(live.topics)) {
+        const replacements = new Map(live.topics.map(topic => [topic.id, topic]));
+        const merged = base.map(topic => replacements.get(topic.id) ?? topic);
+        for (const topic of live.topics) {
+            if (!merged.some(entry => entry.id === topic.id)) merged.push(topic);
+        }
+        topics = merged;
+    }
+    return topics
         .filter(topic => topic.kind !== 'leave' && !spent.has(topic.id))
         .filter(topic => topic.root || list(talk?.open).includes(topic.id))
         .filter(topic => !topic.when || evaluateCondition(topic.when, state))

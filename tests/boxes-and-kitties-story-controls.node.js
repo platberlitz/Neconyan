@@ -1,3 +1,4 @@
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -417,6 +418,8 @@ describe('Mid-turn table.changed concurrency safety & per-tone default persisten
             binding: { kind: 'profile', profileId: 'mock', fingerprint: 'story-test' },
             orchestration: 'auto',
             async generate(request) {
+                const live = liveChoiceText(request);
+                if (live !== null) return { text: live, model: 'mock' };
                 llmCalls.push(request);
                 const ns = String(request.stepNamespace || '');
                 if (ns.endsWith(':turn-1:narration')) {
@@ -609,6 +612,8 @@ describe('Mid-turn table.changed concurrency safety & per-tone default persisten
             binding: { kind: 'profile', profileId: 'mock', fingerprint: 'story-reset' },
             orchestration: 'auto',
             async generate(request) {
+                const live = liveChoiceText(request);
+                if (live !== null) return { text: live, model: 'mock' };
                 if (String(request.stepNamespace || '').endsWith(':choices')) {
                     return { text: JSON.stringify([
                         { label: 'Press forward', intent: 'Push into the damp corridor.', stat: 'wits', risk: 'steady' },

@@ -23,6 +23,7 @@ import { featureRoot, campaignDir } from '../src/boxes-and-kitties/store/paths.j
 import { eventsPath } from '../src/boxes-and-kitties/store/state.js';
 import { readLog, describeChangesSince } from '../src/boxes-and-kitties/store/events.js';
 import { loadCampaign, readPersona } from '../src/boxes-and-kitties/store/campaign-store.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 const QIG_READY_SETTINGS = { enabled: true, provider: 'gptimage', gptImageKey: 'test-key', gptImageModel: 'gpt-image-1', size: '1024x1024' };
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
@@ -48,6 +49,8 @@ function connection({ openingGate = null, cardGate = null, cardFails = false } =
     const calls = [];
     const openingStarted = deferred();
     const runChatProfile = async request => {
+        const live = liveChoiceText(request);
+        if (live !== null) return { reply: live, text: live, model: 'mock' };
         calls.push(request);
         if (isCard(request)) {
             if (cardGate) await cardGate.promise;
@@ -150,7 +153,7 @@ function assertCleanOpening(accountRoot, id, { calls, choices, assetId = null })
     assert.deepEqual(loaded.state.choices.offered.map(choice => choice.id), choices, 'the original choices stay');
     const types = eventTypes(accountRoot, id);
     assert.equal(modelOpenings(accountRoot, id), 1, 'one model opening commit');
-    assert.equal(count(types, 'choices.offered'), 1, 'no duplicate choices');
+    assert.equal(count(types, 'choices.offered'), 2, 'initial seed offer plus one live opening offer, no duplicates');
     assert.equal(calls.filter(isOpening).length, 1, 'one model opening call');
     assert.equal(testing.readCheckpoint(accountRoot, id), null, 'the checkpoint is cleared');
     if (assetId) assert.equal(loaded.state.assets?.scene?.assetId, assetId, 'the artwork stays assigned');

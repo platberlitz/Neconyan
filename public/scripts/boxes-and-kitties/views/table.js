@@ -745,6 +745,26 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         if (result?.campaign) update(result.campaign);
     }
 
+    let choicesRetryBusy = false;
+    function canRetryChoices(target = view) {
+        const s = target?.state;
+        const st = target?.storyteller;
+        return Boolean(s && s.status === 'active' && !isHeld() && (st?.choicesRetry === true || (st?.notice?.step === 'choices' && st?.notice?.retry === true)));
+    }
+
+    async function retryChoices() {
+        if (!canRetryChoices() || choicesRetryBusy) return;
+        choicesRetryBusy = true;
+        sideController?.renderNotice();
+        try {
+            const result = await intent(() => api.retryChoices(view.id));
+            if (result?.campaign) update(result.campaign);
+        } finally {
+            choicesRetryBusy = false;
+            sideController?.renderNotice();
+        }
+    }
+
     async function forfeit(words) {
         toggleMenu(false);
         const side = sideController || await ensureSide();
@@ -1261,9 +1281,9 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
                 getTab: () => tab,
                 getBattleView: () => battleView,
                 isDestroyed: () => destroyed,
-                canRetryOpening: () => isHeld() || canRetryOpening() || canRetryBattle(),
-                isRetryBusy: () => battleRetryBusy,
-                onRetryOpening: () => (isHeld() ? resume() : canRetryBattle() ? retryBattle() : retryOpening()),
+                canRetryOpening: () => isHeld() || canRetryOpening() || canRetryBattle() || canRetryChoices(),
+                isRetryBusy: () => battleRetryBusy || choicesRetryBusy,
+                onRetryOpening: () => (isHeld() ? resume() : canRetryBattle() ? retryBattle() : canRetryChoices() ? retryChoices() : retryOpening()),
                 onShowSheet: showSheet,
                 onSetTab: setTab,
                 onRefetch: refetch,

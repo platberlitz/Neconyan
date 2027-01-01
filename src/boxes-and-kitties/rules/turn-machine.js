@@ -498,7 +498,10 @@ function resolveExplorationTurn(state, game, choice, say, { slot, rollRequired =
         after = applyPreview(after, heard, game.at);
     }
     let freeformAdvanced = false;
-    const fallbackCard = (choice.sceneCard?.done || []).some(id => String(id).startsWith('fallback-'));
+    const fallbackCard = (choice.sceneCard?.done || []).some(id => {
+        const value = String(id);
+        return value.startsWith('fallback-') || value.startsWith('live-');
+    });
     const hasProgress = (choice.reward || []).includes('progress');
     if (!callout && hasProgress && rollRequired && isSuccessOutcome(outcome) && after.kamige && after.status === 'active' && after.sheet.health.now > 0 && (choice.origin === 'free-action' || fallbackCard)) {
         const plan = freeformScenePlan(after, game.world);

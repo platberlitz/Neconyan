@@ -433,6 +433,56 @@ function specialityTask(state) {
     return line ? `${line} When a choice clearly draws on one with its own skill, end that line with | sp=its id. At most one choice for each speciality.` : '';
 }
 
+function pickValidModelSet(proposals, rules) {
+    if (proposals.length === CHOICE_SET_TARGET) {
+        return validateChoiceSet(proposals, rules).length === 0 ? proposals : null;
+    }
+    const chosen = [];
+    const search = start => {
+        if (chosen.length === CHOICE_SET_TARGET) {
+            return validateChoiceSet(chosen, rules).length === 0 ? [...chosen] : null;
+        }
+        for (let i = start; i <= proposals.length - (CHOICE_SET_TARGET - chosen.length); i += 1) {
+            chosen.push(proposals[i]);
+            const found = search(i + 1);
+            if (found) return found;
+            chosen.pop();
+        }
+        return null;
+    };
+    return search(0);
+}
+
+function choiceSituation(ctx) {
+    const offer = ctx.offer ?? {};
+    const state = offer.state ?? {};
+    const world = offer.world ?? {};
+    const place = (world.sealed?.locations ?? []).find(entry => entry.id === state.scene?.location)?.name ?? state.scene?.location ?? '';
+    const people = (state.scene?.npcsPresent ?? [])
+        .filter(id => state.npcs?.[id]?.alive !== false)
+        .map(id => {
+            const person = (world.sealed?.cast ?? []).find(entry => entry.id === id);
+            const role = person?.houseFace ? 'Game Master at the table' : (person?.role ?? '');
+            const bond = offer.relationships?.[id];
+            const stance = bond ? `, ${bond}` : '';
+            return `${person?.name ?? id}${role ? ` (${role})` : ''}${stance} [${id}]`;
+        });
+    const recentChoices = Array.isArray(offer.recentChoices) && offer.recentChoices.length
+        ? `Already offered or tried recently (write fresh choices instead of repeating these): ${offer.recentChoices.map(line => String(line).startsWith('<data') ? String(line) : `"${String(line).replace(/"/g, '\x27')}"`).join('; ')}.`
+        : '';
+    const runTag = offer.runTag ? `Run freshness tag: ${offer.runTag} (write choices fresh for this playthrough; do not reuse stock phrasing).` : '';
+    const sceneLabel = state.scene?.title ?? 'the scene in progress';
+    return [
+        `Current scene: ${sceneLabel}${place && place !== sceneLabel ? ` at ${place}` : ''}.`,
+        state.scene?.summary ? `Situation: ${String(state.scene.summary).replace(/\s+/g, ' ').trim().slice(0, 300)}` : '',
+        people.length ? `Present: ${people.join(', ')}.` : 'Present: nobody else in the scene.',
+        offer.romanceActive ? 'Romance is active in this story: when a fitting partner is present and the scene invites it, include one specific emotional or romantic option using voice and subtext respecting their bond boundary alongside distinct practical ways to advance, without forcing unwanted intimacy.' : (offer.romanceDisabled ? 'Keep options non-romantic: respect the story\'s non-romance setting and boundaries.' : ''),
+        offer.gmName && !offer.gmBonded ? `Never write romantic or intimate choices aimed at the Game Master (${offer.gmName}).` : '',
+        recentChoices,
+        runTag,
+    ].filter(Boolean).join('\n');
+}
+
 function task(ctx) {
     const offer = ctx.offer ?? {};
     const state = offer.state ?? {};
@@ -454,12 +504,16 @@ function task(ctx) {
         `Rewards (what a success gives; one or two, comma separated): ${REWARDS.join(', ')}.`,
         'At least one choice has the reward progress. Use at least three different skills and two different bands. At least one choice has low or medium risk.',
         later ? 'A choice with the reward progress has medium risk or more.' : '',
+        'Write four genuinely different, concrete, playable actions rooted in this exact moment, place, people and stakes. Draw on the genre, tone and relationships in the story context, including romance when the story is romantic. Never write bare skill-test labels or interchangeable generic plans.',
+        'Give each choice a distinct intent and subject, such as a bold move, a careful or social approach, and a discovery or caregiving action as fits the scene.',
         'Use relationship or ally only with someone listed as Present, and end that line with | their speaker id.',
+        'Respect how relationships and feelings actually stand. Never force romance, never write the Game Master or narrator as a romantic target, and never invent a clue, fact or secret that is not in the story context.',
         specialityTask(state),
         `Each text is one sentence of 12 to ${CHOICE_TEXT_MAX} characters saying what the character does next, with no numbers and no brackets.`,
         wording,
         isReroll ? recentBeatLine(ctx) : '',
         burnedLine(seal, state),
+        choiceSituation(ctx),
         'Write the lines and nothing else.',
     ].filter(Boolean).join('\n');
 }
@@ -499,11 +553,17 @@ const choicesModule = Object.freeze({
         const { proposals, errors } = acceptModelChoices(parsed.choices, offer);
         const advisories = [...(parsed.dropped ?? []), ...errors];
         if (!proposals.length) return { ok: false, value: null, errors: ['no-valid-choice', ...new Set(errors)] };
-        const set = composeSet(proposals, offer);
-        if (!set) return { ok: false, value: null, errors: ['set-invalid', ...new Set(errors)] };
-        const choices = sealChoices(set.proposals, offer.state, offer.world, offer.seal);
+        if (proposals.length < CHOICE_SET_TARGET) return { ok: false, value: null, errors: ['need-four', ...new Set(errors)] };
+        const rules = {
+            tierId: offer.seal.tierId,
+            fatePerSet: signatureFor(offer.seal.signatureId ?? 'none').fatePerSet,
+        };
+        const picked = pickValidModelSet(proposals, rules) ?? proposals.slice(0, CHOICE_SET_TARGET);
+        const setErrors = validateChoiceSet(picked, rules);
+        if (setErrors.length) return { ok: false, value: null, errors: ['set-invalid', ...setErrors, ...new Set(errors)] };
+        const choices = sealChoices(picked, offer.state, offer.world, offer.seal);
         // The proposals stay beside the sealed cards so J4 can drop one and seal the set again.
-        return { ok: true, value: { choices, source: 'model', modelCount: set.modelCount, proposals: set.proposals }, errors: [], advisories };
+        return { ok: true, value: { choices, source: 'model', modelCount: picked.length, proposals: picked }, errors: [], advisories };
     },
     repairHint(errors) {
         const list = Array.isArray(errors) ? errors : [];
@@ -514,6 +574,7 @@ const choicesModule = Object.freeze({
             list.includes('choice:npc') ? 'Use relationship or ally only with someone listed as Present, and end that line with | their speaker id.' : '',
             list.includes('choice:text_length') || list.includes('line:text') ? `Each text is one plain sentence of 12 to ${CHOICE_TEXT_MAX} characters.` : '',
             list.includes('choice:burned') ? 'Do not repeat any skill-and-reward pairing or wording the player already rerolled past this turn.' : '',
+            list.includes('need-four') ? 'Write four valid choices, one per line; every one must use the listed skills, bands, risks, stakes and rewards.' : '',
             list.includes('set-invalid') ? 'Include one progress choice, three different skills, two bands and one low or medium risk.' : '',
         ].filter(Boolean).join('\n');
     },
@@ -542,10 +603,20 @@ export function resealChoices(value, ctx = {}) {
     const offer = ctx.offer;
     if (!value || !offer?.state || !offer.seal) return value;
     if (value.modelCount > 0 && Array.isArray(value.proposals)) {
-        const set = composeSet(value.proposals.slice(0, value.modelCount), offer);
-        if (!set) return choicesModule.fallback(ctx);
-        const choices = sealChoices(set.proposals, offer.state, offer.world, offer.seal);
-        return { ...value, choices, modelCount: set.modelCount, proposals: set.proposals };
+        const rules = { tierId: offer.seal.tierId, fatePerSet: signatureFor(offer.seal.signatureId ?? 'none').fatePerSet };
+        if (ctx.allowFewer && value.proposals.length >= 2 && value.proposals.length < CHOICE_SET_TARGET) {
+            const picked = value.proposals.slice(0, CHOICE_SET_TARGET);
+            const hasProgress = picked.some(item => Array.isArray(item.reward) && item.reward.includes('progress'));
+            const distinctSkills = new Set(picked.map(item => item.skill)).size;
+            const safeOk = rules.tierId === 'ironcat' || picked.some(item => item.risk === 'low' || item.risk === 'medium');
+            if (!hasProgress || distinctSkills < 2 || !safeOk) return choicesModule.fallback(ctx);
+            const choices = sealChoices(picked, offer.state, offer.world, offer.seal);
+            return { ...value, choices, source: 'model', modelCount: picked.length, proposals: picked };
+        }
+        const picked = pickValidModelSet(value.proposals, rules);
+        if (!picked) return choicesModule.fallback(ctx);
+        const choices = sealChoices(picked, offer.state, offer.world, offer.seal);
+        return { ...value, choices, source: 'model', modelCount: picked.length, proposals: picked };
     }
     if (value.modelCount === 0 || value.source === 'fallback' || value.source === 'template') return choicesModule.fallback(ctx);
     return value;

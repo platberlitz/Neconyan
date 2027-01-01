@@ -1033,6 +1033,15 @@ describe('Free actions through the service and the selected Adjudicator', () => 
                         return { text: JSON.stringify({ classification: 'callout', category: 'conjure_unowned', severity: 'minor', reason: MODEL_REASON, inCharacterHook: 'The GM raises an eyebrow.' }), model: 'judge' };
                     }
                     if (story.fails) return { text: '', model: 'main' };
+                    const ns = String(request.stepNamespace ?? '');
+                    if (ns.includes('bk-reword:')) {
+                        const promptText = (request.messages ?? []).map(m => String(m.content ?? '')).join('\n');
+                        const count = (promptText.match(/^\d+\s+\|/gm) ?? []).length || 2;
+                        return { text: Array.from({ length: count }, (_, i) => `${i + 1} | Commit to a fresh move for option ${i + 1} right now`).join('\n'), model: 'main' };
+                    }
+                    if (ns.endsWith(':choices') || ns.endsWith(':choices:repair') || ns.includes(':offer:') || ns.includes(':scene:')) {
+                        return { text: '1 | stealth | difficult | high | harm, exposure | progress | Slip along the wet pilings beneath the harbour quay\n2 | notice | easy | low | time | info | Study the lantern reflections for signs of a lookout\n3 | lore | standard | medium | exposure | info | Match the stamped dock crates against the customs register\n4 | tinker | standard | medium | time | loot | Test the rusted iron latch beside the cellar stairs', model: 'main' };
+                    }
                     return { text: ' Lantern light trembles over the wet stones while everyone waits to see what you do next.', model: 'main' };
                 },
             },

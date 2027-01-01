@@ -207,6 +207,10 @@ export const ADVENTURE_HANDLERS = {
     'dialogue.started'(state, data) {
         const adventure = state.adventure;
         if (!adventure || !text(data.npc)) return state;
+        if (state.choices) {
+            delete state.choices.live;
+            delete state.choices.liveTopics;
+        }
         adventure.talk = {
             npc: data.npc,
             ...(data.partner ? { partner: clone(data.partner) } : {}),

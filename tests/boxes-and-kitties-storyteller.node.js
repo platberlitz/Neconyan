@@ -26,6 +26,7 @@ import { BK_OUTPUT_FLOOR, trimCounts } from '../src/boxes-and-kitties/run-step.j
 import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 const SECRET = 'sk-test-never-shown-0123456789';
 const THINKING = 'First I will consider the act goal, then the beats. '.repeat(300);
@@ -49,6 +50,8 @@ function prose(request) {
 function activeConnection({ configured = 300, context = 200000, fail = false } = {}) {
     const calls = [];
     const runChatProfile = async request => {
+        const live = liveChoiceText(request);
+        if (live !== null) return { reply: live, text: live, model: 'mock' };
         calls.push(request);
         if (fail) throw new Error(`401 Unauthorized for key ${SECRET}`);
         const text = prose(request);

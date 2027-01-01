@@ -33,6 +33,7 @@ import { campaignDir, campaignFile, featureRoot } from '../src/boxes-and-kitties
 import { reasonText } from '../public/scripts/boxes-and-kitties/components/storyteller.js';
 import { commit } from './boxes-and-kitties-play-harness.js';
 import { adventureGame } from './boxes-and-kitties-puzzle-helpers.js';
+import { liveChoiceText } from './boxes-and-kitties-live-choices-mock.js';
 
 const TITLE = 'The Drowned Logbook Page';
 const GOAL = 'Someone tore a page from the harbour book. Find out who, and why it mattered.';
@@ -271,6 +272,8 @@ test('a new act drafts its lead after the act break answers: model words, else s
         streamStory: false,
         storyCalls: 'single',
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             const namespace = String(request.stepNamespace || '');
             if (namespace.includes('bk-puzzle-draft')) {
                 asked.push(namespace);
@@ -350,6 +353,8 @@ test('when a play lead cannot fit the context window, the stock lead stays and t
         storyCalls: 'single',
         limits,
         generate: async request => {
+            const live = liveChoiceText(request);
+            if (live !== null) return { text: live, model: 'mock' };
             if (String(request.stepNamespace || '').includes('bk-puzzle-draft')) {
                 leadRequests.push(request);
                 return {
@@ -389,6 +394,17 @@ test('when a play lead cannot fit the context window, the stock lead stays and t
     assert.equal(notice?.reason, 'context_too_small');
     assert.match(notice?.detail || '', /16384 kept for the reply.*context window is 32768; raise the context size or pick a larger model/);
     assert.match(reasonText(notice.reason, notice.detail, false, notice.step), /stock lead was used/);
+    assert.equal(tightView.data.storyteller?.choicesRetry, true, 'players can still recover choices while keeping the lead notice');
+    assert.equal(tightView.data.state.choices.offered.length, 0, 'stock choices are not silently substituted when choices fail');
+    const rereadTight = await call(srv.url, 'GET', `/campaigns/${tight.id}`);
+    assert.equal(rereadTight.data.storyteller?.notice?.step, 'lead');
+    assert.equal(rereadTight.data.storyteller?.choicesRetry, true);
+    setMock({ context: 1_000_000, configured: 24_576 });
+    const recoveredTight = await call(srv.url, 'POST', `/campaigns/${tight.id}/retry-choices`, {});
+    assert.equal(recoveredTight.status, 200, JSON.stringify(recoveredTight.data));
+    assert.equal(recoveredTight.data.state.choices.live?.source, 'model');
+    assert.equal(recoveredTight.data.state.choices.offered.length, 4);
+    assert.equal(recoveredTight.data.storyteller?.choicesRetry, undefined);
     await close(srv, tight.id);
 
     // Wide context sends the full Persona + Scenario Notes and honours a profile output limit above the 16,384 floor.

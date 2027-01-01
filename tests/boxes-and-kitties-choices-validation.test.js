@@ -165,17 +165,26 @@ describe('Boxes & Kitties model choice validation', () => {
         expect(model.every(choice => choice.source === 'model')).toBe(true);
     });
 
-    it('validates to the same sealed set every time', () => {
+    it('validates four model choices to the same sealed set every time and rejects partial sets without stock top-up', () => {
         const { offer } = offerAt();
-        const parsed = choicesModule.parse('1 | sneak | difficult | high | harm, exposure | progress | Slip along the rafters above the guard post\n2 | lore | easy | low | time | info | Read the old tide tables pinned by the door');
+        const shortParsed = choicesModule.parse('1 | sneak | difficult | high | harm, exposure | progress | Slip along the rafters above the guard post\n2 | lore | easy | low | time | info | Read the old tide tables pinned by the door');
+        const shortVerdict = choicesModule.validate(shortParsed, { offer });
+        expect(shortVerdict.ok).toBe(false);
+        expect(shortVerdict.errors).toContain('need-four');
+
+        const parsed = choicesModule.parse([
+            '1 | sneak | difficult | high | harm, exposure | progress | Slip along the rafters above the guard post',
+            '2 | lore | easy | low | time | info | Read the old tide tables pinned by the door',
+            '3 | notice | standard | medium | exposure | info | Watch the lantern reflections across the wet quay',
+            '4 | tinker | standard | low | time | loot | Pry the rusted latch off the harbour tally chest',
+        ].join('\n'));
         const first = choicesModule.validate(parsed, { offer });
         const second = choicesModule.validate(parsed, { offer });
         expect(first.ok).toBe(true);
         expect(first.value).toEqual(second.value);
-        expect(first.value.modelCount).toBe(2);
+        expect(first.value.modelCount).toBe(4);
         expect(first.value.choices.map(choice => choice.id)).toEqual(['t1s0c0', 't1s0c1', 't1s0c2', 't1s0c3']);
-        expect(first.value.choices.slice(0, 2).every(choice => choice.source === 'model')).toBe(true);
-        expect(first.value.choices.slice(2).every(choice => choice.source === 'template')).toBe(true);
+        expect(first.value.choices.every(choice => choice.source === 'model')).toBe(true);
         expect(choicesModule.toDiff(first.value).source).toBe('model');
     });
 
@@ -207,7 +216,12 @@ describe('Boxes & Kitties model choice validation', () => {
         const { proposals, errors } = acceptModelChoices([luck], offer);
         expect(errors).toEqual([]);
         expect(proposals[0]).toMatchObject({ skill: 'fate', kind: 'fate', source: 'model' });
-        const parsed = choicesModule.parse('1 | luck | standard | medium | time | info | Trust the tide to wash the right crate ashore\n2 | lore | easy | low | time | info | Read the old tide tables pinned by the door');
+        const parsed = choicesModule.parse([
+            '1 | luck | standard | medium | time | info | Trust the tide to wash the right crate ashore',
+            '2 | lore | easy | low | time | info | Read the old tide tables pinned by the door',
+            '3 | sneak | difficult | high | harm, exposure | progress | Slip along the rafters above the guard post',
+            '4 | notice | easy | low | time | info | Check the quay pilings for a hidden mooring line',
+        ].join('\n'));
         const verdict = choicesModule.validate(parsed, { offer });
         expect(verdict.ok).toBe(true);
         const fate = verdict.value.choices.find(choice => choice.kind === 'fate');
