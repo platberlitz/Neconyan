@@ -1,14 +1,14 @@
 /* global document, getComputedStyle, requestAnimationFrame, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, currentTurnNumber, goToChoicesPage, openAccount, openMode, openStudioTab, press, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, currentTurnNumber, goToChoice, goToChoicesPage, openAccount, openMode, openStudioTab, press, settle, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // A player on the Choices page stays there while the table finishes loading behind them: a late redraw never turns the
 // page, drops a press that is being held or takes the keyboard's place away. Turning the device keeps the page too, and
 // leaving Table Studio never shows the table it replaced.
 
 const PLAQUE = `${ROOT} .bk-page--choices .bk-plaque:not([data-bk-risk='deadly'])`;
-const onChoices = page => page.locator(`${ROOT} .bk-page--choices`).getAttribute('data-bk-active');
+const onChoices = page => page.locator(`${ROOT} .bk-page--choices[data-bk-active='true']`).count().then(count => count ? 'true' : 'false');
 const note = (...args) => { if (process.env.BK_FIT_LOG) console.log(...args); };
 
 for (const device of ['phone', 'desktop']) {
@@ -69,7 +69,9 @@ for (const device of ['phone', 'desktop']) {
                 expect(phone && name === 'composer').toBe(true);
                 continue;
             }
-            await page.locator(PLAQUE).first().focus();
+            const plaque = page.locator(PLAQUE).first();
+            await goToChoice(page, plaque, phone);
+            await plaque.focus();
             await arrive();
             const focused = await page.evaluate(() => Boolean(document.activeElement?.closest('.bk-plaque')));
             note(device, `late ${name}: choices active =`, await onChoices(page), 'focus kept =', focused);
@@ -79,7 +81,9 @@ for (const device of ['phone', 'desktop']) {
             // A press held down while it arrives still counts.
             arrive = await openEarly(file);
             const before = await currentTurnNumber(page);
-            const box = await page.locator(PLAQUE).first().boundingBox();
+            const held = page.locator(PLAQUE).first();
+            await goToChoice(page, held, phone);
+            const box = await held.boundingBox();
             await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 24));
             await page.mouse.down();
             await arrive();
@@ -163,6 +167,7 @@ for (const device of ['phone', 'desktop']) {
         await goToChoicesPage(page, phone);
         let before = await currentTurnNumber(page);
         const plaque = page.locator(PLAQUE).first();
+        await goToChoice(page, plaque, phone);
         const box = await plaque.boundingBox();
         await plaque.focus();
         await page.mouse.move(box.x + box.width / 2, box.y + Math.min(box.height / 2, 24));
@@ -186,7 +191,9 @@ for (const device of ['phone', 'desktop']) {
             await writeBehind();
             await route.continue();
         });
-        await press(page, page.locator(PLAQUE).first(), phone);
+        const again = page.locator(PLAQUE).first();
+        await goToChoice(page, again, phone);
+        await press(page, again, phone);
         await page.waitForTimeout(5000);
         await waitForChoices(page);
         after = await currentTurnNumber(page);

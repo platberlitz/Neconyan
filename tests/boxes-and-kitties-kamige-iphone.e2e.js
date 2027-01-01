@@ -6,7 +6,7 @@ import { bundledKamige } from '../src/boxes-and-kitties/scenarios.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { trackNavigationErrors } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, goToChoicesPage, goToSetupStep, openBuilderTab, openWebKitAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToChoice, goToChoicesPage, goToSetupStep, openBuilderTab, openWebKitAccount, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, expectWrittenEnding, follow, openKamige, playOne, settled, showEvidence } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { playKamige } from './boxes-and-kitties-kamige-fixture.js';
 import { player } from './boxes-and-kitties-kamige-reader.js';
@@ -26,6 +26,7 @@ const ABOVE_KEYBOARD = 400;
 const { 'kneading-you': BAKERY, 'twelve-for-supper': SUPPER } = bundledKamige().entries;
 const TOBY = 'tobias-toby-penhallow';
 const CHOICES = `${ROOT} .bk-page--choices`;
+const ACTIVE_CHOICES = `${CHOICES}[data-bk-active="true"]`;
 const OPEN_PAGE = `${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`;
 const ANSWER = `${CHOICES} .bk-plaque-plain[data-bk-kind="decision"]:not([disabled])`;
 const HUSH = '#nn-update-toast, #toast-container { display: none; } * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }';
@@ -134,7 +135,11 @@ async function keptFrom(page, locator, { button = true } = {}) {
 async function allInReach(page, locator) {
     const count = await locator.count();
     expect(count).toBeGreaterThan(0);
-    for (let at = 0; at < count; at += 1) expect(await keptFrom(page, locator.nth(at))).toBe('');
+    for (let at = 0; at < count; at += 1) {
+        const item = locator.nth(at);
+        if (await item.evaluate(node => Boolean(node.closest('.bk-page')))) await goToChoice(page, item, true);
+        expect(await keptFrom(page, item)).toBe('');
+    }
 }
 
 /** Scrolls the open page to its end: its last words stand above the tabs. */
@@ -191,7 +196,9 @@ async function readSaveAndLoad(app, page, show) {
 
     // Typed words stay above the keyboard, with the button that sends them.
     await goToChoicesPage(page, true);
-    await tap(page, page.locator(`${CHOICES} .bk-act-speak-pill`));
+    const speak = page.locator(`${CHOICES} .bk-act-speak-pill`).first();
+    await goToChoice(page, speak, true);
+    await tap(page, speak);
     const sheet = page.locator(`${ROOT} dialog.bk-action-sheet`);
     const words = sheet.locator('#bk-free-action-input');
     await expect(words).toBeFocused();
@@ -238,12 +245,16 @@ async function chooseRoute(app, page, show) {
     await jump(app, page, TOBY, (state, world) => world.sealed.kamige.chart.scenes
         .find(scene => scene.id === state.kamige.scene.id)?.kind === 'route-lock' && state.choices.offered.some(card => card.kind === 'decision'));
     await goToChoicesPage(page, true);
-    await expect(page.locator(CHOICES)).toContainText('This choice decides whose story you follow.');
+    await expect(page.locator(ACTIVE_CHOICES)).toContainText('This choice decides whose story you follow.');
     await expect(page.locator(ANSWER)).toHaveCount(4);
     await show('route');
     await allInReach(page, page.locator(ANSWER));
     await lastLineClear(page);
-    await follow(page, () => tap(page, page.locator(ANSWER).filter({ hasText: 'Toby' })));
+    await follow(page, async () => {
+        const toby = page.locator(ANSWER).filter({ hasText: 'Toby' });
+        await goToChoice(page, toby, true);
+        await tap(page, toby);
+    });
     await settled(page);
     await closeStageCard(page, true);
     await tap(page, page.locator(`${ROOT} .bk-tab[data-bk-tab="bonds"]`));
@@ -256,20 +267,29 @@ async function breakStatement(app, page, show) {
     await goToChoicesPage(page, true);
     const at = selector => page.locator(`${CHOICES} ${selector}`);
     const number = value => at('.bk-hearing-number').nth(value - 1);
+    const choose = async locator => {
+        await goToChoice(page, locator, true);
+        await tap(page, locator);
+    };
+    const reach = async locator => {
+        await goToChoice(page, locator, true);
+        return keptFrom(page, locator);
+    };
     await expect(at('.bk-hearing-number')).toHaveCount(5);
     await expect(at('.bk-hearing-pips')).toHaveAttribute('aria-label', 'Patience: 5 of 5');
     await allInReach(page, at('.bk-hearing-number'));
-    await tap(page, number(4));
-    for (const button of ['.bk-hearing-press', '.bk-hearing-present']) expect(await keptFrom(page, at(button))).toBe('');
+    await choose(number(4));
+    for (const button of ['.bk-hearing-press', '.bk-hearing-present']) expect(await reach(at(button))).toBe('');
+    await goToChoice(page, at('.bk-hearing-press'), true);
     await show('hearing');
-    await follow(page, () => tap(page, at('.bk-hearing-press')));
+    await follow(page, () => choose(at('.bk-hearing-press')));
     await expect(at('.bk-hearing-more')).toBeVisible();
     await expect(at('.bk-hearing-pips')).toHaveAttribute('aria-label', 'Patience: 5 of 5');
 
-    await tap(page, at('.bk-hearing-present'));
+    await choose(at('.bk-hearing-present'));
     await allInReach(page, page.locator(`${ROOT} .bk-present-option`));
     // At the end of the list the last option stands clear of the buttons and of the fade above them.
-    const covered = await page.locator(CHOICES).evaluate(node => {
+    const covered = await page.locator(ACTIVE_CHOICES).evaluate(node => {
         node.scrollTop = node.scrollHeight;
         const bar = node.querySelector('.bk-present-actions');
         const fade = parseFloat(getComputedStyle(bar, '::before').height);
@@ -296,6 +316,7 @@ async function reachEnding(app, page, show) {
     await openGame(page, id);
     await goToChoicesPage(page, true);
     const last = page.locator(`${CHOICES} .bk-plaque`).filter({ hasText: card.text }).first();
+    await goToChoice(page, last, true);
     expect(await keptFrom(page, last)).toBe('');
     await tap(page, last);
     await expect(page.locator(`${ROOT} .bk-ending-title`)).toHaveText(ending.title, { timeout: 30000 });

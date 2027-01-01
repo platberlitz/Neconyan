@@ -4,7 +4,7 @@ import { expect } from '@playwright/test';
 import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, chooseBest, goToChoicesPage, layoutProblems, openAccount, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, chooseBest, goToChoice, goToChoicesPage, layoutProblems, openAccount, press, screenshot, tableState, takeAdvance } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, expectWrittenEnding, faceAndWords, follow, lastRoll, openKamige, phase, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // How the two written stories end on the page (milestone V6): one to its last scene, both cut short.
@@ -40,7 +40,8 @@ for (const phone of [true, false]) {
             if (!chosen && await own.count()) {
                 chosen = true;
                 expect(warning, 'the scene before said what is coming').toBe(true);
-                await expect(page.locator(CHOICES)).toContainText('This choice decides whose story you follow.');
+                await goToChoice(page, own, phone);
+                await expect(page.locator(`${CHOICES}[data-bk-active="true"]`)).toContainText('This choice decides whose story you follow.');
                 await expect(page.locator(`${ROOT} .bk-strip-turn-cap`), 'its chapters end with their scenes').toHaveCount(0);
                 await screenshot(page, info, `twelve-lock-${size}`);
                 if (!phone) expect((await faceAndWords(page)).over, 'the route question leaves the face clear').toEqual([]);
@@ -48,6 +49,7 @@ for (const phone of [true, false]) {
                 continue;
             }
             if (await costly.count()) {
+                await goToChoice(page, costly, phone);
                 await follow(page, () => press(page, costly, phone));
                 continue;
             }
@@ -87,7 +89,9 @@ for (const phone of [true, false]) {
             await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });
             await settled(page);
             await goToChoicesPage(page, phone);
-            await press(page, page.locator(`${CHOICES} .bk-talk-chip`).first(), phone);
+            const chip = page.locator(`${CHOICES} .bk-talk-chip`).first();
+            await goToChoice(page, chip, phone);
+            await press(page, chip, phone);
             const early = fileOf(id).earlyEndings[how];
             await expect(page.locator(`${ROOT} .bk-ending-title`)).toHaveText(early.title, { timeout: 30000 });
             await expect(page.locator(`${ROOT} .bk-ending-cause`)).toHaveText(cause);

@@ -6,6 +6,7 @@ import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT,
     beginCampaign,
+    goToChoice,
     goToChoicesPage,
     goToSetupStep,
     layoutProblems,
@@ -310,14 +311,21 @@ for (const device of ['phone', 'desktop']) {
         await goToChoicesPage(page, phone);
 
         // Enter Talk mode with Ada Marsh
-        await press(page, page.locator(`${ROOT} .bk-talk-chip`).first(), phone);
-        await expect(page.locator(`${ROOT} .bk-talk`)).toBeVisible({ timeout: 15000 });
+        const chip = page.locator(`${ROOT} .bk-talk-chip`).first();
+        await goToChoice(page, chip, phone);
+        await press(page, chip, phone);
+        await expect(page.locator(`${ROOT} .bk-page[data-bk-active="true"] .bk-talk, ${ROOT} .bk-page[data-bk-active="true"] .bk-talk-log`).first()).toBeVisible({ timeout: 15000 });
+        const pressOwn = async () => {
+            const own = page.locator(`${ROOT} .bk-talk-own button`).first();
+            await goToChoice(page, own, phone);
+            await press(page, own, phone);
+        };
         const startPatience = loadCampaign(root, id).state.adventure.talk.patience;
 
         // 1. Direct submission with 'What do you think of Beau?' (visible touch Send / Enter)
         const talkText = 'What do you think of Beau?';
         if (phone) {
-            await press(page, page.locator(`${ROOT} .bk-talk-own button`).first(), phone);
+            await pressOwn();
             const sheet = page.locator('dialog.bk-action-sheet');
             await expect(sheet).toBeVisible();
             await press(page, sheet.locator('#bk-action-tab-say'), phone);
@@ -334,7 +342,7 @@ for (const device of ['phone', 'desktop']) {
             await screenshot(page, info, `proof-talk-direct-${device}`);
             await input.press('Enter');
         }
-        await expect(page.locator(`${ROOT} .bk-talk`)).toContainText(/Beau keeps his silver polished/i, { timeout: 20000 });
+        await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText(/Beau keeps his silver polished/i, { timeout: 20000 });
         expect(loadCampaign(root, id).state.adventure.talk.patience).toBe(startPatience);
         expect(seenPrompts.join('\n')).toContain(talkText);
         await screenshot(page, info, `proof-talk-reply-${device}`);
@@ -343,7 +351,7 @@ for (const device of ['phone', 'desktop']) {
         failNextTalk = true;
         const retryLine = 'Do you trust the harbour lamp?';
         if (phone) {
-            await press(page, page.locator(`${ROOT} .bk-talk-own button`).first(), phone);
+            await pressOwn();
             const sheet = page.locator('dialog.bk-action-sheet');
             await expect(sheet).toBeVisible();
             await press(page, sheet.locator('#bk-action-tab-say'), phone);
@@ -367,13 +375,13 @@ for (const device of ['phone', 'desktop']) {
         expect(loadCampaign(root, id).state.adventure.talk.patience).toBe(startPatience);
 
         // The finished turn closes the speech box, so let it land before writing the next line.
-        await expect(page.locator(`${ROOT} .bk-talk`)).toHaveAttribute('data-bk-pending', 'false');
+        await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending]`)).toHaveAttribute('data-bk-pending', 'false');
 
         // 3. Speech + 'I tell it out loud' retains BOTH verbatim once in captured mock request
         const spokenPart = 'The lantern key was soaked in brine.';
         const actPart = 'I tell it out loud';
         if (phone) {
-            await press(page, page.locator(`${ROOT} .bk-talk-own button`).first(), phone);
+            await pressOwn();
             const sheet = page.locator('dialog.bk-action-sheet');
             await expect(sheet).toBeVisible();
             await press(page, sheet.locator('#bk-action-tab-say'), phone);
@@ -399,7 +407,7 @@ for (const device of ['phone', 'desktop']) {
         for (const prompt of seenPrompts.filter(p => p.includes(spokenPart))) expect(prompt.split(spokenPart).length - 1).toBe(1);
         expect(loadCampaign(root, id).state.adventure.talk.patience).toBe(startPatience);
 
-        await expect(page.locator(`${ROOT} .bk-talk`)).toHaveAttribute('data-bk-pending', 'false');
+        await expect(page.locator(`${ROOT} .bk-talk[data-bk-pending]`)).toHaveAttribute('data-bk-pending', 'false');
 
         // 4. Offline anti-hijack: provider fails -> 'I ask Father, out loud, to tease Beau, what he thinks of him'
         const teaseLine = 'I ask Father, out loud, to tease Beau, what he thinks of him';
@@ -407,7 +415,7 @@ for (const device of ['phone', 'desktop']) {
         app.provider.mode.reply = null;
         app.provider.mode.fail = true;
         if (phone) {
-            await press(page, page.locator(`${ROOT} .bk-talk-own button`).first(), phone);
+            await pressOwn();
             const sheet = page.locator('dialog.bk-action-sheet');
             await expect(sheet).toBeVisible();
             await press(page, sheet.locator('#bk-action-tab-write'), phone);
@@ -423,7 +431,7 @@ for (const device of ['phone', 'desktop']) {
             await actInput.fill(teaseLine);
             await actInput.press('Enter');
         }
-        await expect(page.locator(`${ROOT} .bk-talk`)).toContainText(teaseLine, { timeout: 20000 });
+        await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText(teaseLine, { timeout: 20000 });
         // The line shows before its request leaves the browser, so wait for the saved turn before reloading.
         await expect.poll(() => loadCampaign(root, id).state.adventure.talk.log.map(entry => entry.typed || entry.label).join('\n'), { timeout: 20000 }).toContain(teaseLine);
         expect(loadCampaign(root, id).state.adventure.talk.patience).toBe(startPatience);
@@ -435,7 +443,7 @@ for (const device of ['phone', 'desktop']) {
         await page.waitForSelector('body.neconyan-rail-ready', { timeout: 30000 });
         await openMode(page);
         await press(page, page.locator(`${ROOT} .bk-hall .bk-card`).first(), phone);
-        await expect(page.locator(`${ROOT} .bk-talk`)).toContainText(teaseLine, { timeout: 20000 });
+        await expect(page.locator(`${ROOT} .bk-story-pager`)).toContainText(teaseLine, { timeout: 20000 });
         const savedLog = loadCampaign(root, id).state.adventure.talk.log.map(entry => entry.typed || entry.label).join('\n');
         expect(savedLog).toContain(talkText);
         expect(savedLog).toContain(retryLine);
@@ -446,7 +454,9 @@ for (const device of ['phone', 'desktop']) {
         // 6. Deliberate card play still works
         await goToChoicesPage(page, phone);
         const cardBefore = loadCampaign(root, id).state.adventure.talk.exchange;
-        await press(page, page.locator(`${ROOT} .bk-talk-line`).first(), phone);
+        const line = page.locator(`${ROOT} .bk-talk-line`).first();
+        await goToChoice(page, line, phone);
+        await press(page, line, phone);
         await expect.poll(() => loadCampaign(root, id).state.adventure.talk.exchange, { timeout: 15000 }).toBeGreaterThan(cardBefore);
         await page.context().close();
     });

@@ -2,7 +2,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
-import { ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot, useAccent, useTheme } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, goToChoice, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, press, screenshot, useAccent, useTheme } from './boxes-and-kitties-e2e-helpers.js';
 import { closeStageCard, follow, openKamige, phase, playOne, scrollCue, settled, showEvidence, wholeInPage } from './boxes-and-kitties-kamige-e2e-helpers.js';
 
 // Testimony and deductions (milestone V4): the bundled mystery's hearing, reached and won by a reader with no model connected.
@@ -12,7 +12,7 @@ test.describe.configure({ mode: 'serial' });
 /** How far down the narrator the hearing's panel starts, as a share of his whole figure. */
 const panelStart = page => page.evaluate(() => {
     const figure = document.querySelector('#bk-root .bk-actor-slot img').getBoundingClientRect();
-    const panel = document.querySelector('#bk-root .bk-page--choices').getBoundingClientRect();
+    const panel = document.querySelector('#bk-root .bk-page--choices[data-bk-active="true"]').getBoundingClientRect();
     return (panel.top - figure.top) / figure.height;
 });
 
@@ -31,7 +31,7 @@ const borderContrast = page => page.evaluate(() => {
         const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map(value => (value / 255 <= 0.03928 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
-    const style = getComputedStyle(document.querySelector('.bk-page--choices .bk-plaque-plain'));
+    const style = getComputedStyle(document.querySelector('.bk-page--choices[data-bk-active="true"] .bk-plaque-plain') ?? document.querySelector('.bk-page--choices .bk-plaque-plain'));
     const [dark, light] = [paint('black', style.backgroundColor), paint('black', style.backgroundColor, style.borderTopColor)].sort((a, b) => a - b);
     return (light + 0.05) / (dark + 0.05);
 });
@@ -51,6 +51,10 @@ for (const phone of [true, false]) {
             await screenshot(page, info, `kamige-hearing-${name}-${size}`);
         };
         const at = selector => page.locator(`${ROOT} .bk-page--choices ${selector}`);
+        const choose = async locator => {
+            await goToChoice(page, locator, phone);
+            await press(page, locator, phone);
+        };
 
         await openKamige(page);
         await press(page, page.locator(`${ROOT} .bk-new-game`), phone);
@@ -102,7 +106,7 @@ for (const phone of [true, false]) {
         await expect(hear).toHaveText('Hear what Mrs Thistlewood has to say');
         await expect(at('.bk-hearing-notice'), 'the last question has nothing to say here').toHaveCount(0);
         await shot('card');
-        await follow(page, () => press(page, hear, phone));
+        await follow(page, () => choose(hear));
 
         const pips = at('.bk-hearing-pips');
         const number = value => at('.bk-hearing-number').nth(value - 1);
@@ -115,16 +119,16 @@ for (const phone of [true, false]) {
         expect(await layoutProblems(page)).toEqual([]);
 
         // Press costs nothing.
-        await press(page, number(4), phone);
+        await choose(number(4));
         await expect(at('.bk-hearing-text')).toContainText('fork on the left');
-        await follow(page, () => press(page, at('.bk-hearing-press'), phone));
+        await follow(page, () => choose(at('.bk-hearing-press')));
         await expect(at('.bk-hearing-more')).toBeVisible();
         await expect(pips).toHaveAttribute('aria-label', 'Patience: 5 of 5');
         await shot('pressed');
 
         // A wrong thing shown costs one pip.
-        await press(page, number(1), phone);
-        await press(page, at('.bk-hearing-present'), phone);
+        await choose(number(1));
+        await choose(at('.bk-hearing-present'));
         await expect(page.locator(`${ROOT} .bk-present-option`).first()).toBeVisible();
         for (const part of ['.bk-present-back', '.bk-present-send']) expect(await wholeInPage(page, part), part).toBe(true);
         await shot('picker');
@@ -153,7 +157,7 @@ for (const phone of [true, false]) {
         await shot('wrong');
 
         // The two contradictions break her account.
-        await press(page, number(4), phone);
+        await choose(number(4));
         await follow(page, () => showEvidence(page, phone, ['fact:twelfth-place-left-handed']));
         await expect(at('.bk-hearing-broken')).toBeVisible();
         await expect(number(4)).toHaveAttribute('data-bk-broken', 'true');
@@ -161,7 +165,7 @@ for (const phone of [true, false]) {
         // On a desktop the panel starts below the narrator's chin, about 0.15 of the way down him.
         if (!phone) expect(await panelStart(page)).toBeGreaterThan(0.17);
         expect(await layoutProblems(page)).toEqual([]);
-        await press(page, number(5), phone);
+        await choose(number(5));
         await follow(page, () => showEvidence(page, phone, ['item:van-slip']));
         await expect(at('.bk-hearing')).toContainText('She squeezed my hand.');
         await expect(at('.bk-hearing-present')).toHaveCount(0);
