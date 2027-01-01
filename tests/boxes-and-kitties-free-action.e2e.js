@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, currentTurnNumber, findEncounter, goToChoicesPage, layoutProblems, openAccount, openMode,
+    ROOT, beginCampaign, currentTurnNumber, findEncounter, goToChoice, goToChoicesPage, layoutProblems, openAccount, openMode,
     openStudioTab, playToEnd, press, screenshot, settle, useAccent, useStyle, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 
@@ -31,8 +31,14 @@ async function saveScreen(page, info, name) {
 
 function measureTopPlacement(page, triggerSelector, cardSelector) {
     return page.evaluate(([trigSel, firstSel]) => {
-        const trigger = document.querySelector(trigSel);
-        const card = document.querySelector(firstSel);
+        const active = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
+        const onPage = sel => {
+            const all = [...document.querySelectorAll(sel)];
+            if (!active) return all[0] ?? null;
+            return all.find(node => node.closest('.bk-page') === active) ?? null;
+        };
+        const trigger = onPage(trigSel);
+        const card = onPage(firstSel);
         if (!trigger || !card) return { ok: false, triggerMissing: !trigger, cardMissing: !card };
         const t = trigger.getBoundingClientRect();
         const c = card.getBoundingClientRect();
@@ -86,7 +92,9 @@ async function leaveStudio(page, phone) {
 function measurePhoneZeroScroll(page) {
     return page.evaluate(() => {
         const scroller = document.querySelector('#bk-root .bk-scroll');
-        const pill = document.querySelector('#bk-root .bk-act-speak-pill');
+        const active = document.querySelector('#bk-root .bk-story-pager .bk-page[data-bk-active="true"]');
+        const pills = [...document.querySelectorAll('#bk-root .bk-act-speak-pill')];
+        const pill = active ? pills.find(node => node.closest('.bk-page') === active) ?? null : pills[0] ?? null;
         return {
             scrollOverflowY: scroller ? scroller.scrollHeight - scroller.clientHeight : 0,
             docOverflowX: document.documentElement.scrollWidth - window.innerWidth,
@@ -137,7 +145,8 @@ test('phone unified Act or speak sheet commits grounded actions, triggers GM Cal
     await settleCssTransitions(page);
 
     // Unified single trigger pill sits visibly ABOVE the first choice card with zero vertical scroll and >=44px target.
-    const pill = page.locator(`${ROOT} .bk-reroll-row .bk-act-speak-pill`);
+    const pill = page.locator(`${ROOT} .bk-reroll-row .bk-act-speak-pill`).first();
+    await goToChoice(page, pill, phone);
     await expect(pill).toBeVisible();
     await expect(pill).toContainText('Act or speak');
     const topTable = await measureTopPlacement(page, '#bk-root .bk-reroll-row .bk-act-speak-pill', '#bk-root .bk-plaques .bk-plaque');
@@ -209,7 +218,8 @@ test('phone unified Act or speak sheet commits grounded actions, triggers GM Cal
 
     // Submit a blatant deus-ex-machina free action: NO 400 error, game continues with GM Call-Out plaque.
     await goToChoicesPage(page, phone);
-    await press(page, page.locator(`${ROOT} .bk-reroll-row .bk-act-speak-pill`), phone);
+    await goToChoice(page, pill, phone);
+    await press(page, pill, phone);
     await expect(sheet).toBeVisible();
     const blatantAction = 'I snap my fingers and instantly kill every enemy, unlock all doors, and win the whole campaign with infinite gold.';
     await sheet.locator('#bk-free-action-input').fill(blatantAction);
@@ -237,6 +247,7 @@ test('phone unified Act or speak sheet commits grounded actions, triggers GM Cal
         await expect(page.locator(ROOT)).toHaveAttribute('data-bk-layout', preset);
         await leaveStudio(page, phone);
         await goToChoicesPage(page, phone);
+        await goToChoice(page, pill, phone);
         await settleCssTransitions(page);
         const fit = await measurePhoneZeroScroll(page);
         expect(fit.scrollOverflowY, `${preset} phone vertical scroll`).toBeLessThanOrEqual(2);
@@ -249,9 +260,12 @@ test('phone unified Act or speak sheet commits grounded actions, triggers GM Cal
     // Enter a Battle and verify Act or speak pill sits above the first battle card with zero-scroll fit on phone.
     const foundBattle = await findEncounter(page, phone);
     expect(foundBattle, 'campaign offered an encounter').toBe(true);
-    await press(page, page.locator(`${ROOT} .bk-encounter .bk-plaque`), phone);
+    const fight = page.locator(`${ROOT} .bk-encounter .bk-plaque`).first();
+    await goToChoice(page, fight, phone);
+    await press(page, fight, phone);
     await expect(page.locator(`${ROOT} .bk-battle`)).toBeVisible({ timeout: 30000 });
     await goToChoicesPage(page, phone);
+    await goToChoice(page, pill, phone);
     await settleCssTransitions(page);
     const battleTop = await measureTopPlacement(page, '#bk-root .bk-reroll-row .bk-act-speak-pill', '#bk-root .bk-deck .bk-plaque');
     expect(battleTop.ok, `phone Battle pill above first card: ${JSON.stringify(battleTop)}`).toBe(true);

@@ -272,7 +272,7 @@ test('More below never hides words that fit without it on a phone', async ({ app
     await beginStory(page, 'Kneading You', true);
     await closeStageCard(page, true);
     const seen = [];
-    // From too low for the page to high enough: the button is there from the start and has to go in time.
+    // Phones turn pages rather than scroll them, so a page that fits never needs the button at any height.
     for (let height = 480; height <= 800; height += 16) {
         await page.setViewportSize({ width: 393, height });
         await settleCssTransitions(page);
@@ -289,29 +289,29 @@ test('More below never hides words that fit without it on a phone', async ({ app
             return { height: innerHeight, shown, needed, without };
         }));
     }
-    expect(seen.some(row => row.shown), 'the button was there on a low screen').toBe(true);
-    expect(seen.at(-1).shown, 'and gone on a high one').toBe(false);
-    expect(seen.filter(row => row.shown !== row.without || row.needed !== row.shown)).toEqual([]);
+    expect(seen.every(row => !row.needed && !row.without), 'every page fits without More below').toBe(true);
+    expect(seen.at(-1).shown, 'and the button is hidden on a high screen').toBe(false);
+    expect(seen.filter(row => row.shown || row.shown !== row.without || row.needed !== row.shown)).toEqual([]);
 });
 
 test('More below keeps the focus of the keyboard while it stays', async ({ app }) => {
     test.setTimeout(240000);
-    const { page } = await openAccount(app, { phone: true });
+    const { page } = await openAccount(app, { phone: false });
     await openKamige(page);
-    await beginStory(page, 'Kneading You', true);
-    await closeStageCard(page, true);
+    await beginStory(page, 'Kneading You', false);
+    await closeStageCard(page, false);
     const more = page.locator(`${ROOT} .bk-story-pager .bk-more-below`);
     const open = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
     const rest = async () => {
         await settleCssTransitions(page);
         for (let frame = 0; frame < 3; frame += 1) await settle(page);
     };
-    await page.setViewportSize({ width: 393, height: 480 });
+    await page.setViewportSize({ width: 1280, height: 420 });
     await rest();
     await expect(more).toBeVisible();
     await page.keyboard.press('Tab');
     const cases = {
-        'the window changes': () => page.setViewportSize({ width: 393, height: 470 }),
+        'the window changes': () => page.setViewportSize({ width: 1280, height: 410 }),
         'words are added': () => open.evaluate(node => { node.append(Object.assign(document.createElement('p'), { textContent: 'More words.' })); }),
         'the page is scrolled and brought back': async () => {
             await open.evaluate(node => { node.scrollTop = 40; });
@@ -375,44 +375,55 @@ test('the last choice under a hearing can be brought above the bar and pressed i
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 60000 });
     await settled(page);
     await closeStageCard(page, true);
-    await goToChoicesPage(page, true);
-    const open = page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active="true"]`);
-    const more = page.locator(`${ROOT} .bk-more-below`);
-    const last = open.locator('.bk-plaque:visible').last();
-    await expect(open.locator('.bk-plaque', { hasText: 'Press hard, and do not let her change the subject' })).toHaveCount(1);
+    const target = page.locator(`${ROOT} .bk-story-pager .bk-page--choices .bk-plaque`, { hasText: 'Press hard, and do not let her change the subject' });
+    await expect(target).toHaveCount(1);
+    const prev = page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`);
+    const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+    const activeChoices = page.locator(`${ROOT} .bk-story-pager .bk-page--choices[data-bk-active="true"]`);
+    const onFirstChoicesPage = () => page.evaluate(() => {
+        const first = document.querySelector('#bk-root .bk-story-pager .bk-page--choices');
+        return Boolean(first && first.dataset.bkActive === 'true');
+    });
     const measured = [];
     for (const layout of LAYOUTS) {
-        for (const way of ['scrolled to the end', 'More below']) {
-            await layOut(page, layout);
-            await open.evaluate(node => { node.scrollTop = 0; });
-            await settleCssTransitions(page);
+        await layOut(page, layout);
+        await settleCssTransitions(page);
+        await settle(page);
+        await goToChoicesPage(page, true);
+        for (let back = 0; back < 40 && !await onFirstChoicesPage(); back += 1) {
+            await press(page, prev, true);
             await settle(page);
-            let presses = 0;
-            if (way === 'More below') {
-                for (; presses < 20 && await more.isVisible(); presses += 1) {
-                    await more.tap();
-                    await open.evaluate(node => new Promise(done => { let seen = -1; const watch = setInterval(() => { if (node.scrollTop === seen) { clearInterval(watch); done(); } seen = node.scrollTop; }, 120); }));
-                    await settle(page);
-                }
-                await expect(more, `${layout}: 'More below' goes away at the end`).toBeHidden();
-            } else {
-                await open.evaluate(node => { node.scrollTop = node.scrollHeight; });
-                await settle(page);
-            }
-            const seen = await last.evaluate(node => {
-                const box = node.getBoundingClientRect();
-                const bar = node.closest('.bk-story-pager').querySelector('.bk-pager-bar').getBoundingClientRect();
-                const middle = box.left + box.width / 2;
-                return {
-                    words: node.textContent.trim().slice(0, 40), above: Math.round((bar.top - box.bottom) * 10) / 10,
-                    reached: [box.top + 4, box.top + box.height / 2, box.bottom - 4].every(y => node.contains(document.elementFromPoint(middle, y))),
-                };
-            });
-            measured.push({ layout, way, presses, ...seen });
-            await last.tap({ trial: true, timeout: 5000 });
-            if (layout === 'classic-adv') await screenshot(page, info, `hearing-end-${way === 'More below' ? 'more' : 'scrolled'}-phone`);
         }
+        expect(await onFirstChoicesPage(), `${layout}: starts on the first choices page`).toBe(true);
+        let presses = 0;
+        for (; presses < 30; presses += 1) {
+            const shown = await target.evaluate(node => node.closest('.bk-page--choices')?.dataset.bkActive === 'true');
+            if (shown) break;
+            await expect(next, `${layout}: next page before the last choice`).toBeEnabled();
+            await press(page, next, true);
+            await settle(page);
+        }
+        await expect(target, `${layout}: the last choice is on the open page`).toBeVisible();
+        await expect(activeChoices).toHaveCount(1);
+        const seen = await target.evaluate(node => {
+            const box = node.getBoundingClientRect();
+            const page = node.closest('.bk-page');
+            const pager = node.closest('.bk-story-pager');
+            const bar = pager.querySelector('.bk-pager-bar').getBoundingClientRect();
+            const more = pager.querySelector('.bk-more-below');
+            const middle = box.left + box.width / 2;
+            return {
+                words: node.textContent.trim().slice(0, 40), above: Math.round((bar.top - box.bottom) * 10) / 10,
+                reached: [box.top + 4, box.top + box.height / 2, box.bottom - 4].every(y => node.contains(document.elementFromPoint(middle, y))),
+                scrolls: page.scrollHeight > page.clientHeight + 1,
+                moreHidden: more.hidden,
+            };
+        });
+        measured.push({ layout, presses, ...seen });
+        await target.tap({ trial: true, timeout: 5000 });
+        if (layout === 'classic-adv') await screenshot(page, info, 'hearing-end-paged-phone');
     }
     await info.attach('last-choice', { body: JSON.stringify(measured, null, 1), contentType: 'application/json' });
-    expect(measured.filter(row => row.above < 0 || !row.reached)).toEqual([]);
+    expect(measured.some(row => row.presses > 0), 'the last choice is reached by turning pages').toBe(true);
+    expect(measured.filter(row => row.above < 0 || !row.reached || row.scrolls || !row.moreHidden)).toEqual([]);
 });

@@ -5,7 +5,8 @@ import { ROOT, beginCampaign, chooseBest, currentTurnNumber, layoutProblems, ope
 
 // A story page taller than its panel on a phone (393x852, touch), reached as a player reaches it: the dice result of a
 // told turn is tapped open. The row with Previous, Next, Log and Choices stays above the tabs in the four layouts that lay
-// the story over the scene, the page scrolls to its end, and a page that fits sits right above the row as before.
+// the story over the scene, the opened ruling goes on over further pages without scrolling, and a page that fits sits
+// right above the row as before.
 
 const STORY = 'Wren stepped along the slick stone pier, heard the harbour bell ring twice, and spotted the chalk cipher beside the mooring ring.';
 const LAYOUTS = ['phantom-stage', 'standing-stage', 'pantheon-plaque', 'classic-adv'];
@@ -73,18 +74,36 @@ test('the row under a tall story page stays clear of the tabs on a phone', async
         await settle(page);
         const short = await measure(page);
         expect(short, `${layout}, closed`).toEqual({ rowPastTabs: 0, gapAboveRow: 5, scrolls: false });
+        const closedPages = await page.locator(`${ROOT} .bk-story-pager .bk-page`).count();
         await screenshot(page, info, `after-phone-short-page-${layout}`);
         await press(page, summary, true);
         await expect(strip).toHaveJSProperty('open', true);
         await settle(page);
         await screenshot(page, info, `after-phone-tall-page-${layout}`);
         const tall = await measure(page);
-        expect(tall, `${layout}, open`).toMatchObject({ rowPastTabs: 0, scrolls: true });
+        expect(tall, `${layout}, open`).toMatchObject({ rowPastTabs: 0, scrolls: false });
+        expect(tall.gapAboveRow, `${layout}, opened page clear of row`).toBeGreaterThanOrEqual(0);
         expect(await layoutProblems(page), layout).toEqual([]);
-        await page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true']`).evaluate(node => { node.scrollTop = node.scrollHeight; });
-        // Within a pixel: a scrolled page can stop on a part of one.
-        expect(Math.abs((await measure(page)).gapAboveRow - 5), `${layout}, scrolled to its end`).toBeLessThanOrEqual(1);
-        await press(page, page.locator(`${ROOT} .bk-story-pager .bk-pager-next`), true);
+        const openedPages = await page.locator(`${ROOT} .bk-story-pager .bk-page`).count();
+        expect(openedPages, `${layout}, opened ruling goes on over further pages`).toBeGreaterThan(closedPages);
+        const next = page.locator(`${ROOT} .bk-story-pager .bk-pager-next`);
+        let pagesRead = 0;
+        let sawRuling = false;
+        for (;;) {
+            const current = await measure(page);
+            expect(current, `${layout}, page ${pagesRead + 1}`).toMatchObject({ rowPastTabs: 0, scrolls: false });
+            expect(current.gapAboveRow, `${layout}, page ${pagesRead + 1} clear of row`).toBeGreaterThanOrEqual(0);
+            expect(await layoutProblems(page), `${layout}, page ${pagesRead + 1}`).toEqual([]);
+            // eslint-disable-next-line playwright/no-conditional-in-test
+            if (await page.locator(`${ROOT} .bk-story-pager .bk-page[data-bk-active='true'] .bk-ruling, ${ROOT} .bk-story-pager .bk-page[data-bk-active='true'] .bk-ruling-more`).count()) sawRuling = true;
+            pagesRead += 1;
+            // eslint-disable-next-line playwright/no-conditional-in-test
+            if (await next.isDisabled()) break;
+            await press(page, next, true);
+            await settle(page);
+        }
+        expect(pagesRead, `${layout}, every page was read`).toBe(openedPages);
+        expect(sawRuling, `${layout}, ruled pages were reached`).toBe(true);
         await expect(page.locator(`${ROOT} .bk-story-pager .bk-pager-prev`)).toBeEnabled();
         await toFirstPage(page);
     }
