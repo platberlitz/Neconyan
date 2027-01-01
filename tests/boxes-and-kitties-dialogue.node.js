@@ -198,6 +198,14 @@ describe('Boxes & Kitties conversations', () => {
         const secondIds = dialogueFor(again.state, martin.game.world, 'martin').topics.filter(topic => topic.kind === 'banter').map(topic => topic.id);
         const firstIds = dialogueFor(martin.state, martin.game.world, 'martin').topics.filter(topic => topic.kind === 'banter').map(topic => topic.id);
         assert.notDeepEqual(secondIds, firstIds, 'a second conversation with the same person gets a different pair');
+        const sorry = play(again.state, martin.game, { freeAction: 'I am sorry for snapping at you' });
+        const apology = lines(sorry.state).find(card => card.line.topic.startsWith('follow-'));
+        assert.ok(apology, 'an apology suggests a repair follow-up');
+        assert.notEqual(apology.line.topic, follow.line.topic, 'follow-up ids do not collide across conversations');
+        assert.match(apology.text, /make it right|done differently|start over/i);
+        const apologise = play(sorry.state, martin.game, { freeAction: 'I apologise for what I said' });
+        const apologiseFollow = lines(apologise.state).find(card => card.line.topic.startsWith('follow-'));
+        assert.match(apologiseFollow.text, /make it right|done differently|start over/i, 'apologise gets repair follow-ups too');
         const substantive = dialogueFor(again.state, martin.game.world, 'martin').topics.find(topic => topic.id === 'ask-here');
         assert.equal(matchTypedTopic(again.state, martin.game.world, substantive.label)?.id, 'ask-here', 'existing substantive topics still match first');
     });

@@ -209,6 +209,11 @@ const FOLLOW_INTENTS = Object.freeze({
         { label: 'Ask {name} who else you should speak to about this', gist: '{name} considers the people round {place} and points you toward the one who would know.' },
         { label: 'Tell {name} what you can do and ask where to start', gist: '{name} looks you over, then gives you a practical place to begin.' },
     ],
+    apology: [
+        { label: 'Tell {name} you mean to make it right and ask how', gist: '{name} studies you for a moment, then tells you what would help mend things.' },
+        { label: 'Ask {name} what they would have done differently', gist: '{name} softens and tells you plainly what they wished you had said or done.' },
+        { label: 'Give {name} space and offer to start over', gist: '{name} lets the tension ease and takes you up on the fresh start, warily.' },
+    ],
     challenge: [
         { label: 'Ask {name} whether they meant to sound like that', gist: '{name} holds your gaze for a moment, then answers with more care than before.' },
         { label: 'Give {name} a chance to say their piece plainly', gist: '{name} lets out a breath and says what they actually meant, plainly this time.' },
@@ -227,7 +232,7 @@ const FOLLOW_INTENTS = Object.freeze({
     ],
 });
 
-function followUpFor(state, world, npc, name, role, place, talk) {
+function followUpFor(state, npc, name, role, place, talk) {
     if (!talk || talk.npc !== npc) return null;
     const last = list(talk.log).at(-1);
     if (!last || last.kind !== 'free') return null;
@@ -237,17 +242,20 @@ function followUpFor(state, world, npc, name, role, place, talk) {
         ? 'question'
         : /\b(?:help|offer|promise|give|show|protect|stay|come with|take care|start|assist)\b/.test(low)
             ? 'offer'
-            : /\b(?:threat|kill|hurt|liar|stupid|idiot|shut|hate|sorry|apolog|wrong|fool)\b/.test(low)
-                ? 'challenge'
-                : /\b(?:joke|laugh|tease|funny|flirt|kiss|handsome|cute|dance|pose|riddle)\b/.test(low)
-                    ? 'joke'
-                    : 'remark';
+            : /\b(?:sorry|apolog(?:y|i[sz]e|i[sz]ed|i[sz]ing|ies)|forgive|forgiveness|regret|my\s+mistake|make\s+(?:it|this)\s+right)\b/.test(low)
+                ? 'apology'
+                : /\b(?:threat|kill|hurt|liar|stupid|idiot|shut|hate|wrong|fool)\b/.test(low)
+                    ? 'challenge'
+                    : /\b(?:joke|laugh|tease|funny|flirt|kiss|handsome|cute|dance|pose|riddle)\b/.test(low)
+                        ? 'joke'
+                        : 'remark';
     const intents = FOLLOW_INTENTS[kind];
-    const seed = stringHash(`${npc}|${place}|${role}|${talk.turn}|${state.adventure?.counters?.talk ?? 0}|${talk.exchange}|${text}`);
+    const conversation = Number(state.adventure?.counters?.talk) || 0;
+    const seed = stringHash(`${npc}|${place}|${role}|${talk.turn}|${conversation}|${talk.exchange}|${text}`);
     const intent = intents[(seed + talk.exchange) % intents.length];
     const values = { name, place, role };
     return {
-        id: `follow-${talk.exchange}`,
+        id: `follow-${conversation}-${talk.exchange}`,
         kind: 'ask',
         order: 2,
         label: clip(fill(intent.label, values), TALK_LABEL.max),
@@ -352,7 +360,7 @@ function stockTopics(state, world, npc, name, hiddenLeads, partner) {
             root: true,
         });
     }
-    const follow = followUpFor(state, world, npc, name, role, place, talk);
+    const follow = followUpFor(state, npc, name, role, place, talk);
     if (follow) out.push(follow);
     return out;
 }

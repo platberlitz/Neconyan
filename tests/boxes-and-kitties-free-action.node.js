@@ -259,6 +259,10 @@ describe('Boxes & Kitties exploration free-action sealing & guardrails', () => {
             const ruled = adjudicateFreeActionDeterministic(text, { state });
             assert.ok(!(ruled.reward || []).includes('recover'), `${text} is not a recovery action`);
         }
+        for (const text of ['I rest', 'Rest.', 'I take a short rest', 'I heal myself']) {
+            const ruled = adjudicateFreeActionDeterministic(text, { state });
+            assert.deepEqual(ruled.reward, ['recover'], `${text} is recovery only, not story progress`);
+        }
         const injured = structuredClone(state);
         injured.sheet.health.now = Math.min(5, injured.sheet.health.max - 1);
         const rest = adjudicateFreeActionDeterministic('I bandage my wounds and rest a moment', { state: injured });
@@ -781,6 +785,19 @@ describe('Prompt compiler v2, GM callout voice lines, J13/J3 & adjudicate module
             const picked = calloutLineFor(HOUSE_GMS[id].voiceSheet, 'I conjure a dragon');
             assert.ok(lines.includes(picked));
         }
+    });
+
+    it('compiled exploration adjudication prompt names the public objective and progress reward', () => {
+        const { state } = makeReadyState();
+        const world = structuredClone(makeWorld());
+        world.public = { ...(world.public ?? {}), objective: 'Recover the brass key before dawn.' };
+        const built = freeActionAdjudicateModule.buildMessages({
+            state, world, rawText: 'I search the room for the key.', campaign: { frozen: {} },
+        });
+        const prompt = (built.messages ?? []).map(message => String(message.content ?? '')).join('\n');
+        assert.ok(prompt.includes('Current objective: Recover the brass key before dawn.'), 'the objective reaches the adjudication prompt');
+        assert.ok(prompt.includes('include "progress" as a reward when a successful check would pursue the current objective or carry the story forward'), 'the model is told when progress applies');
+        assert.ok(prompt.includes('include "recover" only when the action tends the hero\'s wounds or rests to recover, and use "info" when neither applies'), 'the model is told when recover and info apply');
     });
 
     it('compiles free-action-adjudicate and injects <player_free_action> and <gm_callout> into narration prompts', () => {
