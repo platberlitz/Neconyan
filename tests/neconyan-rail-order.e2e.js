@@ -92,11 +92,16 @@ async function dragTo(page, grip, target, phone) {
         if (!scroller || !item) return null;
         const bounds = scroller.getBoundingClientRect();
         const rect = item.getBoundingClientRect();
-        const barBottom = bar && !bar.hidden ? bar.getBoundingClientRect().bottom : bounds.top;
+        const placeholder = document.querySelector('.neconyan-rail-placeholder');
+        const placeholderBefore = Boolean(placeholder && placeholder.parentElement === item.parentElement
+            && (placeholder.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING));
         const dropY = rect.top + rect.height * ratio;
+        // Measure without the placeholder row so the target still clears the sticky bar once it moves away.
+        const settledDropY = dropY - (placeholderBefore ? placeholder.getBoundingClientRect().height : 0);
+        const barBottom = bar && !bar.hidden ? bar.getBoundingClientRect().bottom : bounds.top;
         const hit = document.elementFromPoint(x, dropY)?.closest?.('.neconyan-rail-button')?.dataset.neconyanRoute ?? '';
         return { top: rect.top, height: rect.height, dropY, scrollerTop: bounds.top, scrollerBottom: bounds.bottom,
-            visible: dropY > Math.max(bounds.top, barBottom) + 6 && dropY < bounds.bottom - 6, hit };
+            visible: settledDropY > Math.max(bounds.top, barBottom) + 6 && settledDropY < bounds.bottom - 6, hit };
     }, { route: targetRoute, ratio: dropRatio, x: dropX });
     const placeholderSides = () => page.evaluate(() => {
         const placeholder = document.querySelector('.neconyan-rail-placeholder');
