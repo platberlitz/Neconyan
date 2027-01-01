@@ -1,7 +1,9 @@
-/* global document, getComputedStyle, window */
+/* global document, getComputedStyle, localStorage, window */
+import { gunzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 
 const styles = ['calico', 'slate-flat', 'clean-minimal', 'windows-98', 'windows-xp', 'kittyless'];
+const IMPORT_DRAWER_STORAGE_KEY = 'sb-settings-inline-drawer:id:top-settings-holder/id:user-settings-button/id:user-settings-block/id:user-settings-block-content/id:ui-customization:drawer-id:sillytavernimportsection';
 
 async function showAccountDataSettings(page) {
     await page.goto('/');
@@ -13,15 +15,38 @@ async function showAccountDataSettings(page) {
     await page.locator('.sb-settings-tab-btn[data-tab="account-data"]:visible').first().click();
 }
 
+function savedOpenImportDrawer(request) {
+    if (request.method() !== 'POST' || !request.url().includes('/api/settings/save')) return false;
+    try {
+        const body = request.postDataBuffer();
+        if (!body) return false;
+        const text = (request.headers()['content-encoding'] || '').includes('gzip')
+            ? gunzipSync(body).toString('utf8')
+            : body.toString('utf8');
+        return JSON.parse(text)?.accountStorage?.[IMPORT_DRAWER_STORAGE_KEY] === 'true';
+    } catch {
+        return false;
+    }
+}
+
 async function persistImportDrawerOpen(page) {
     await showAccountDataSettings(page);
+    await page.waitForFunction(() => window.SillyTavern?.getContext?.().accountStorage?.isReady);
     const importContent = page.locator('#SillyTavernImportSection > .inline-drawer-content');
+    const drawerStorageOpen = () => page.evaluate(key => {
+        const storage = window.SillyTavern?.getContext?.().accountStorage;
+        return storage?.getItem(key) === 'true' && localStorage.getItem(key) === 'true';
+    }, IMPORT_DRAWER_STORAGE_KEY);
+    const alreadySavedOpen = await page.evaluate(key => window.SillyTavern.getContext().accountStorage.getItem(key) === 'true', IMPORT_DRAWER_STORAGE_KEY);
     if (!(await importContent.isVisible())) {
-        const saved = page.waitForResponse(response => response.url().includes('/api/settings/save') && response.ok(), { timeout: 15000 });
+        // Only wait for a save when the server state actually changes; an already saved open drawer needs none.
+        const saved = alreadySavedOpen ? null : page.waitForResponse(response => response.ok() && savedOpenImportDrawer(response.request()), { timeout: 15000 });
         await page.locator('#SillyTavernImportSection > .inline-drawer-toggle:visible').first().click();
         await expect(importContent).toBeVisible();
+        await expect.poll(drawerStorageOpen).toBe(true);
         await saved;
     }
+    await expect.poll(drawerStorageOpen).toBe(true);
 }
 
 async function openRecoveryCard(page, { drawerInitiallyOpen = false } = {}) {
