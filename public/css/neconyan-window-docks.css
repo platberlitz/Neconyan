@@ -416,6 +416,15 @@ body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-s
     display: none !important;
 }
 
+.neco-phone-sidebar-side {
+    margin-bottom: 12px;
+}
+
+.neco-phone-sidebar-side label,
+.neco-phone-sidebar-side p {
+    margin: 0;
+}
+
 /* Floating over the chat. */
 body.neconyan.neco-docks-on :is([data-neco-dock='float'], .neco-dock-corner):not(#neco#dock) {
     top: var(--dock-top) !important;
