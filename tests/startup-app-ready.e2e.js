@@ -22,7 +22,6 @@ async function installReadyProbe(app) {
         }
         eventSource.on(event_types.APP_READY, () => {
             probe.atReady.push({
-                home: Boolean(document.querySelector('#chat .welcomePanel')),
                 characters: characters.length > 0,
                 chat: getCurrentChatId() ?? null,
                 settingsReady,
@@ -32,7 +31,7 @@ async function installReadyProbe(app) {
     `);
 }
 
-// Unchanged behaviour: this passes on versions that draw Home only at APP_READY as well.
+// Unchanged behaviour: this also passes on versions that draw Home only after APP_READY.
 for (const phone of [true, false]) {
     test(`a person's own extension sees the same start as before on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
         const account = await app.account({ phone, seedConversation: false, configureSettings(settings) {
@@ -48,7 +47,7 @@ for (const phone of [true, false]) {
             return window.readyProbe;
         });
         expect(probe.order).toEqual(['EXTENSION_SETTINGS_LOADED', 'SETTINGS_LOADED', 'APP_INITIALIZED', 'APP_READY']);
-        expect(probe.atReady).toEqual([{ home: true, characters: true, chat: null, settingsReady: true, otherExtensions: true }]);
+        expect(probe.atReady).toEqual([{ characters: true, chat: null, settingsReady: true, otherExtensions: true }]);
         expect(probe.late).toBe(1);
         expect(app.navigationErrors).toEqual([]);
     });

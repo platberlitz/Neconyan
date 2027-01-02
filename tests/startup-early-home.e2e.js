@@ -303,4 +303,52 @@ for (const phone of [true, false]) {
             expect(app.navigationErrors).toEqual([]);
         });
     }
+    const savedChat = page => page.evaluate(() => JSON.stringify(window.SillyTavern.getContext().chat));
+    const replies = page => page.evaluate(() => window.SillyTavern.getContext().chat.filter(message => !message.is_user).map(message => message.swipes?.length ?? 1));
+    const press = locator => (phone ? locator.tap() : locator.click());
+    const ASK = {
+        Regenerate: async page => { await press(page.locator('#options_button')); await press(page.locator('#option_regenerate')); },
+        Continue: async page => { await press(page.locator('#options_button')); await press(page.locator('#option_continue')); },
+        'A new swipe': page => press(page.locator('#chat .last_mes .swipe_right')),
+        '/trigger': page => page.evaluate(() => { void window.SillyTavern.getContext().executeSlashCommandsWithOptions('/trigger await=false'); }),
+    };
+
+    for (const [name, ask] of Object.entries(ASK)) {
+        for (const choice of name === 'Regenerate' || name === 'A new swipe' ? ['waits', 'starts anyway', 'cancels'] : ['waits']) {
+            test(`${name} leaves the chat alone while an extension is still loading and the person ${choice} on ${device}`, async ({ app }) => {
+                const { page, release } = await reloadWithSlowExtension(app, { phone, activeConnection: true });
+                const notice = page.locator('#toast-container .toast').filter({ hasText: 'Late Hook' });
+                let before;
+                try {
+                    await tapChatTwice(page, phone);
+                    await expectChatOpenedOnce(page);
+                    await expect.poll(() => isReady(page), { timeout: 60000 }).toBe(true);
+                    await expect(notice).toHaveCount(0);
+                    before = await savedChat(page);
+                    const calls = app.provider.calls.length;
+                    await ask(page);
+                    await expect(notice).toContainText('your chat stays as it is');
+                    await page.waitForTimeout(1000);
+                    expect(await savedChat(page)).toBe(before);
+                    expect(app.provider.calls).toHaveLength(calls);
+                    if (choice !== 'waits') await press(notice.getByRole('button', { name: choice === 'cancels' ? 'Cancel' : 'Start anyway' }));
+                    if (choice === 'starts anyway') {
+                        await expect.poll(() => savedChat(page), { timeout: 60000 }).not.toBe(before);
+                        await expect.poll(() => page.evaluate(() => document.body.dataset.generating ?? ''), { timeout: 60000 }).not.toBe('true');
+                    }
+                    await expect(notice).toHaveCount(choice === 'waits' ? 1 : 0);
+                } finally {
+                    release();
+                }
+                await expect.poll(() => page.evaluate(() => window.lateHook?.opened)).toEqual(['Early A']);
+                if (choice === 'waits') await expect.poll(() => savedChat(page), { timeout: 60000 }).not.toBe(before);
+                await page.waitForTimeout(3000);
+                await expect(notice).toHaveCount(0);
+                expect(await page.evaluate(() => window.lateHook.generated)).toBe(choice === 'waits' ? 1 : 0);
+                if (choice === 'cancels') expect(await savedChat(page)).toBe(before);
+                else expect(await replies(page)).toEqual(name === 'A new swipe' ? [2] : name === '/trigger' ? [1, 1] : [1]);
+                expect(app.navigationErrors).toEqual([]);
+            });
+        }
+    }
 }
