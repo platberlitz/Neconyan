@@ -1369,3 +1369,6 @@ body.neconyan .neconyan-home-modes .neconyan-home-mode-badge { flex: none; paddi
 @container (max-width: 18em) {
     body.neconyan .neconyan-home-modes-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* A control tapped while extensions are still starting. It is pressed once they are ready (startup-gate.js). */
+body.neconyan [data-startup-waiting] { opacity: 0.6; cursor: progress; }

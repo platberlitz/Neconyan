@@ -1433,6 +1433,18 @@ export async function openWelcomeScreen({ force = false, expand = false } = {}) 
     await sendWelcomePanel(recentChats, expand, requestId, assistantPersonalities, homeCharacters);
 }
 
+let startupHomePromise = null;
+
+/** Draws Home while extensions are still starting. APP_READY then keeps this Home instead of drawing another. */
+export function openStartupHome() {
+    // Tool buttons are known already, so show them now rather than pushing the sidebar down later.
+    globalThis.NeconyanNativeTools?.mount();
+    startupHomePromise ??= Promise.all([openWelcomeScreen(), refreshNeconyanRail()])
+        .then(() => Boolean(getWelcomeHost()?.querySelector('.welcomePanel')))
+        .catch(() => false);
+    return startupHomePromise;
+}
+
 function assistantGenderLabel(gender) {
     return ({ male: t`Male`, female: t`Female`, neutral: t`Neutral` })[gender] || gender;
 }
@@ -4175,7 +4187,9 @@ export function initWelcomeScreen() {
     eventSource.makeFirst(event_types.APP_READY, async () => {
         resumeTutorial();
         const opensHome = getCurrentChatId() === undefined && chat.length === 0;
-        const homePromise = opensHome ? openWelcomeScreen() : null;
+        const homePromise = !opensHome ? null : startupHomePromise
+            ? startupHomePromise.then(drawn => drawn ? undefined : openWelcomeScreen())
+            : openWelcomeScreen();
         // Start the rail read while Home is starting so both share one request.
         const railRefresh = refreshNeconyanRail();
         if (homePromise) {

@@ -287,6 +287,7 @@ describe('welcome startup listener order', () => {
             scheduleHomeLibraryRefresh() { },
             syncNeconyanAssistantTools() { },
             resumeTutorial() { },
+            startupHomePromise: null,
             accountStorage: { getItem: () => null, setItem() { }, removeItem() { } },
             assignCharacterAsAssistant() { },
         });
@@ -352,6 +353,7 @@ describe('welcome startup listener order', () => {
             scheduleHomeLibraryRefresh() { },
             syncNeconyanAssistantTools() { },
             resumeTutorial() { },
+            startupHomePromise: null,
             accountStorage: { getItem: () => null, setItem() { }, removeItem() { } },
             assignCharacterAsAssistant() { },
         });

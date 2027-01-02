@@ -384,6 +384,7 @@ import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
 import { loadStylesheetAsync, initDynamicStyles } from './scripts/dynamic-styles.js';
 import { waitForStartupReadiness } from './scripts/startup-readiness.js';
+import { finishStartup, holdControl, holdTapsUntilStarted, isStarting } from './scripts/startup-gate.js';
 import { initInputMarkdown } from './scripts/input-md-formatting.js';
 import { AbortReason } from './scripts/util/AbortReason.js';
 import { initSystemPrompts } from './scripts/sysprompt.js';
@@ -400,7 +401,7 @@ import { extractReasoningFromData, extractReasoningSignatureFromData, initReason
 import { StreamingThinkingIndicator } from './scripts/streaming-thinking.js';
 import { accountStorage } from './scripts/util/AccountStorage.js';
 import { getAssistantIconSrc } from './scripts/neconyan-assistant-art.js';
-import { initWelcomeScreen, openPermanentAssistantChat, openPermanentAssistantCard, getPermanentAssistantAvatar } from './scripts/welcome-screen.js';
+import { initWelcomeScreen, openStartupHome, openPermanentAssistantChat, openPermanentAssistantCard, getPermanentAssistantAvatar } from './scripts/welcome-screen.js';
 import { initMewmory, prepareMewmoryGeneration, validateMewmoryGeneration, updatePreparedMewmoryPresentation, syncMewmoryMacroUse } from './scripts/mewmory/index.js';
 import { cleanMewmoryCountView, finaliseMewmoryContext } from './scripts/mewmory/prompt-proof.js';
 import { ensureMewmoryMessageIds } from './scripts/mewmory/message-identity.js';
@@ -1662,6 +1663,29 @@ async function firstLoadInit() {
         scheduleStartupLoaderCleanup(reason);
     };
 
+    // Each step runs once, whether Home reaches it while extensions start or startup does below.
+    const once = (step) => {
+        let result;
+        return () => result ??= Promise.resolve().then(step);
+    };
+    const prepareHomeData = once(async () => {
+        initTags();
+        await waitForStartupStyles();
+        await releaseStartupLoader('startup loader release');
+        await getUserAvatars(true, user_avatar);
+        await getCharacters();
+    });
+    const startWelcomeScreen = once(() => initWelcomeScreen());
+    const drawHomeWhileExtensionsStart = () => {
+        // A launch that goes straight to a chat or a tool must not show Home first.
+        if (power_user.auto_load_chat || location.search || location.hash) return;
+        holdTapsUntilStarted();
+        void prepareHomeData().then(async () => {
+            await startWelcomeScreen();
+            await openStartupHome();
+        }).catch(error => console.warn('Home could not be drawn early.', error));
+    };
+
     try {
         const initLoaderOverlay = loader.createOverlay();
         initLoaderOverlay.classList.add('splash-screen');
@@ -1771,16 +1795,12 @@ async function firstLoadInit() {
         await initTokenizers();
         // Low priority, so these load alongside settings without competing with them.
         loadDeferredStartupStylesheets();
-        await getSettings(initLoaderHandle, initialSettingsData);
+        await getSettings(initLoaderHandle, initialSettingsData, { beforeExtensionsStart: drawHomeWhileExtensionsStart });
         await checkOpenRouterAuth();
         initKeyboard();
         initDynamicStyles();
-        initTags();
         initBookmarks();
-        await waitForStartupStyles();
-        await releaseStartupLoader('startup loader release');
-        await getUserAvatars(true, user_avatar);
-        await getCharacters();
+        await prepareHomeData();
         initBackgrounds();
         initAuthorsNote();
         await initPersonas();
@@ -1800,7 +1820,7 @@ async function firstLoadInit() {
             .then(module => module.initCharacterFolders())
             .catch(error => console.warn('Character folder tabs failed to load', error));
         initReasoning();
-        initWelcomeScreen();
+        await startWelcomeScreen();
         initQuickContextSizeEnhancer();
         await initScrapers();
         initCustomSelectedSamplers();
@@ -1835,11 +1855,13 @@ async function firstLoadInit() {
         void showLanguageChoicePrompt().catch(error => console.warn('Language choice unavailable.', error));
         const { initChatNavigation } = await import('./scripts/chat-navigation.js');
         await initChatNavigation();
+        finishStartup({ replay: !isChatNavigationBlocked() });
         initMewmory();
         window.dispatchEvent(new Event('neconyan:ready'));
         scheduleStartupLoaderCleanup('app ready');
     } catch (error) {
         settleLocale();
+        finishStartup({ replay: false });
         console.error('Application initialization failed.', error);
         await releaseStartupLoader('startup failed');
         window.NeconyanBootGuard?.showStartupFailure(error);
@@ -6215,6 +6237,10 @@ async function drawCaughtUpMessages() {
  * Send the message currently typed into the chat box.
  */
 export async function sendTextareaMessage() {
+    if (isStarting()) {
+        holdControl(document.getElementById('send_but'));
+        return;
+    }
     if (isExecutingCommandsFromChatInput) return;
     const textareaText = String($('#send_textarea').val());
     if (isSlashCommandText(textareaText)) {
@@ -16511,7 +16537,7 @@ async function requestSettingsData() {
     return response.json();
 }
 
-export async function getSettings(initLoaderHandle = null, initialData = null) {
+export async function getSettings(initLoaderHandle = null, initialData = null, { beforeExtensionsStart = null } = {}) {
     const data = initialData ?? await requestSettingsData();
     if (data.result != 'file not find' && data.settings) {
         const conversationSync = await import('./scripts/neconyan-conversation/store-sync.js');
@@ -16646,7 +16672,7 @@ export async function getSettings(initLoaderHandle = null, initialData = null) {
             if (await maybeAutoClearCacheOnVersionChange(isVersionChanged, settings.currentVersion)) {
                 return;
             }
-            await loadExtensionSettings(settings, isVersionChanged, enableAutoUpdate);
+            await loadExtensionSettings(settings, isVersionChanged, enableAutoUpdate, settings.firstRun ? null : beforeExtensionsStart);
             await eventSource.emit(event_types.EXTENSION_SETTINGS_LOADED);
             applyPowerUserSettings();
         } else {

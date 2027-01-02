@@ -264,7 +264,7 @@ describe('Neconyan Home', () => {
                 ToastMode: { NONE: 'none' },
                 show: () => { throw new Error('popup setup failed'); },
             },
-            toastr: { error: message => errors.push(message) }, console: { error() {} }, t: parts => parts.join(''), settleLocale() {},
+            toastr: { error: message => errors.push(message) }, console: { error() {} }, t: parts => parts.join(''), settleLocale() {}, finishStartup() {},
             cleanupActionLoaderArtifacts: options => { cleanups.push(options); if (options.removePreloader) early.isConnected = false; },
             requestAnimationFrame: callback => callback(),
             window: { setTimeout: callback => callback(), NeconyanBootGuard: { showStartupFailure: jest.fn() } },
@@ -619,6 +619,7 @@ describe('assistant shortcuts without shipped characters', () => {
                 document: { hidden: false, addEventListener() { }, body: { classList: { contains: () => false } } },
                 syncNeconyanAssistantTools: () => { toolsSynced = true; },
                 resumeTutorial: () => { tourResumed = true; },
+                startupHomePromise: null,
             });
             vm.runInContext(extract('initWelcomeScreen'), context);
             context.initWelcomeScreen();
@@ -650,6 +651,7 @@ describe('assistant shortcuts without shipped characters', () => {
             document: { hidden: false, addEventListener() {}, body: { classList: { contains: () => true } } },
             syncNeconyanAssistantTools() {},
             resumeTutorial() {},
+            startupHomePromise: null,
         });
         vm.runInContext(extract('initWelcomeScreen'), context);
         context.initWelcomeScreen();

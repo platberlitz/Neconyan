@@ -2292,8 +2292,9 @@ export async function installExtension(url, global, branch = '') {
  * @param {object} settings App Settings
  * @param {boolean} versionChanged Is this a version change?
  * @param {boolean} enableAutoUpdate Enable auto-update
+ * @param {(() => void) | null} [beforeActivation] Called once it is known which extensions are on, before any starts
  */
-export async function loadExtensionSettings(settings, versionChanged, enableAutoUpdate) {
+export async function loadExtensionSettings(settings, versionChanged, enableAutoUpdate, beforeActivation = null) {
     const persistedExtensionSettings = settings.extension_settings;
     const hasPersistedProcessedIds = Array.isArray(persistedExtensionSettings?.bundledOptInProcessedExtensions);
     const shouldInitializeProcessedIds = !bundledOptInSettingsLoaded && !hasPersistedProcessedIds;
@@ -2359,6 +2360,7 @@ export async function loadExtensionSettings(settings, versionChanged, enableAuto
     // Neconyan: extension settings are injected by many independent modules,
     // so guard the shared settings columns against duplicate top-level drawers.
     observeExtensionSettingsDrawers();
+    beforeActivation?.();
     await activateExtensions();
 }
 
