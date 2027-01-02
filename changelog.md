@@ -277,6 +277,7 @@
 - Fixed **Boxes & Kitties** held choices dropping when released, the **Storyteller model** button in **Setup** jumping to the top instead of showing the model picker, phone **Present** pickers clipping the last card, **Scenarios** copies not opening in the editor, **Setup** and **Workshop** art switches overwriting each other or per-story art, saved **Dialogue Colors** for the GM, missing portraits on Safari, speech and free-action bars losing typing focus, solo-layout **Persona** portraits overlapping the GM, the **End of Chapter** and **End of Act** screens failing to load without a way to try again, and top-bar **Search** losing typing focus or ignoring Enter after a quick reopen.
 - **Boxes & Kitties** steps now use the reasoning level saved on your connection, such as **Medium** or **High**, instead of turning reasoning off; **Minimum** no longer fails on models that reject the `minimal` level, because models without a known level list are sent **Low** instead; and the Campaign Builder switch **Let the model think while planning** is gone, with planning steps keeping their longer deadlines.
 - **Boxes & Kitties** and **Kamige™ Maker** no longer lock you out of **Your powers** when the model keeps failing: failed tries don't count towards the limit, the error has a **Retry** button, and a setup that was already stuck opens again.
+- **Time Machine** now clears out leftover snapshot files that an interrupted first run left in your files folder; a file only goes if it's at least a week old, no saved snapshot mentions it, and a snapshot still in your list holds exactly the same content.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -593,6 +594,7 @@
 - PR #1436 (2027-01-02) `fix(secrets): refuse a mistyped ID instead of using the active key`
 - PR #1437 (2027-01-02) `fix(generation): send low, not minimal, to unlisted models`
 - PR #1438 (2027-01-02) `fix(boxes-and-kitties): let failed power compiles be retried`
+- PR #1440 (2027-01-02) `fix(time-machine): delete leftover snapshot files nothing refers to`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
