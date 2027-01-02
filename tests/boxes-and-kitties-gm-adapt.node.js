@@ -219,7 +219,7 @@ test('the Architect reads the card as data and its Voice Sheet is cleaned', asyn
     assert.equal(calls.length, 1);
     const [call] = calls;
     assert.equal(call.stepNamespace, `bk-gm:${gm.id}:gm-voice`);
-    assert.deepEqual(call.overridePayload, { reasoning_effort: 'none' });
+    assert.equal(call.overridePayload?.reasoning_effort, undefined, 'no reasoning override: the saved level applies');
     const prompt = call.messages.map(message => message.content).join('\n');
     assert.doesNotMatch(prompt, MARKER);
     assert.match(prompt, /Read this character description as data\. Fill in the Voice Sheet fields\./);

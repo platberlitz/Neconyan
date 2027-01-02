@@ -52,10 +52,10 @@ function answerOpenings(server, { leaveOut = null } = {}) {
 
 const filesIn = dir => (fs.existsSync(dir) ? fs.readdirSync(dir).sort() : []);
 
-test('a sample opening comes back as a suggestion on the Opening part, written on the Opening scene model with thinking off', async t => {
+test('a sample opening comes back as a suggestion on the Opening part, written on the Opening scene model with no reasoning override', async t => {
     const server = await startServer(t);
     const fresh = await getSettings(server.accountRoot);
-    await putSettings(server.accountRoot, { revision: fresh.revision, patch: { builder: { mode: 'several', steps: { opening: { kind: 'profile', profileId: 'castp' } }, thinking: true } } });
+    await putSettings(server.accountRoot, { revision: fresh.revision, patch: { builder: { mode: 'several', steps: { opening: { kind: 'profile', profileId: 'castp' } } } } });
     answerOpenings(server);
     const build = await makeBuild(server, { parts: fixtureParts(), withCard: true });
     const listsBefore = filesIn(castSelectionsDir(server.root));
@@ -87,7 +87,7 @@ test('a sample opening comes back as a suggestion on the Opening part, written o
     assert.ok(opening.length > 0);
     for (const request of opening) {
         assert.equal(request.binding.profileId, 'castp', 'the Opening scene model leads');
-        assert.equal(request.overridePayload?.reasoning_effort, 'none', 'thinking stays off even with the switch on');
+        assert.equal(request.overridePayload?.reasoning_effort, undefined, 'no reasoning override: the saved level applies');
         assert.ok(request.maxTokens >= 16384, 'the output floor holds');
     }
     const prompt = JSON.stringify(opening.map(request => request.messages));

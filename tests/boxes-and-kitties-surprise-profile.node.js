@@ -293,15 +293,14 @@ describe('Boxes & Kitties: Single user message runs with Merge', () => {
         assert.deepEqual(promptProcessingOverride('strict'), {});
     });
 
-    it('swaps single for merge in the request options and keeps reasoning off', () => {
+    it('swaps single for merge in the request options without a reasoning override', () => {
         assert.deepEqual(modelRequestOptions({ kind: 'profile', backend: 'chat' }, 'single'), {
-            overridePayload: { reasoning_effort: 'none', custom_prompt_post_processing: 'merge' },
-        });
-        assert.deepEqual(modelRequestOptions({ kind: 'active', backend: 'chat' }, 'single'), {
-            rawOptions: { reasoningEffort: 'none' },
             overridePayload: { custom_prompt_post_processing: 'merge' },
         });
-        assert.deepEqual(modelRequestOptions({ kind: 'profile', backend: 'chat' }, 'strict'), { overridePayload: { reasoning_effort: 'none' } });
+        assert.deepEqual(modelRequestOptions({ kind: 'active', backend: 'chat' }, 'single'), {
+            overridePayload: { custom_prompt_post_processing: 'merge' },
+        });
+        assert.deepEqual(modelRequestOptions({ kind: 'profile', backend: 'chat' }, 'strict'), {});
         assert.deepEqual(modelRequestOptions({ kind: 'profile', backend: 'text' }, 'single'), {});
     });
 
@@ -318,7 +317,7 @@ describe('Boxes & Kitties: Single user message runs with Merge', () => {
         assert.ok(flat.length > 0, JSON.stringify(generation.calls));
         for (const call of flat) {
             assert.equal(call.overridePayload?.custom_prompt_post_processing, 'merge', `${call.step} asked for Merge`);
-            assert.equal(call.overridePayload?.reasoning_effort, 'none');
+            assert.equal(call.overridePayload?.reasoning_effort, undefined, 'no reasoning override: the saved level applies');
             assert.equal(call.lastRole, 'user');
             assert.ok(call.maxTokens >= 16384);
         }

@@ -335,10 +335,10 @@ test('a sealed build\'s planner sees no sealed field, in any voice', async t => 
     assert.ok(seen.questions.includes(PART_VALUES.premise.title), 'the public fields do');
 });
 
-test('build-ask never thinks, even with the switch on, and the account prose polish never runs on question lines', async t => {
+test('build-ask adds no reasoning override, and the account prose polish never runs on question lines', async t => {
     const server = await startServer(t);
     const fresh = await bk.getSettings(server.accountRoot);
-    await bk.putSettings(server.accountRoot, { revision: fresh.revision, patch: { builder: { thinking: true }, prose: { polishMode: 'both' } } });
+    await bk.putSettings(server.accountRoot, { revision: fresh.revision, patch: { prose: { polishMode: 'both' } } });
     const build = await makeBuild(server, { setup: { gm: 'mecha-kris' } });
     const line = 'Uh, how dark? Like, properly fucked up, or just a bit shit?';
     const seen = script(server, { greeting: 'Okay. Questions.', questions: [{ id: 'q-1', text: line }, { id: 'q-2', text: 'Mira coming with you from the start, man?' }] });
@@ -346,8 +346,8 @@ test('build-ask never thinks, even with the switch on, and the account prose pol
     assert.deepEqual(server.model.calls, ['build-questions', 'build-ask']);
     assert.equal(round.questions[0].voiced, line);
     const request = seen.askRequest;
-    const off = request.rawOptions?.reasoningEffort === 'none' || request.overridePayload?.reasoning_effort === 'none';
-    assert.ok(off, `reasoning stays off: ${JSON.stringify({ raw: request.rawOptions, payload: request.overridePayload })}`);
+    const noOverride = request.rawOptions?.reasoningEffort === undefined && request.overridePayload?.reasoning_effort === undefined;
+    assert.ok(noOverride, `no reasoning override: ${JSON.stringify({ raw: request.rawOptions, payload: request.overridePayload })}`);
 });
 
 test('changing the Game Master later leaves earlier rounds as they were asked', async t => {

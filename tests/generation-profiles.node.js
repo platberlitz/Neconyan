@@ -871,7 +871,7 @@ for (const preset of [false, true]) test(`unlisted native Groq ${preset ? 'prese
     } };
     await runChatProfile(options);
     await runChatProfile({ ...options, overridePayload: { reasoning_effort: 'min' } });
-    assert.deepEqual(efforts, ['none', 'minimal']);
+    assert.deepEqual(efforts, ['none', 'low']);
     assert.equal(fs.readFileSync(path.join(fixture.root, 'settings.json'), 'utf8'), before);
 });
 
@@ -901,7 +901,7 @@ test('prepared future Groq replay retains a deliberate Minimum', async t => {
         fetch: async (url, request) => {
             calls++;
             assert.equal(String(url), 'https://api.groq.com/openai/v1/chat/completions');
-            assert.equal(JSON.parse(request.body).reasoning_effort, 'minimal');
+            assert.equal(JSON.parse(request.body).reasoning_effort, 'low');
             return new Response(JSON.stringify({ choices: [{ message: { content: 'Replay reply.' } }] }));
         } };
     await assert.rejects(runChatProfile({ ...options, onProviderStep: () => { throw new Error('Owned stop before dispatch'); } }), /Owned stop/);

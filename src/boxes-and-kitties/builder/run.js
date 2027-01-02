@@ -13,7 +13,6 @@ import { uiText } from '../../../public/scripts/ui-text.js';
 import { setGenerationOutcome } from '../generation-jobs.js';
 import { readGmSource } from '../gms.js';
 import { loadLorebookEntries } from '../lore.js';
-import { normaliseBuilderSettings } from '../model-routing.js';
 import { buildPartModule, allowedGenres } from '../modules/build-part.js';
 import { buildAskModule } from '../modules/build-ask.js';
 import { buildQuestionsModule } from '../modules/build-questions.js';
@@ -55,7 +54,6 @@ import {
     BUILD_LORE_TOKENS,
     PART_DEPENDENCIES,
     REASONING_ONLY_HINT,
-    REASONING_ONLY_THINKING_HINT,
     lateBefore,
     basisFor,
     jobDeadlineMs,
@@ -123,9 +121,9 @@ function revisionTarget(build, parts, { instruction = '', chip = null }) {
  * Master counts the Game Master's wording as one more request; a job that may
  * raise questions keeps room in its deadline for that wording. Pure.
  * @param {object} build
- * @param {{action: 'questions'|'write'|'revise'|'review'|'sample-opening', parts?: string[]|null, thinking?: boolean, knownGenres?: string[], instruction?: string, chip?: string|null, finish?: boolean}} options
+ * @param {{action: 'questions'|'write'|'revise'|'review'|'sample-opening', parts?: string[]|null, knownGenres?: string[], instruction?: string, chip?: string|null, finish?: boolean}} options
  */
-export function planBuildRun(build, { action, parts = null, thinking = false, knownGenres = [], instruction = '', chip = null, finish = false, root = null }) {
+export function planBuildRun(build, { action, parts = null, knownGenres = [], instruction = '', chip = null, finish = false, root = null }) {
     if (!BUILD_ACTIONS.includes(action)) throw new StoreError(400, 'bad_action', 'That is not something a build can be asked to do.');
     const voice = Boolean(build.setup?.gm);
     let groups;
@@ -161,7 +159,7 @@ export function planBuildRun(build, { action, parts = null, thinking = false, kn
         groups = [...first, ...(last.length ? [last] : [])].map(group => group.map(part => `build-${part}`));
     }
     const modules = groups.flat();
-    const settings = { thinking: thinking === true, ...(revise ? { part: revise.part } : {}) };
+    const settings = { ...(revise ? { part: revise.part } : {}) };
     // Questions raised while writing or revising are worded together at the end of the job.
     const timed = voice && (action === 'write' || action === 'revise') ? [...groups, ['build-ask']] : groups;
     return {
@@ -321,13 +319,13 @@ export function loreForBand(lore, limits) {
 }
 
 /** Why a step gave no value, in the reason vocabulary the screen already words. */
-export function stepFailureOf(result, { narratorReason = null, narratorDetail = '', think = false } = {}) {
+export function stepFailureOf(result, { narratorReason = null, narratorDetail = '' } = {}) {
     const errors = Array.isArray(result?.errors) ? result.errors : [];
     let reason = errors.includes('no-model') && narratorReason ? narratorReason : fallbackReason(errors);
     if (reason === 'no_connection' && narratorReason) reason = narratorReason;
     const detail = String(result?.detail || (reason === narratorReason ? narratorDetail : '') || '').slice(0, 300);
     const out = { reason, ...(detail ? { detail } : {}) };
-    if (/only reasoning and no text/.test(detail)) out.hint = think ? REASONING_ONLY_THINKING_HINT : REASONING_ONLY_HINT;
+    if (/only reasoning and no text/.test(detail)) out.hint = REASONING_ONLY_HINT;
     return out;
 }
 
@@ -590,7 +588,6 @@ export async function executeBuildJob(job, deps) {
     const now = deps.now ?? (() => new Date().toISOString());
     const touch = () => deps.touch?.();
     const snapshot = job.snapshot ?? {};
-    const thinking = normaliseBuilderSettings(snapshot.builder).thinking;
     const report = { buildId: id, action: job.action, written: [], suggested: [], failed: [], waiting: [], skipped: [], round: null, questions: 0, checks: 0, notes: [], revision: null };
     const progress = job.progress = { action: job.action, total: 0, done: 0, running: [], parts: {}, thinking: false, ...(job.resumed ? { resumed: true } : {}) };
     const stopIfAbandoned = () => {
@@ -639,7 +636,7 @@ export async function executeBuildJob(job, deps) {
     const land = (build, raised) => withInterview(build, { ...raised, required: raised.required ?? requiredChecks });
 
     const runStep = async (moduleId, part, module, makeCtx, signal, { withLore = true, label = '' } = {}) => {
-        const timing = stepTiming(moduleId, { thinking, part });
+        const timing = stepTiming(moduleId, { part });
         const { think, values } = stepRouting(snapshot, moduleId, part);
         const deadlineAt = Math.min(job.deadlineAt ?? Infinity, Date.now() + timing.deadlineMs);
         const resolved = await deps.contextFor({ moduleId, part, think, values, attemptTimeoutMs: timing.attemptTimeoutMs, deadlineAt, signal });
@@ -824,7 +821,7 @@ export async function executeBuildJob(job, deps) {
         const build = store.requireBuild(root, id).build;
         const premise = build.parts.premise.value;
         const sealed = isSealedKamige(build);
-        const { result, think, resolved } = await runStep('build-questions', null, buildQuestionsModule, (data, limits) => ({
+        const { result, resolved } = await runStep('build-questions', null, buildQuestionsModule, (data, limits) => ({
             material: sealed ? sealedMaterial(data, build, sealedSecretsFor(build)) : data,
             premise: { title: premise.title, pitch: premise.pitch, genre: premise.genre, length: premise.length },
             prose: deps.prose ?? null,
@@ -834,7 +831,7 @@ export async function executeBuildJob(job, deps) {
         progress.running = [];
         progress.done = 1;
         if (result.source === 'fallback' || !result.value) {
-            report.failed.push({ part: 'questions', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+            report.failed.push({ part: 'questions', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail }) });
         } else {
             const latest = store.requireBuild(root, id).build;
             const liveChecks = latest.kind === 'kamige' && !latest.sealed && (result.value.characterChecks?.length || latest.interview.characterChecks.length)
@@ -867,7 +864,7 @@ export async function executeBuildJob(job, deps) {
 
     let plan;
     try {
-        plan = planBuildRun(found.build, { action: 'write', parts: job.parts, thinking, knownGenres: deps.knownGenres ?? [], finish: job.finish });
+        plan = planBuildRun(found.build, { action: 'write', parts: job.parts, knownGenres: deps.knownGenres ?? [], finish: job.finish });
     } catch (error) {
         // A retry after every asked part was written has nothing left to do.
         if (error?.code === 'nothing_to_write') return finish(job, report);
@@ -954,11 +951,11 @@ export async function executeBuildJob(job, deps) {
                 report.failed.push({ part, reason: item.timedOut ? 'timeout' : 'model_error', ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
                 continue;
             }
-            const { result, think, resolved } = item.value;
+            const { result, resolved } = item.value;
             if (result.source === 'fallback' || !result.value) {
                 blocked.add(part);
                 progress.parts[part] = 'failed';
-                report.failed.push({ part, ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+                report.failed.push({ part, ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail }) });
                 continue;
             }
             const { value, coverage, questions, characterChecks } = result.value;
@@ -1047,7 +1044,7 @@ export async function executeBuildJob(job, deps) {
         const before = valueHash(record.value);
         const beforeBasis = basisFor(build, part);
         const skeleton = buildSkeleton(build);
-        const { result, think, resolved } = await runStep('build-revise', part, buildReviseModule, (data, limits) => ({
+        const { result, resolved } = await runStep('build-revise', part, buildReviseModule, (data, limits) => ({
             ...partCtx(build, skeleton, data, limits),
             part,
             instruction: job.instruction ?? '',
@@ -1058,7 +1055,7 @@ export async function executeBuildJob(job, deps) {
         progress.done = 1;
         if (result.source === 'fallback' || !result.value) {
             progress.parts[part] = 'failed';
-            report.failed.push({ part, ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+            report.failed.push({ part, ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail }) });
             return finish(job, report);
         }
         const { value, coverage, questions, characterChecks } = result.value;
@@ -1110,7 +1107,7 @@ export async function executeBuildJob(job, deps) {
 
     /**
      * 'Write a sample opening' (plan 1.6): the build begun in memory and its
-     * first scene written on the 'Opening scene' model with thinking off,
+     * first scene written on the 'Opening scene' model with no reasoning override,
      * returned as a suggestion beside the Opening part. Nothing else is written.
      */
     async function sampleJob() {
@@ -1121,7 +1118,7 @@ export async function executeBuildJob(job, deps) {
         const build = store.requireBuild(root, id).build;
         const before = valueHash(build.parts[part].value);
         const beforeBasis = basisFor(build, part);
-        const timing = stepTiming('build-opening', { thinking });
+        const timing = stepTiming('build-opening');
         const { values } = stepRouting(snapshot, 'build-opening', part);
         const deadlineAt = Math.min(job.deadlineAt ?? Infinity, Date.now() + timing.deadlineMs);
         const resolved = await deps.contextFor({ moduleId: 'build-opening', part, think: false, values, attemptTimeoutMs: timing.attemptTimeoutMs, deadlineAt, signal: job.signal, narrate: true });
@@ -1197,7 +1194,7 @@ export async function executeBuildJob(job, deps) {
             progress.running = [];
             return finish(job, report);
         }
-        const { result, think, resolved } = await runStep('build-review', null, buildReviewModule, (data, limits) => ({
+        const { result, resolved } = await runStep('build-review', null, buildReviewModule, (data, limits) => ({
             build,
             material: data,
             allowNames: [...data.cards.map(card => card.name), data.persona?.name, data.gm?.name ?? data.gmEvidence?.name].filter(Boolean),
@@ -1210,7 +1207,7 @@ export async function executeBuildJob(job, deps) {
         report.reviewedRevision = build.revision;
         if (result.source === 'fallback' || !result.value) {
             report.complete = false;
-            report.failed.push({ part: 'review', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+            report.failed.push({ part: 'review', ...stepFailureOf(result, { narratorReason: resolved.reason, narratorDetail: resolved.detail }) });
             return finish(job, report);
         }
         const latest = store.requireBuild(root, id).build;

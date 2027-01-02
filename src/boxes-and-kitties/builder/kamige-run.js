@@ -648,7 +648,7 @@ export async function writeKamige(run) {
                             const model = out.result;
                             let saved = { wrote: false, suggested: false, skipped: null };
                             if (model.source === 'fallback' || !model.value) {
-                                failed(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), ...scenes });
+                                failed(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail }), ...scenes });
                             } else {
                                 const { value, coverage, questions, characterChecks } = model.value;
                                 const share = finish ? onlyMissing(part, latest[part].value, value) : value;
@@ -665,7 +665,7 @@ export async function writeKamige(run) {
                                     failed(part, { reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });
                                 }
                                 if (part === 'script' && model.missing?.length) {
-                                    failed(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), scenes: model.missing });
+                                    failed(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail }), scenes: model.missing });
                                 }
                             }
                             progress.done += 1;
@@ -794,7 +794,7 @@ async function polishKamige(run, wrote, askedParts = null) {
                             if (model?.value && model.source !== 'fallback') {
                                 const missing = Array.isArray(model.missing) ? model.missing : [];
                                 if (missing.length) {
-                                    failPolish(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), scenes: missing });
+                                    failPolish(part, { ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail }), scenes: missing });
                                 }
                                 const stepDelta = part === 'script' ? diffScriptDelta(seen.parts[part].value, model.value.value) : null;
                                 const nextAfter = mergeKamigeStep(part, after[part], part === 'script' ? stepDelta : model.value.value);
@@ -858,7 +858,7 @@ async function polishKamige(run, wrote, askedParts = null) {
                                     failPolish(part, { reason: 'checks_failed', detail: String(error?.message ?? '').slice(0, 300) });
                                 }
                             } else {
-                                failPolish(part, failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }));
+                                failPolish(part, failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail }));
                             }
                             touch();
                         });
@@ -994,7 +994,7 @@ export async function reviseKamige(run) {
                         const model = out.result;
                         progress.done += 1;
                         if (model.source === 'fallback' || !model.value) {
-                            report.failed.push({ part, ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), ...scenes });
+                            report.failed.push({ part, ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail }), ...scenes });
                         } else {
                             const partialMissing = part === 'script' ? (model.missing ?? []) : [];
                             const finishedKeys = revisionKeysFor(part, step, partialMissing);
@@ -1081,7 +1081,7 @@ export async function reviseKamige(run) {
                                 report.failed.push({ part, reason: 'checks_failed', ...scenes, detail: String(error?.message ?? '').slice(0, 300) });
                             }
                             if (partialMissing.length) {
-                                report.failed.push({ part, ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail, think: out.think }), scenes: partialMissing });
+                                report.failed.push({ part, ...failureOf(model, { narratorReason: out.resolved.reason, narratorDetail: out.resolved.detail }), scenes: partialMissing });
                             }
                         }
                         touch();
@@ -1161,8 +1161,8 @@ export async function reviewKamige(run) {
             if (!item.ok) {
                 report.failed.push({ part: 'review', reason: item.timedOut ? 'timeout' : 'model_error', ...(item.error?.message ? { detail: String(item.error.message).slice(0, 300) } : {}) });
             } else if (model.source === 'fallback' || !model.value) {
-                const { think, resolved } = item.value;
-                report.failed.push({ part: 'review', ...failureOf(model, { narratorReason: resolved.reason, narratorDetail: resolved.detail, think }) });
+                const { resolved } = item.value;
+                report.failed.push({ part: 'review', ...failureOf(model, { narratorReason: resolved.reason, narratorDetail: resolved.detail }) });
             } else {
                 found.push(...model.value.findings);
             }

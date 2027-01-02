@@ -196,7 +196,7 @@ describe('Campaign Builder: one model or several', () => {
     });
 
     it('steps outside the builder keep their own chain whatever the builder chose', () => {
-        const values = { ...CHAIN, builder: { mode: 'one', primary: { kind: 'profile', profileId: 'kimi' }, thinking: true } };
+        const values = { ...CHAIN, builder: { mode: 'one', primary: { kind: 'profile', profileId: 'kimi' } } };
         for (const moduleId of ['worldgen-core', 'surprise', 'setup-field', 'narration']) {
             const routing = stepRouting(values, moduleId);
             assert.equal(routing.values, values, moduleId);
@@ -226,7 +226,7 @@ describe('Campaign Builder: one model or several', () => {
     });
 
     it('never changes the routing values it was given', () => {
-        const values = structuredClone({ ...CHAIN, builder: { mode: 'several', primary: { kind: 'active' }, steps: { plot: { kind: 'profile', profileId: 'kimi' } }, thinking: true } });
+        const values = structuredClone({ ...CHAIN, builder: { mode: 'several', primary: { kind: 'active' }, steps: { plot: { kind: 'profile', profileId: 'kimi' } } } });
         const before = structuredClone(values);
         for (const moduleId of BUILD_MODULE_IDS) stepRouting(values, moduleId, 'core');
         assert.deepEqual(values, before);
@@ -234,9 +234,9 @@ describe('Campaign Builder: one model or several', () => {
 });
 
 describe('Campaign Builder: output budget on every builder step', () => {
-    for (const thinking of [false, true]) {
-        it(`keeps at least 16,384 output tokens, and a higher configured limit exactly, with thinking ${thinking ? 'on' : 'off'}`, async () => {
-            const values = { ...CHAIN, builder: { mode: 'one', primary: { kind: 'profile', profileId: 'kimi' }, thinking } };
+    {
+        it('keeps at least 16,384 output tokens, and a higher configured limit exactly', async () => {
+            const values = { ...CHAIN, builder: { mode: 'one', primary: { kind: 'profile', profileId: 'kimi' } } };
             assert.equal(BK_OUTPUT_FLOOR, 16384);
             for (const moduleId of BUILD_MODULE_IDS) {
                 const part = moduleId === 'build-revise' ? 'endings' : null;
@@ -256,7 +256,7 @@ describe('Campaign Builder: output budget on every builder step', () => {
 describe('Campaign Builder: the setting', () => {
     it('validates whole and partial settings with closed keys', () => {
         assert.deepEqual(validateBuilderSettings({ mode: 'several' }), { ok: true, value: { mode: 'several' } });
-        assert.deepEqual(validateBuilderSettings({ thinking: true }), { ok: true, value: { thinking: true } });
+        assert.deepEqual(validateBuilderSettings({ thinking: true }), { ok: false, code: 'bad_builder', message: 'Unknown field on the Campaign Builder setting: thinking.' });
         assert.deepEqual(validateBuilderSettings({ primary: null, steps: { cast: { kind: 'profile', profileId: 'alt' }, plot: null } }), {
             ok: true,
             value: { primary: null, steps: { cast: { kind: 'profile', profileId: 'alt' }, plot: null } },
@@ -277,16 +277,15 @@ describe('Campaign Builder: the setting', () => {
             mode: 'one',
             primary: null,
             steps: { questions: null, world: null, cast: null, plot: null, opening: null, review: null },
-            thinking: false,
         });
         assert.deepEqual(normaliseBuilderSettings(undefined), structuredClone(DEFAULT_BUILDER));
         assert.deepEqual(normaliseBuilderSettings({ mode: 'odd', primary: { kind: 'none' }, steps: { cast: { kind: 'oops' } }, thinking: 'yes' }), normaliseBuilderSettings(null));
-        const saved = { mode: 'several', primary: { kind: 'active' }, steps: { cast: { kind: 'profile', profileId: 'alt' } }, thinking: true };
+        const saved = { mode: 'several', primary: { kind: 'active' }, steps: { cast: { kind: 'profile', profileId: 'alt' } } };
         const merged = mergeBuilderSettings(saved, { steps: { plot: { kind: 'profile', profileId: 'kimi' } } });
         assert.deepEqual(merged.steps.cast, { kind: 'profile', profileId: 'alt' });
         assert.deepEqual(merged.steps.plot, { kind: 'profile', profileId: 'kimi' });
         assert.equal(merged.mode, 'several');
-        assert.equal(merged.thinking, true);
+        assert.equal(merged.thinking, undefined);
         assert.equal(mergeBuilderSettings(saved, { steps: { cast: null } }).steps.cast, null);
     });
 });
@@ -332,19 +331,18 @@ async function startServer(t, accountRoot) {
 }
 
 describe('Campaign Builder: saved once for the account', () => {
-    it('saves both modes and the thinking switch, and reads them back the same on another screen', async t => {
+    it('saves both modes, and reads them back the same on another screen', async t => {
         const accountRoot = makeAccount();
         t.after(() => bk.testing.restart());
         const fresh = await bk.getSettings(accountRoot);
-        assert.deepEqual(fresh.values.builder, normaliseBuilderSettings(null), 'defaults: one model, the prep model, thinking off');
+        assert.deepEqual(fresh.values.builder, normaliseBuilderSettings(null), 'defaults: one model, the prep model');
 
         const one = await bk.putSettings(accountRoot, { revision: fresh.revision, patch: { builder: { mode: 'one', primary: { kind: 'profile', profileId: 'kimi' } } } });
         assert.deepEqual(one.values.builder.primary, { kind: 'profile', profileId: 'kimi' });
-        const several = await bk.putSettings(accountRoot, { revision: one.revision, patch: { builder: { mode: 'several', steps: { cast: { kind: 'active' } }, thinking: true } } });
+        const several = await bk.putSettings(accountRoot, { revision: one.revision, patch: { builder: { mode: 'several', steps: { cast: { kind: 'active' } } } } });
         assert.equal(several.values.builder.mode, 'several');
         assert.deepEqual(several.values.builder.primary, { kind: 'profile', profileId: 'kimi' }, 'a partial patch keeps the one model');
         assert.deepEqual(several.values.builder.steps.cast, { kind: 'active' });
-        assert.equal(several.values.builder.thinking, true);
 
         bk.testing.restart();
         bk.rememberDirectories(accountRoot, { root: accountRoot });
@@ -355,7 +353,7 @@ describe('Campaign Builder: saved once for the account', () => {
             error => error.status === 400 && error.code === 'bad_builder',
         );
         await assert.rejects(
-            bk.putSettings(accountRoot, { revision: several.revision - 1, patch: { builder: { thinking: false } } }),
+            bk.putSettings(accountRoot, { revision: several.revision - 1, patch: { builder: { mode: 'one' } } }),
             error => error.status === 409 && error.code === 'settings_conflict',
         );
     });
@@ -401,7 +399,7 @@ describe('Campaign Builder: saved once for the account', () => {
         const view = await bk.getSettings(accountRoot);
         assert.equal(view.revision, 6);
         for (const [key, value] of Object.entries(older.values)) assert.deepEqual(view.values[key], value, key);
-        assert.deepEqual(view.values.builder, normaliseBuilderSettings(null), 'a missing builder key reads as one model, the prep model, thinking off');
+        assert.deepEqual(view.values.builder, normaliseBuilderSettings(null), 'a missing builder key reads as one model, the prep model');
         assert.ok(fs.readFileSync(bkSettingsFile(accountRoot)).equals(before), 'reading never rewrites the file');
 
         // Saving something else keeps every older value as it was.
@@ -418,7 +416,7 @@ describe('Campaign Builder: saved once for the account', () => {
         const fresh = await bk.getSettings(accountRoot);
         await bk.putSettings(accountRoot, {
             revision: fresh.revision,
-            patch: { ...CHAIN, builder: { mode: 'several', primary: { kind: 'profile', profileId: 'kimi' }, steps: { plot: { kind: 'profile', profileId: 'flat' } }, thinking: true } },
+            patch: { ...CHAIN, builder: { mode: 'several', primary: { kind: 'profile', profileId: 'kimi' }, steps: { plot: { kind: 'profile', profileId: 'flat' } } } },
         });
         const snapshot = (await bk.getSettings(accountRoot)).values;
         const before = fs.readFileSync(bkSettingsFile(accountRoot));

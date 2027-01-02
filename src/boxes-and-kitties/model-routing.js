@@ -349,14 +349,14 @@ const ALL_JOB_IDS = Object.freeze([...BUILDER_JOB_IDS, ...KAMIGE_JOB_IDS]);
 export const BUILDER_MODES = Object.freeze(['one', 'several']);
 /**
  * `values.builder` (plan 3.4): one model for every builder job or one per
- * job, and 'Let the model think while planning'. A missing choice means 'Same
- * as scenario prep model' for `primary` and 'Same as above' for a job.
+ * job. A missing choice means 'Same as scenario prep model' for `primary`
+ * and 'Same as above' for a job. (The retired planning-thinking switch is
+ * simply not read any more, so older saved settings keep working.)
  */
 export const DEFAULT_BUILDER = Object.freeze({
     mode: 'one',
     primary: null,
     steps: Object.freeze(Object.fromEntries(BUILDER_JOB_IDS.map(job => [job, null]))),
-    thinking: false,
 });
 const BUILDER_KEYS = new Set(Object.keys(DEFAULT_BUILDER));
 
@@ -378,10 +378,6 @@ export function validateBuilderSettings(value) {
     if (value.mode !== undefined) {
         if (!BUILDER_MODES.includes(value.mode)) return fail('Choose one model or several models.');
         out.mode = value.mode;
-    }
-    if (value.thinking !== undefined) {
-        if (typeof value.thinking !== 'boolean') return fail('The thinking switch is on or off.');
-        out.thinking = value.thinking;
     }
     if (value.primary !== undefined) {
         const check = builderChoice(value.primary, 'Campaign Builder model');
@@ -411,7 +407,6 @@ export function normaliseBuilderSettings(value) {
         mode: BUILDER_MODES.includes(saved.mode) ? saved.mode : DEFAULT_BUILDER.mode,
         primary: choice(saved.primary),
         steps: Object.fromEntries(ALL_JOB_IDS.map(job => [job, choice(steps[job])]).filter(([job, own]) => own || BUILDER_JOB_IDS.includes(job))),
-        thinking: saved.thinking === true,
     };
 }
 

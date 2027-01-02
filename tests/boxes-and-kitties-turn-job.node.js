@@ -154,7 +154,7 @@ test('with a narrator the opening and every turn carry the Game Master\'s typed 
     assert.equal(turn.narrationSource, 'model');
     assert.match(turn.narration, /exactly as the table decided/);
     assert.deepEqual(turn.lines.map(line => line.tag), ['narrate']);
-    assert.ok(calls.every(call => call.overridePayload?.reasoning_effort === 'none'));
+    assert.ok(calls.every(call => call.overridePayload?.reasoning_effort === undefined && call.rawOptions?.reasoningEffort === undefined), 'no reasoning override on any call');
     assert.ok(calls.some(call => call.stepNamespace === `bk:${id}:turn-1:narration`));
 });
 
@@ -542,7 +542,7 @@ test('Swift: narration, then the scene report and the model-written cards, seale
     const out = await narrateJobEvents({ loaded, events: template, binding: model.binding, generate: model.generate, game, at: game.at });
     const id = game.campaignId;
     assert.deepEqual(model.calls.map(call => call.stepNamespace), [`bk:${id}:turn-1:narration`, `bk:${id}:turn-1:scene-extract`, `bk:${id}:offer-2-0:choices`]);
-    assert.ok(model.calls.every(call => call.overridePayload?.reasoning_effort === 'none'));
+    assert.ok(model.calls.every(call => call.overridePayload?.reasoning_effort === undefined && call.rawOptions?.reasoningEffort === undefined), 'no reasoning override on any call');
     assert.deepEqual(out.events.map(item => item.type), ['turn.narrated', 'scene.updated', 'choices.offered']);
     const [narrated, scene, offered] = out.events;
     assert.deepEqual(withoutProse(narrated.data), withoutProse(template[0].data), 'the ruling side of the turn is untouched');

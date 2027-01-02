@@ -8,7 +8,6 @@ import { uiText } from '../../../public/scripts/ui-text.js';
 import { formatLocaleSlots } from '../../../public/scripts/localization-format.js';
 import { GENRES } from '../content/genres.js';
 import { setGenerationOutcome } from '../generation-jobs.js';
-import { normaliseBuilderSettings } from '../model-routing.js';
 import { proseFor } from '../prompts/context.js';
 import { OPEN_TABLE_ID } from '../rules/open-table.js';
 import * as store from '../store/builds.js';
@@ -92,11 +91,9 @@ export function createBuildJobs(host) {
     const { runner } = host;
 
     function planFor(root, build, body) {
-        const values = host.readValues(root) ?? {};
         return planBuildRun(build, {
             action: body.action,
             parts: body.finish ? partsToFinish(build) : body.parts ?? null,
-            thinking: normaliseBuilderSettings(values.builder).thinking,
             knownGenres: KNOWN_GENRES,
             instruction: body.instruction ?? '',
             chip: body.chip ?? null,

@@ -1,8 +1,10 @@
-// 'Let the model think while planning' (plan 3.9, decision 9; milestone M5):
-// a validated account setting, off by default, that lifts the reasoning
-// override for build-questions, build-core and build-review only. Every other
-// builder step and every Boxes & Kitties call outside the builder keeps
-// reasoning switched off. The plan's figures are pinned in
+// Reasoning in the Campaign Builder (plan 3.9, decision 9; milestone M5):
+// Boxes & Kitties steps never add a reasoning override, so the level saved
+// on each connection applies to every builder step and every other
+// Boxes & Kitties call. The planning steps (build-questions, build-core,
+// build-scenes, build-review) always get the longer thinking deadlines; the
+// old 'Let the model think while planning' switch is gone and a saved value
+// for it is ignored. The plan's figures are pinned in
 // boxes-and-kitties-build-compile.node.js; the M6a section below pins what a
 // running build job does with them: attempt and step deadlines, the job
 // deadline, the stall timer and replies that held only reasoning.
@@ -28,7 +30,6 @@ after(() => {
 });
 
 const BUILD_MODULE_IDS = [...Object.values(PART_MODULES), 'build-questions', 'build-ask', 'build-revise', 'build-review'];
-const OFF_PROFILE = { reasoning_effort: 'none' };
 const BINDINGS = {
     profile: { kind: 'profile', profileId: 'kimi', backend: 'chat', fingerprint: 'fp-kimi' },
     active: { kind: 'active', profileId: null, backend: 'chat', fingerprint: 'fp-current' },
@@ -46,7 +47,7 @@ function fakeModule(id) {
     };
 }
 
-/** One request as a builder step sends it, with the step's thinking decided from the snapshot. */
+/** One request as a builder step sends it, with stepRouting deciding its deadlines by module. */
 async function requestFor(values, moduleId, binding = BINDINGS.profile) {
     const { think } = stepRouting(values, moduleId, moduleId === 'build-revise' ? 'core' : null);
     const calls = [];
@@ -66,9 +67,6 @@ async function requestFor(values, moduleId, binding = BINDINGS.profile) {
     return { think, request: calls[0] };
 }
 
-const sendsReasoningOff = (request, binding) => (binding.kind === 'active'
-    ? request.rawOptions?.reasoningEffort === 'none'
-    : request.overridePayload?.reasoning_effort === 'none');
 const sendsNoOverride = request => request.rawOptions?.reasoningEffort === undefined && request.overridePayload?.reasoning_effort === undefined;
 
 describe('Campaign Builder thinking: the request', () => {
@@ -76,56 +74,44 @@ describe('Campaign Builder thinking: the request', () => {
         assert.deepEqual([...THINKING_MODULES], ['build-questions', 'build-core', 'build-scenes', 'build-review']);
     });
 
-    it('reasoningOptions keeps reasoning off unless the step may think', () => {
-        assert.deepEqual(reasoningOptions(BINDINGS.profile), { overridePayload: OFF_PROFILE });
-        assert.deepEqual(reasoningOptions(BINDINGS.active), { rawOptions: { reasoningEffort: 'none' } });
-        assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: false }), { overridePayload: OFF_PROFILE });
+    it('reasoningOptions adds no override for any binding, with or without think', () => {
+        assert.deepEqual(reasoningOptions(BINDINGS.profile), {});
+        assert.deepEqual(reasoningOptions(BINDINGS.active), {});
+        assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: false }), {});
         assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: true }), {});
         assert.deepEqual(reasoningOptions(BINDINGS.active, { think: true }), {});
-        assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: 'yes' }), { overridePayload: OFF_PROFILE }, 'only true lifts it');
+        assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: 'yes' }), {});
         assert.deepEqual(modelRequestOptions(BINDINGS.profile, 'single', { think: true }), { overridePayload: { custom_prompt_post_processing: 'merge' } }, 'Merge still applies while thinking');
-        assert.deepEqual(modelRequestOptions(BINDINGS.profile, 'single'), { overridePayload: { reasoning_effort: 'none', custom_prompt_post_processing: 'merge' } });
+        assert.deepEqual(modelRequestOptions(BINDINGS.profile, 'single'), { overridePayload: { custom_prompt_post_processing: 'merge' } });
     });
 
     for (const [kind, binding] of Object.entries(BINDINGS)) {
-        it(`with the switch off every builder step sends reasoning off (${kind} connection)`, async () => {
-            for (const thinking of [undefined, false]) {
-                const values = { builder: thinking === undefined ? undefined : { thinking } };
+        it(`every builder step uses the saved level (${kind} connection)`, async () => {
+            for (const values of [{}, { builder: { thinking: true } }, { builder: { thinking: false } }]) {
                 for (const moduleId of BUILD_MODULE_IDS) {
                     const { think, request } = await requestFor(values, moduleId, binding);
-                    assert.equal(think, false, moduleId);
-                    assert.ok(sendsReasoningOff(request, binding), `${moduleId}: ${JSON.stringify(request.overridePayload ?? request.rawOptions)}`);
+                    assert.equal(think, THINKING_MODULES.includes(moduleId), `${moduleId} think flag comes from the module, not a switch`);
+                    assert.ok(sendsNoOverride(request), `${moduleId}: ${JSON.stringify(request.overridePayload ?? request.rawOptions)}`);
+                    assert.ok(request.maxTokens >= 16384, `${moduleId} keeps the output floor`);
                 }
-            }
-        });
-
-        it(`with the switch on only the four planning steps go without the override (${kind} connection)`, async () => {
-            const values = { builder: { thinking: true } };
-            for (const moduleId of BUILD_MODULE_IDS) {
-                const { think, request } = await requestFor(values, moduleId, binding);
-                const listed = THINKING_MODULES.includes(moduleId);
-                assert.equal(think, listed, moduleId);
-                if (listed) assert.ok(sendsNoOverride(request), `${moduleId} follows the connection's own thinking level`);
-                else assert.ok(sendsReasoningOff(request, binding), `${moduleId} keeps reasoning off`);
-                assert.ok(request.maxTokens >= 16384, `${moduleId} keeps the output floor`);
             }
         });
     }
 
-    it('the Game Master\'s wording of the questions never thinks', async () => {
-        const { think, request } = await requestFor({ builder: { mode: 'several', thinking: true } }, 'build-ask');
+    it('the Game Master\'s wording of the questions is not a planning step', async () => {
+        const { think, request } = await requestFor({ builder: { mode: 'several' } }, 'build-ask');
         assert.equal(think, false);
-        assert.ok(sendsReasoningOff(request, BINDINGS.profile));
+        assert.ok(sendsNoOverride(request));
     });
 
-    it('calls outside the builder keep reasoning off with the switch on', async () => {
-        const values = { builder: { thinking: true } };
+    it('calls outside the builder use the saved level too', async () => {
+        const values = {};
         for (const moduleId of ['worldgen-core', 'worldgen-cast', 'surprise', 'narration', 'setup-field', 'gm-voice']) {
             const { think, request } = await requestFor(values, moduleId);
             assert.equal(think, false, moduleId);
-            assert.ok(sendsReasoningOff(request, BINDINGS.profile), moduleId);
+            assert.ok(sendsNoOverride(request), moduleId);
         }
-        // A step that is not given `think` (every existing caller) is unchanged.
+        // A step that is not given `think` (every existing caller) sends no override either.
         const calls = [];
         await runBkModelStep(createStepContext(), {
             module: fakeModule('build-core'),
@@ -137,7 +123,7 @@ describe('Campaign Builder thinking: the request', () => {
                 return { text: '{"ok":true}' };
             },
         });
-        assert.deepEqual(calls[0].overridePayload, OFF_PROFILE);
+        assert.equal(calls[0].overridePayload?.reasoning_effort, undefined);
     });
 
     it('treats every candidate in the chain the same way', async () => {
@@ -166,12 +152,10 @@ describe('Campaign Builder thinking: the request', () => {
         assert.ok(calls.every(sendsNoOverride), 'the fallback thinks too');
     });
 
-    it('decides thinking from the snapshot the job took, not from later saves', () => {
-        const snapshot = { builder: { thinking: true } };
-        const decided = stepRouting(snapshot, 'build-core').think;
-        snapshot.builder = { thinking: false };
-        assert.equal(decided, true);
-        assert.equal(stepRouting({ builder: { thinking: 'true' } }, 'build-core').think, false, 'only a real true counts');
+    it('ignores a thinking value saved from before the switch was removed', () => {
+        assert.equal(stepRouting({ builder: { thinking: true } }, 'build-cast').think, false);
+        assert.equal(stepRouting({ builder: { thinking: false } }, 'build-core').think, true);
+        assert.equal(stepRouting({ builder: { thinking: 'true' } }, 'build-core').think, true);
     });
 });
 
@@ -186,36 +170,34 @@ function makeAccount() {
 }
 
 describe('Campaign Builder thinking: the setting', () => {
-    it('is a validated boolean, off by default', async t => {
+    it('is gone: the field is rejected and settings carry no thinking key', async t => {
         t.after(() => bk.testing.restart());
-        assert.equal(validateBuilderSettings({ thinking: true }).ok, true);
-        assert.equal(validateBuilderSettings({ thinking: false }).ok, true);
-        for (const bad of ['on', 1, null, {}]) assert.equal(validateBuilderSettings({ thinking: bad }).ok, false, JSON.stringify(bad));
+        assert.deepEqual(validateBuilderSettings({ thinking: true }), { ok: false, code: 'bad_builder', message: 'Unknown field on the Campaign Builder setting: thinking.' });
 
         const accountRoot = makeAccount();
         const fresh = await bk.getSettings(accountRoot);
-        assert.equal(fresh.values.builder.thinking, false);
-        const on = await bk.putSettings(accountRoot, { revision: fresh.revision, patch: { builder: { thinking: true } } });
-        assert.equal(on.values.builder.thinking, true);
-        assert.equal(on.values.builder.mode, 'one', 'turning thinking on leaves the model choice alone');
+        assert.equal(fresh.values.builder.thinking, undefined);
         await assert.rejects(
-            bk.putSettings(accountRoot, { revision: on.revision, patch: { builder: { thinking: 'off' } } }),
+            bk.putSettings(accountRoot, { revision: fresh.revision, patch: { builder: { thinking: true } } }),
             error => error.status === 400 && error.code === 'bad_builder',
         );
-        const off = await bk.putSettings(accountRoot, { revision: on.revision, patch: { builder: { thinking: false } } });
-        assert.equal(off.values.builder.thinking, false);
+        const saved = await bk.putSettings(accountRoot, { revision: fresh.revision, patch: { builder: { mode: 'several' } } });
+        assert.equal(saved.values.builder.mode, 'several');
+        assert.equal(saved.values.builder.thinking, undefined);
     });
 
-    it('reads an older settings file as off', async t => {
+    it('reads an older settings file with a saved thinking switch by ignoring it', async t => {
         t.after(() => bk.testing.restart());
         const accountRoot = makeAccount();
         const file = path.join(accountRoot, 'boxes-and-kitties', 'settings.json');
         fs.mkdirSync(path.dirname(file), { recursive: true });
-        fs.writeFileSync(file, JSON.stringify({ schema: 'bk.settings/1', revision: 3, values: { showOdds: false } }));
+        fs.writeFileSync(file, JSON.stringify({ schema: 'bk.settings/1', revision: 3, values: { showOdds: false, builder: { mode: 'several', thinking: true } } }));
         const view = await bk.getSettings(accountRoot);
-        assert.equal(view.values.builder.thinking, false);
+        assert.equal(view.values.builder.thinking, undefined);
+        assert.equal(view.values.builder.mode, 'several');
         assert.equal(view.values.showOdds, false);
-        assert.equal(stepRouting(view.values, 'build-core').think, false);
+        assert.equal(stepRouting(view.values, 'build-core').think, true);
+        assert.equal(stepRouting(view.values, 'build-cast').think, false);
     });
 });
 
@@ -223,7 +205,7 @@ describe('Campaign Builder thinking: the setting', () => {
 
 const { createJobRunner, DEFAULT_JOB_STALL_TIMEOUT_MS } = await import('../src/boxes-and-kitties/jobs.js');
 const { executeBuildJob, planBuildRun } = await import('../src/boxes-and-kitties/builder/run.js');
-const { REASONING_ONLY_THINKING_HINT, THINKING_ATTEMPT_MS, THINKING_STEP_DEADLINE_MS, ORDINARY_ATTEMPT_MS, ORDINARY_STEP_DEADLINE_MS, JOB_DEADLINE_MARGIN_MS } = await import('../src/boxes-and-kitties/builder/plan.js');
+const { REASONING_ONLY_HINT, THINKING_ATTEMPT_MS, THINKING_STEP_DEADLINE_MS, ORDINARY_ATTEMPT_MS, ORDINARY_STEP_DEADLINE_MS, JOB_DEADLINE_MARGIN_MS } = await import('../src/boxes-and-kitties/builder/plan.js');
 const { createBuild } = await import('../src/boxes-and-kitties/store/builds.js');
 const { featureRoot } = await import('../src/boxes-and-kitties/store/paths.js');
 const { PART_VALUES, SEED } = await import('./boxes-and-kitties-build-run-fixture.js');
@@ -236,7 +218,7 @@ async function emptyBuild() {
 }
 
 /** Runs a build job with a scripted connection and records what each step was given. */
-async function runJob({ root, build }, { parts, thinking, answer = moduleId => JSON.stringify({ value: PART_VALUES[moduleId.slice(6)], coverage: '' }) }) {
+async function runJob({ root, build }, { parts, answer = moduleId => JSON.stringify({ value: PART_VALUES[moduleId.slice(6)], coverage: '' }) }) {
     const steps = [];
     const calls = [];
     const job = {
@@ -245,7 +227,7 @@ async function runJob({ root, build }, { parts, thinking, answer = moduleId => J
         buildId: build.id,
         action: 'write',
         parts,
-        snapshot: { builder: { thinking } },
+        snapshot: {},
         signal: new AbortController().signal,
         deadlineAt: Date.now() + 3_600_000,
     };
@@ -270,9 +252,9 @@ async function runJob({ root, build }, { parts, thinking, answer = moduleId => J
 }
 
 describe('Campaign Builder thinking: the job', () => {
-    it('a thinking step gets 600 s per attempt and 900 s in all; every other step 120 s and 300 s', async t => {
+    it('a planning step gets 600 s per attempt and 900 s in all; every other step 120 s and 300 s', async t => {
         t.after(() => bk.testing.restart());
-        const { steps, report } = await runJob(await emptyBuild(), { parts: ['premise', 'core', 'bible'], thinking: true });
+        const { steps, report } = await runJob(await emptyBuild(), { parts: ['premise', 'core', 'bible'] });
         assert.deepEqual(report.written.sort(), ['bible', 'core', 'premise']);
         const by = Object.fromEntries(steps.map(step => [step.moduleId, step]));
         assert.equal(by['build-core'].think, true);
@@ -283,33 +265,27 @@ describe('Campaign Builder thinking: the job', () => {
             assert.equal(by[moduleId].attemptTimeoutMs, ORDINARY_ATTEMPT_MS, moduleId);
             assert.ok(Math.abs(by[moduleId].deadlineAt - by[moduleId].at - ORDINARY_STEP_DEADLINE_MS) < 1000, moduleId);
         }
-        const off = await runJob(await emptyBuild(), { parts: ['premise', 'core'], thinking: false });
-        assert.ok(off.steps.every(step => step.think === false && step.attemptTimeoutMs === ORDINARY_ATTEMPT_MS));
     });
 
     it('the job deadline is the sum of its steps, a parallel group counted once by its longest member, plus 60 s', async () => {
         const { build } = await emptyBuild();
-        const on = planBuildRun(build, { action: 'write', thinking: true });
-        const off = planBuildRun(build, { action: 'write', thinking: false });
+        const on = planBuildRun(build, { action: 'write' });
         const groups = on.groups.length;
         assert.ok(on.groups.some(group => group.includes('build-core')));
         assert.equal(on.operationDeadlineMs, (groups - 1) * ORDINARY_STEP_DEADLINE_MS + THINKING_STEP_DEADLINE_MS + JOB_DEADLINE_MARGIN_MS);
-        assert.equal(off.operationDeadlineMs, groups * ORDINARY_STEP_DEADLINE_MS + JOB_DEADLINE_MARGIN_MS);
         assert.equal(on.thinking, 1);
-        assert.equal(off.thinking, 0);
-        const questions = planBuildRun(build, { action: 'questions', thinking: true });
+        const questions = planBuildRun(build, { action: 'questions' });
         assert.equal(questions.operationDeadlineMs, THINKING_STEP_DEADLINE_MS + JOB_DEADLINE_MARGIN_MS);
         assert.equal(questions.requests, 1);
         assert.equal(questions.thinking, 1);
     });
 
-    it('only a job holding a thinking step passes a 660 s stall timer; every other job keeps 300 s', async t => {
+    it('only a job holding a planning step passes a 660 s stall timer; every other job keeps 300 s', async t => {
         t.after(() => bk.testing.restart());
         const { build } = await emptyBuild();
-        assert.equal(planBuildRun(build, { action: 'write', thinking: true }).stallTimeoutMs, 660_000);
-        assert.equal(planBuildRun(build, { action: 'questions', thinking: true }).stallTimeoutMs, 660_000);
-        assert.equal(planBuildRun(build, { action: 'write', thinking: false }).stallTimeoutMs, 300_000);
-        assert.equal(planBuildRun(build, { action: 'write', parts: ['premise', 'bible'], thinking: true }).stallTimeoutMs, 300_000, 'no thinking step, no longer timer');
+        assert.equal(planBuildRun(build, { action: 'write' }).stallTimeoutMs, 660_000);
+        assert.equal(planBuildRun(build, { action: 'questions' }).stallTimeoutMs, 660_000);
+        assert.equal(planBuildRun(build, { action: 'write', parts: ['premise', 'bible'] }).stallTimeoutMs, 300_000, 'no planning step, no longer timer');
         // The runner keeps 300 s for itself and for every job that does not ask.
         assert.equal(DEFAULT_JOB_STALL_TIMEOUT_MS, 300_000);
         assert.equal(bk.testing.getStallTimeoutMs(), 300_000);
@@ -379,7 +355,6 @@ describe('Campaign Builder thinking: the job', () => {
         const timeout = Object.assign(new Error('Model attempt timed out.'), { name: 'BkAttemptTimeout', code: 'BK_ATTEMPT_TIMEOUT', limitMs: THINKING_ATTEMPT_MS });
         const { report, job } = await runJob(made, {
             parts: ['premise', 'core', 'bible', 'cast'],
-            thinking: true,
             answer: moduleId => (moduleId === 'build-core' ? timeout : JSON.stringify({ value: PART_VALUES[moduleId.slice(6)], coverage: '' })),
         });
         assert.deepEqual(report.failed.map(item => [item.part, item.reason]), [['core', 'timeout']]);
@@ -390,28 +365,26 @@ describe('Campaign Builder thinking: the job', () => {
         assert.equal(job.generationOutcome.retryable, true, 'Try again');
     });
 
-    it('think blocks are stripped, and a reply that held only reasoning says what to try without a silent retry off thinking', async t => {
+    it('think blocks are stripped, and a reply that held only reasoning says what to try with no silent retry', async t => {
         t.after(() => bk.testing.restart());
         const stripped = await runJob(await emptyBuild(), {
             parts: ['premise', 'core'],
-            thinking: true,
             answer: moduleId => `<think>Plan the chapters first.</think>${JSON.stringify({ value: PART_VALUES[moduleId.slice(6)], coverage: '' })}`,
         });
         assert.deepEqual(stripped.report.written.sort(), ['core', 'premise']);
 
         const only = await runJob(await emptyBuild(), {
             parts: ['premise', 'core'],
-            thinking: true,
             answer: moduleId => (moduleId === 'build-core' ? { text: '', reasoning: 'Thinking about the chapters...' } : JSON.stringify({ value: PART_VALUES.premise, coverage: '' })),
         });
         const failure = only.report.failed.find(item => item.part === 'core');
         assert.equal(failure.reason, 'empty_reply');
         assert.equal(failure.detail, 'the reply held only reasoning and no text');
-        assert.equal(failure.hint, REASONING_ONLY_THINKING_HINT);
+        assert.equal(failure.hint, REASONING_ONLY_HINT);
         const coreCalls = only.calls.filter(call => call.moduleId === 'build-core');
         assert.ok(coreCalls.length >= 1);
         assert.ok(coreCalls.every(call => sendsNoOverride(call.request)), 'every core request keeps the connection\'s own thinking');
         const premiseCall = only.calls.find(call => call.moduleId === 'build-premise');
-        assert.ok(sendsReasoningOff(premiseCall.request, BINDINGS.profile));
+        assert.ok(sendsNoOverride(premiseCall.request), 'every step uses the saved level now');
     });
 });

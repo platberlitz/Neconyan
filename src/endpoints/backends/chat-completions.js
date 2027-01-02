@@ -3671,7 +3671,18 @@ async function handleChatCompletionsGenerateOnce(request, response) {
                 supported_reasoning_efforts: reasoningSupport.supportedEfforts,
             } });
         }
-        if (reasoningSupport.state !== 'unknown' || reasoningSupport.forbiddenEfforts.length || reasoningSupport.nativeFallback) {
+        // Neconyan: with no declared evidence for this model, Minimum must not be
+        // upgraded to the wire spelling 'minimal'. Real endpoints reject that
+        // spelling for unlisted models (valid levels: low, medium, high), so
+        // the nearest universally accepted rung is Low. Models that declare
+        // Minimum keep the minimal wire spelling below, as do the NanoGPT, Z.AI,
+        // Moonshot and ElectronHub gateways, which document 'minimal' as their
+        // own spelling (ElectronHub catalogues declare that exact rung).
+        const canonicalReasoningEffort = request.body.reasoning_effort === 'minimal' ? 'min' : request.body.reasoning_effort;
+        const gatewayDocumentsMinimal = [CHAT_COMPLETION_SOURCES.NANOGPT, CHAT_COMPLETION_SOURCES.ZAI, CHAT_COMPLETION_SOURCES.MOONSHOT, CHAT_COMPLETION_SOURCES.ELECTRONHUB].includes(reasoningIdentity.source);
+        if (canonicalReasoningEffort === 'min' && reasoningSupport.state === 'unknown' && !gatewayDocumentsMinimal) {
+            request.body.reasoning_effort = 'low';
+        } else if (reasoningSupport.state !== 'unknown' || reasoningSupport.forbiddenEfforts.length || reasoningSupport.nativeFallback) {
             if (reasoningSupport.omitted) delete request.body.reasoning_effort;
             else request.body.reasoning_effort = toWireReasoningEffort(request.body.reasoning_effort);
         }

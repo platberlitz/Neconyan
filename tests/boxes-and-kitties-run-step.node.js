@@ -54,7 +54,8 @@ test('a clean reply is used as model narration', async () => {
     assert.equal(calls[0].stepNamespace, 'bk:t:turn-1:narration');
     assert.equal(calls[0].generationType, 'quiet');
     assert.deepEqual(calls[0].context, { directories: { root: '/tmp/x' } });
-    assert.deepEqual(calls[0].overridePayload, { reasoning_effort: 'none' });
+    assert.equal(calls[0].overridePayload?.reasoning_effort, undefined, 'no reasoning override: the saved level applies');
+    assert.equal(calls[0].rawOptions?.reasoningEffort, undefined);
     assert.equal(calls[0].maxTokens, BK_OUTPUT_FLOOR);
     assert.equal('jobContext' in calls[0], false);
     // The '@narrate:' prefill travels inside the final user message, never as an assistant turn.
@@ -194,13 +195,14 @@ test('an aborted job stops instead of falling back', async () => {
     await assert.rejects(runBkModelStep(other, { module: narrationModule, ctx: narrationCtx(), binding: PROFILE, namespace: 'bk:t:e', generate: async () => { throw abortError; } }), { name: 'AbortError' });
 });
 
-test('reasoning is switched off for every binding kind', () => {
-    assert.deepEqual(reasoningOptions({ kind: 'active' }), { rawOptions: { reasoningEffort: 'none' } });
-    assert.deepEqual(reasoningOptions({ kind: 'active', backend: 'chat' }), { rawOptions: { reasoningEffort: 'none' } });
+test('no reasoning override is added for any binding kind; the saved level applies', () => {
+    assert.deepEqual(reasoningOptions({ kind: 'active' }), {});
+    assert.deepEqual(reasoningOptions({ kind: 'active', backend: 'chat' }), {});
     assert.deepEqual(reasoningOptions({ kind: 'active', backend: 'text' }), {});
-    assert.deepEqual(reasoningOptions({ kind: 'profile', backend: 'chat' }), { overridePayload: { reasoning_effort: 'none' } });
-    assert.deepEqual(reasoningOptions({ kind: 'profile' }), { overridePayload: { reasoning_effort: 'none' } });
+    assert.deepEqual(reasoningOptions({ kind: 'profile', backend: 'chat' }), {});
+    assert.deepEqual(reasoningOptions({ kind: 'profile' }), {});
     assert.deepEqual(reasoningOptions({ kind: 'profile', backend: 'text' }), {});
+    assert.deepEqual(reasoningOptions({ kind: 'profile', backend: 'chat' }, { think: true }), {});
 });
 
 test('every step asks for at least the output floor and keeps a higher connection limit', async () => {

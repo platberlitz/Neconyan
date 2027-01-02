@@ -3,7 +3,7 @@
 // builder job writes each part, which steps may think, and the time each step
 // may take. Pure: the job runner (builder/run.js) reads these figures.
 
-import { BUILDER_JOB_IDS, normaliseBuilderSettings, withBuilderConnection } from '../model-routing.js';
+import { BUILDER_JOB_IDS, withBuilderConnection } from '../model-routing.js';
 import { canonicalJson, sha256Hex } from '../rules/canonical.js';
 import { sceneKnowledge } from './kamige-facts.js';
 import { PART_IDS, STALE_BEFORE, isEmptyPartValue, partIdsOf } from './model.js';
@@ -89,7 +89,7 @@ export const STEP_JOBS = Object.freeze({
     'build-review': 'review',
 });
 
-/** The only steps 'Let the model think while planning' applies to (plan 3.9, decision 9). */
+/** The planning steps that always get the longer thinking deadlines (plan 3.9, decision 9). */
 export const THINKING_MODULES = Object.freeze(['build-questions', 'build-core', 'build-scenes', 'build-review']);
 
 export const ORDINARY_ATTEMPT_MS = 120_000;
@@ -111,9 +111,8 @@ export const THINKING_STALL_MS = 660_000;
  */
 export const BUILD_LORE_TOKENS = Object.freeze({ small: 2_000, medium: 6_000, large: 16_000 });
 
-/** What to try when a reply held only reasoning (plan 3.9). Never retried without thinking. */
-export const REASONING_ONLY_HINT = 'The reply held only reasoning and no text. Raise this profile\'s output limit.';
-export const REASONING_ONLY_THINKING_HINT = 'The reply held only reasoning and no text. Raise this profile\'s output limit, or turn off \'Let the model think while planning\'.';
+/** What to try when a reply held only reasoning (plan 3.9). */
+export const REASONING_ONLY_HINT = 'The reply held only reasoning and no text. Raise this profile\'s output limit, or lower its thinking level.';
 
 /** The builder job a step belongs to; a revision belongs to the job of its part. */
 export function jobForModule(moduleId, part = null) {
@@ -123,9 +122,9 @@ export function jobForModule(moduleId, part = null) {
     return own ? jobOfPart(own[1]) : null;
 }
 
-/** Whether one step runs with the model's own thinking level: the switch is on and the step is listed. */
-export function stepThinks(moduleId, { thinking = false } = {}) {
-    return thinking === true && THINKING_MODULES.includes(moduleId);
+/** Whether one step is a planning step that gets the longer thinking deadlines. */
+export function stepThinks(moduleId) {
+    return THINKING_MODULES.includes(moduleId);
 }
 
 /**
@@ -138,13 +137,13 @@ export function stepRouting(values, moduleId, part = null) {
     const job = jobForModule(moduleId, part);
     return {
         values: job ? withBuilderConnection(values, job) : values,
-        think: stepThinks(moduleId, { thinking: normaliseBuilderSettings(values?.builder).thinking }),
+        think: stepThinks(moduleId),
     };
 }
 
 /** One step's attempt timeout and whole-step deadline. */
-export function stepTiming(moduleId, { thinking = false, part = null } = {}) {
-    const think = stepThinks(moduleId, { thinking });
+export function stepTiming(moduleId, { part = null } = {}) {
+    const think = stepThinks(moduleId);
     if (think) return { think, attemptTimeoutMs: THINKING_ATTEMPT_MS, deadlineMs: THINKING_STEP_DEADLINE_MS };
     // A revision takes as long as the part it writes again.
     return LONG_MODULES.includes(moduleId === 'build-revise' && part ? `build-${part}` : moduleId)
@@ -157,13 +156,13 @@ export function stepTiming(moduleId, { thinking = false, part = null } = {}) {
  * once, by its longest member, plus a margin.
  * @param {string[][]} groups module ids, one array per group run in parallel
  */
-export function jobDeadlineMs(groups, { thinking = false, part = null } = {}) {
-    return groups.reduce((sum, group) => sum + Math.max(0, ...group.map(moduleId => stepTiming(moduleId, { thinking, part }).deadlineMs)), 0) + JOB_DEADLINE_MARGIN_MS;
+export function jobDeadlineMs(groups, { part = null } = {}) {
+    return groups.reduce((sum, group) => sum + Math.max(0, ...group.map(moduleId => stepTiming(moduleId, { part }).deadlineMs)), 0) + JOB_DEADLINE_MARGIN_MS;
 }
 
-/** The runner's stall timer: longer only for a job that holds a thinking step. */
-export function jobStallTimeoutMs(groups, { thinking = false } = {}) {
-    return groups.some(group => group.some(moduleId => stepThinks(moduleId, { thinking }))) ? THINKING_STALL_MS : DEFAULT_STALL_MS;
+/** The runner's stall timer: longer only for a job that holds a planning step. */
+export function jobStallTimeoutMs(groups) {
+    return groups.some(group => group.some(moduleId => stepThinks(moduleId))) ? THINKING_STALL_MS : DEFAULT_STALL_MS;
 }
 
 /** Every part downstream of the given ones, in the kind's own order. */
