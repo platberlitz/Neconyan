@@ -33,6 +33,7 @@ function picture([red, green, blue], width = 400, height = 600) {
 const file = (name, colour) => ({ name, mimeType: 'image/png', buffer: picture(colour) });
 const BLUE = [20, 40, 220];
 const RED = [220, 30, 30];
+const GREEN = [20, 200, 40];
 
 // The colours of every drawn picture of this file inside the given part of the page.
 const drawn = (page, name, within = 'body') => page.evaluate(async ({ name, within }) => {
@@ -44,8 +45,8 @@ const drawn = (page, name, within = 'body') => page.evaluate(async ({ name, with
         canvas.width = canvas.height = 1;
         const context = canvas.getContext('2d');
         context.drawImage(image, 0, 0, 1, 1);
-        const [red, , blue] = context.getImageData(0, 0, 1, 1).data;
-        colours.add(red > 120 && blue < 120 ? 'red' : blue > 120 && red < 120 ? 'blue' : 'other');
+        const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+        colours.add(green > 120 && red < 120 && blue < 120 ? 'green' : red > 120 && blue < 120 ? 'red' : blue > 120 && red < 120 ? 'blue' : 'other');
     }
     return [...colours].sort().join(' and ') || 'nothing drawn';
 }, { name, within });
@@ -128,11 +129,32 @@ const chatPicture = (page, avatar) => page.evaluate(avatar => {
 }, avatar);
 
 // Opens the large picture from the chat, checks it and closes it again.
-async function zoomShows(page, avatar, colour, message) {
-    await page.locator('#chat .mes[is_user="false"] .avatar').last().click();
-    await shows(page, avatar, colour, message, '.zoomed_avatar');
-    await page.locator('.zoomed_avatar .dragClose').click();
-    await expect(page.locator('.zoomed_avatar')).toHaveCount(0);
+async function zoomShows(page, avatar, colour, message, row = page.locator('#chat .mes[is_user="false"]').last()) {
+    const shown = row.locator('.avatar');
+    await shown.scrollIntoViewIfNeeded();
+    // A cat can sleep across part of the avatar, so tap where the avatar itself is on top, as a person would.
+    let position = null;
+    await expect.poll(async () => position = await shown.evaluate(avatar => {
+        const box = avatar.getBoundingClientRect();
+        const free = [];
+        for (let y = 4; y < box.height - 3; y += 4) {
+            for (let x = 4; x < box.width - 3; x += 4) {
+                const top = document.elementFromPoint(box.left + x, box.top + y);
+                if (top && avatar.contains(top)) free.push({ x, y });
+            }
+        }
+        // The middle of what is free, not a sliver at its edge.
+        const points = Math.floor(box.width / 4) * Math.floor(box.height / 4);
+        return free.length > points / 5 ? free[Math.floor(free.length / 2)] : null;
+    }), { message: 'Enough of the avatar is free to tap' }).not.toBeNull();
+    await shown.click({ position });
+    // The page also keeps a closed copy of this window as a template, so look only at the opened one.
+    const opened = page.locator('body > .zoomed_avatar');
+    await shows(page, avatar, colour, message, 'body > .zoomed_avatar');
+    const address = await opened.locator('img').first().getAttribute('src');
+    await opened.locator('.dragClose').click();
+    await expect(opened).toHaveCount(0);
+    return address;
 }
 
 for (const phone of [true, false]) {
@@ -230,6 +252,24 @@ for (const phone of [true, false]) {
                     expect(size.sent, 'Nothing was asked of the server').toBe(0);
                     expect(size.picture).toBeGreaterThan(0);
                 }
+            });
+
+            await test.step('a message zooms the picture it shows', async () => {
+                // Only drawn in this page, never saved: one message with the persona's picture, one with a Scenario Note's own.
+                const scenario = `data:image/png;base64,${picture(GREEN, 40, 60).toString('base64')}`;
+                await second.evaluate(([persona, scenario]) => {
+                    const context = window.SillyTavern.getContext();
+                    context.powerUserSettings.personas[persona] = 'Cache';
+                    for (const force_avatar of [`/thumbnail?type=persona&file=${persona}`, scenario]) {
+                        const message = { name: 'Cache', is_user: true, is_system: false, send_date: new Date().toISOString(), mes: 'Zoom this', extra: {}, force_avatar };
+                        context.chat.push(message);
+                        context.addOneMessage(message);
+                    }
+                }, [PERSONA, scenario]);
+                const rows = second.locator('#chat .mes[is_user="true"]');
+                const address = await zoomShows(second, PERSONA, 'blue', 'A persona message opens the persona', rows.nth(-2));
+                expect(address).toMatch(/^\/User%20Avatars\/cache-persona\.png\?v=/);
+                expect(await zoomShows(second, 'data:image/png', 'green', 'A Scenario Note message opens its own picture', rows.last())).toBe(scenario);
             });
 
             await test.step('persona', async () => {

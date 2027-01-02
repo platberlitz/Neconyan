@@ -47,7 +47,9 @@ describe('Android avatar resource budget', () => {
         expect(zoomClickHandler).toContain('const originalAvatarURL = avatarImage.attr(\'data-original-src\');');
         expect(zoomClickHandler).toContain('const fullAvatarURL = originalAvatarURL || avatarImage.attr(\'src\');');
         expect(zoomClickHandler).toContain('avatarImage.attr(\'data-thumbnail-src\') || avatarImage.attr(\'src\') || fullAvatarURL');
-        expect(zoomClickHandler).toContain('originalAvatarURL || avatarSource?.original || getUserAvatar(targetAvatarImg)');
+        expect(zoomClickHandler).toContain('const largeAvatarURL = getLargeAvatarUrl(fullAvatarURL);');
+        expect(zoomClickHandler).toContain('const avatarSrc = largeAvatarURL || thumbURL;');
+        expect(zoomClickHandler).toContain('const personaSrc = largeAvatarURL || getUserAvatar(targetAvatarImg);');
     });
 
     test('avatar refresh cache busts both desktop and mobile thumbnail sources', () => {

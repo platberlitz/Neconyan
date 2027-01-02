@@ -15627,6 +15627,12 @@ function getAvatarRenderSources(rawSrc) {
     return { desktop: rawSrc, mobile: rawSrc, original: rawSrc };
 }
 
+// The full-size version of the picture a message shows, at its current address.
+function getLargeAvatarUrl(shownUrl) {
+    const avatar = parseAvatarSource(shownUrl);
+    return avatar?.type ? withThumbnailVersion(avatar.type, avatar.file, avatar.original) : shownUrl;
+}
+
 /**
  * Parses an avatar URL from either the thumbnail endpoint or the full avatar path.
  * @param {string} rawSrc Avatar image source.
@@ -24817,8 +24823,8 @@ jQuery(async function () {
             });
         }
 
-        const currentOriginal = avatarSource?.original && withThumbnailVersion(avatarSource.type, avatarSource.file, avatarSource.original);
-        const avatarSrc = currentOriginal || fullAvatarURL || thumbURL;
+        const largeAvatarURL = getLargeAvatarUrl(fullAvatarURL);
+        const avatarSrc = largeAvatarURL || thumbURL;
         if ($(`.zoomed_avatar[forChar="${charname}"]`).length) {
             console.debug('removing container as it already existed');
             $(`.zoomed_avatar[forChar="${charname}"]`).fadeOut(animation_duration, () => {
@@ -24840,7 +24846,7 @@ jQuery(async function () {
                 //handle user and system avatars
                 const isValidPersona = targetAvatarImg in power_user.personas;
                 if (isValidPersona) {
-                    const personaSrc = currentOriginal || originalAvatarURL || getUserAvatar(targetAvatarImg);
+                    const personaSrc = largeAvatarURL || getUserAvatar(targetAvatarImg);
                     zoomedAvatarImgElement.attr('src', personaSrc);
                     zoomedAvatarImgElement.attr('data-izoomify-url', personaSrc);
                 } else {
