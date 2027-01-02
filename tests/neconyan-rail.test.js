@@ -734,6 +734,17 @@ describe('Neconyan workspace rail behavior', () => {
         expect(calls).toEqual(['pathfinder', 'focus:Dialogue Colors', 'focus:Quick Image Gen']);
     });
 
+    test('Pawthfinder opens its tool page while Agents has not arrived', () => {
+        const opened = [];
+        const runtime = createWelcomeRuntime();
+        runtime.context.NeconyanShell = { openIncludedTool: id => opened.push(id) > 0 };
+        runtime.context.NeconyanAgents = undefined;
+
+        runtime.context.activateNeconyanRailRoute('pathfinder');
+
+        expect(opened).toEqual(['pathfinder']);
+    });
+
     test('groups every bundled tool into a named section instead of one Included tools list', () => {
         const build = getWelcomeFunctionSource('ensureNeconyanRail');
         const section = (start, end) => build.slice(build.indexOf(start), build.indexOf(end, build.indexOf(start)));

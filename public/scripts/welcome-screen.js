@@ -2931,6 +2931,8 @@ function activateNeconyanRailRoute(route) {
             shell?.openTab?.('characters', 'persona');
             break;
         case 'pathfinder':
+            // The tool page waits for Agents and offers Retry when it has not arrived.
+            if (!globalThis.NeconyanAgents && shell?.openIncludedTool?.('pathfinder')) break;
             void globalThis.NeconyanAgents?.openPathfinder?.();
             break;
         case 'dialogue-colors':

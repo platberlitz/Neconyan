@@ -7394,7 +7394,9 @@ function getPathfinderSettingsAgent() {
 
 let pathfinderMountToken = 0;
 
-function openPathfinder() {
+async function openPathfinder() {
+    // Home takes taps before the saved agents have been read.
+    if (!getPathfinderSettingsAgent()) await agentsFirstStart;
     const agent = getPathfinderSettingsAgent();
     if (!agent) {
         toastr.warning('Pawthfinder agent is not available.');

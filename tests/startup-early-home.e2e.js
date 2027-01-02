@@ -1,7 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { IMAGE_EXTENSION, DIALOGUE_COLORS, isReady, reloadWithSlowExtension, tapChatTwice, expectChatOpenedOnce, sendTwice, expectSentOnce } from './startup-late-extension-helpers.js';
+import { AGENTS_PANEL, IMAGE_EXTENSION, DIALOGUE_COLORS, isReady, reloadWithSlowExtension, tapChatTwice, expectChatOpenedOnce, sendTwice, expectSentOnce } from './startup-late-extension-helpers.js';
 
 test.setTimeout(180000);
 // eslint-disable-next-line playwright/no-skipped-test -- Uses an owned server, because a person's own extension has to be installed.
@@ -78,6 +78,23 @@ for (const phone of [true, false]) {
             const { eventSource, event_types } = await import('/script.js');
             return eventSource.events[event_types.CHAT_CHANGED].some(listener => listener.name === 'handleHostChatChanged');
         })).toBe(true);
+        expect(app.navigationErrors).toEqual([]);
+    });
+
+    test(`Pawthfinder opens once Agents has finished its own set-up on ${device}`, async ({ app }) => {
+        const { page, release } = await reloadWithSlowExtension(app, { phone, extension: AGENTS_PANEL });
+        const settings = page.locator('.neconyan-included-tool-content .pf--inline-mount');
+        try {
+            await expect.poll(() => isReady(page), { timeout: 60000 }).toBe(true);
+            await page.locator('#neconyan-workspace-rail [data-neconyan-route="pathfinder"]').dispatchEvent('click');
+            await page.waitForTimeout(1000);
+            await expect(settings).toHaveCount(0);
+            await expect(page.locator('#toast-container')).not.toContainText('is not available');
+        } finally {
+            release();
+        }
+        await expect(settings).toBeVisible({ timeout: 30000 });
+        await expect(page.locator('#toast-container')).not.toContainText('is not available');
         expect(app.navigationErrors).toEqual([]);
     });
 
