@@ -7,42 +7,60 @@ import { test } from './neconyan-conversation-durable-fixture.js';
 const extension = '/scripts/extensions/third-party/Neconyan-Time-Machine';
 const moduleName = 'NeconyanCardTimeMachine';
 const DAY = 24 * 60 * 60 * 1000;
+const WEEK_LATER = { NODE_OPTIONS: `--import ${new URL('./server-clock-shift.js', import.meta.url).href}`, SHIFT_DAYS: '8' };
+
+/** An account with Time Machine switched on, and what the tests need to see of it on disk. */
+async function timeMachineAccount(app, phone) {
+    const account = await app.account({
+        phone,
+        configureSettings(saved) {
+            saved.extension_settings.disabledExtensions = saved.extension_settings.disabledExtensions
+                .filter(name => name !== 'third-party/Neconyan-Time-Machine');
+        },
+    });
+    const home = path.join(app.dataRoot, 'default-user');
+    const settingsFile = path.join(home, 'settings.json');
+    const readSettings = async () => JSON.parse(await fs.readFile(settingsFile, 'utf8'));
+    /** Opens the app and waits until its start-up has asked the server to tidy. */
+    const visit = async () => {
+        const answer = account.context.waitForEvent('response', {
+            predicate: response => response.url().endsWith('/api/operations/time-machine/tidy'), timeout: 120000,
+        });
+        const [page, response] = await Promise.all([account.open({ workspace: false }), answer]);
+        expect(response.status()).toBe(200);
+        return { page, result: await response.json() };
+    };
+    const openTimeMachine = async page => {
+        await page.evaluate(async extension => {
+            void (await import(extension + '/src/ui.js')).openTimeMachine();
+        }, extension);
+    };
+    const snapshotEverything = async page => {
+        await openTimeMachine(page);
+        const capture = page.getByRole('button', { name: 'Snapshot everything now', exact: true });
+        await capture.click();
+        await expect(page.locator('.sbctm-status')).toContainText('Stored', { timeout: 90000 });
+        await expect(capture).toBeEnabled();
+    };
+    return {
+        folder: path.join(home, 'user', 'files'), backups: path.join(home, 'backups'), visit, openTimeMachine, snapshotEverything,
+        listed: async () => (await readSettings()).extension_settings[moduleName].snapshots,
+        async edit(change) {
+            const settings = await readSettings();
+            change(settings.extension_settings);
+            await fs.writeFile(settingsFile, JSON.stringify(settings));
+        },
+    };
+}
 
 for (const phone of [true, false]) {
     test(`leftover snapshot files go and every listed snapshot still opens on ${phone ? 'phone' : 'desktop'}`, async ({ app }) => {
         test.setTimeout(300000);
-        const account = await app.account({
-            phone,
-            configureSettings(saved) {
-                saved.extension_settings.disabledExtensions = saved.extension_settings.disabledExtensions
-                    .filter(name => name !== 'third-party/Neconyan-Time-Machine');
-            },
-        });
-        const home = path.join(app.dataRoot, 'default-user');
-        const folder = path.join(home, 'user', 'files');
-        const listed = async () => JSON.parse(await fs.readFile(path.join(home, 'settings.json'), 'utf8'))
-            .extension_settings[moduleName].snapshots;
-        const visit = async () => {
-            const answer = account.context.waitForEvent('response', {
-                predicate: response => response.url().endsWith('/api/operations/time-machine/tidy'), timeout: 120000,
-            });
-            const [page, response] = await Promise.all([account.open({ workspace: false }), answer]);
-            expect(response.status()).toBe(200);
-            return { page, result: await response.json() };
-        };
-        const openTimeMachine = async page => {
-            await page.evaluate(async extension => {
-                void (await import(extension + '/src/ui.js')).openTimeMachine();
-            }, extension);
-        };
+        const { folder, listed, visit, openTimeMachine, snapshotEverything } = await timeMachineAccount(app, phone);
 
         // Real snapshots, made by the app itself.
         const first = await visit();
-        await openTimeMachine(first.page);
-        const capture = first.page.getByRole('button', { name: 'Snapshot everything now', exact: true });
-        await capture.click();
-        await expect(first.page.locator('.sbctm-status')).toContainText('Stored', { timeout: 90000 });
-        await expect(capture).toBeEnabled();
+        await snapshotEverything(first.page);
         await first.page.close();
         const before = (await listed()).map(row => row.name);
         expect(before.some(name => name.startsWith('cardtm_character_'))).toBe(true);
@@ -69,7 +87,7 @@ for (const phone of [true, false]) {
         await fresh.page.close();
 
         await app.stop();
-        await app.start({ env: { NODE_OPTIONS: `--import ${new URL('./server-clock-shift.js', import.meta.url).href}`, SHIFT_DAYS: '8' } });
+        await app.start({ env: WEEK_LATER });
         const { page, result } = await visit();
         expect(result).toEqual({ deleted: leftovers.length, refused: null });
         const files = await fs.readdir(folder);
@@ -97,3 +115,40 @@ for (const phone of [true, false]) {
         expect(app.navigationErrors).toEqual([]);
     });
 }
+
+test('saved versions survive a snapshot list that is lost and built again', async ({ app }) => {
+    test.setTimeout(420000);
+    const { folder, backups, edit, listed, visit, snapshotEverything } = await timeMachineAccount(app, true);
+    const first = await visit();
+    await snapshotEverything(first.page);
+    await first.page.close();
+    // The start-up sweep only saves presets again, so these files are the only copies of the character.
+    const characters = (await listed()).map(row => row.name).filter(name => name.startsWith('cardtm_character_'));
+    expect(characters.length).toBeGreaterThan(0);
+
+    for (const [label, lose] of [
+        ['damaged', settings => { settings[moduleName].snapshots = 'damaged'; }],
+        ['emptied', settings => { settings[moduleName].snapshots = []; }],
+        ['missing', settings => { delete settings[moduleName]; }],
+    ]) {
+        await test.step(label, async () => {
+            await app.stop();
+            await edit(lose);
+            await app.start({ env: WEEK_LATER });
+            await (await visit()).page.close();
+            // In time every settings backup that still names the old files makes way for a newer one.
+            await app.stop();
+            const old = (await fs.readdir(backups)).filter(name => name.startsWith('settings_'));
+            for (const name of old) await fs.rm(path.join(backups, name));
+            await app.start({ env: WEEK_LATER });
+            const { page, result } = await visit();
+            await page.close();
+            expect(result.refused).toBe(null);
+            const rows = (await listed()).map(row => row.name);
+            expect(rows.length).toBeGreaterThan(0);
+            expect(rows.filter(name => characters.includes(name))).toEqual([]);
+            expect(await fs.readdir(folder)).toEqual(expect.arrayContaining([...characters, ...rows]));
+        });
+    }
+    expect(app.navigationErrors).toEqual([]);
+});

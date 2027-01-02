@@ -1,1 +1,1 @@
-**Time Machine** now clears out leftover snapshot files that an interrupted first run left in your files folder; it only deletes files at least a week old that no saved snapshot mentions, and keeps everything if it cannot read your snapshot list.
+**Time Machine** now clears out leftover snapshot files that an interrupted first run left in your files folder; a file only goes if it's at least a week old, no saved snapshot mentions it, and a snapshot still in your list holds exactly the same content.

@@ -3,13 +3,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fixture } from './roleplay-transactions-fixture.js';
+import { loadPage } from './time-machine-page.js';
 
 const { acceptApplicationOperation, runOperation } = await import('../src/operations/jobs.js');
 await import('../src/operations/time-machine.js');
 const { tidyTimeMachineFiles } = await import('../src/operations/time-machine-tidy.js');
 const { getJob, updateJob } = await import('../src/jobs/store.js');
 const { router } = await import('../src/endpoints/operations.js');
-const { validateSnapshotPayload } = await import('../public/scripts/extensions/third-party/Neconyan-Time-Machine/src/core.js');
+const { captureAccountImport } = await import('../src/operations/account-import.js');
+const { admitOperation, finalizeOperation, readOperation } = await import('../src/operations/store.js');
+const { hashOf, validateSnapshotPayload } = await import('../public/scripts/extensions/third-party/Neconyan-Time-Machine/src/core.js');
 
 const MODULE = 'NeconyanCardTimeMachine';
 const DAY = 24 * 60 * 60 * 1000;
@@ -34,7 +37,7 @@ async function captured(t) {
     const settings = () => JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
     const taken = Date.now();
     const p = {
-        dirs, base, request, context, accept, settings, settingsPath, taken,
+        dirs, base, scope: f.scope, request, context, accept, settings, settingsPath, taken,
         now: taken + 30 * DAY,
         rows: () => settings().extension_settings[MODULE].snapshots,
         edit(change) {
@@ -42,11 +45,14 @@ async function captured(t) {
             change(next.extension_settings[MODULE], next);
             fs.writeFileSync(settingsPath, JSON.stringify(next));
         },
-        leftover(label, ts = taken - DAY) {
+        /** What an interrupted sweep leaves: the same content as a listed snapshot, under a name no list mentions. */
+        leftover(label, ts = taken - DAY, change = {}) {
             const name = `cardtm_preset_${label}_${ts}_${TOKEN}.json`;
-            fs.writeFileSync(path.join(dirs.files, name), '{}');
+            const payload = p.open(p.rows().find(row => row.target === 'openai/Moon').name);
+            fs.writeFileSync(path.join(dirs.files, name), JSON.stringify({ ...payload, ts, ...change }));
             return name;
         },
+        open: name => JSON.parse(fs.readFileSync(path.join(dirs.files, name), 'utf8')),
         files: () => fs.readdirSync(dirs.files).sort(),
         tidy: (options = {}, lastCommit = settings().extension_settings[MODULE].lastCommit) =>
             tidyTimeMachineFiles(base, { lastCommit }, { now: () => p.now, ...options }),
@@ -212,4 +218,206 @@ test('two tidies at once delete each file once and nothing else', async t => {
     assert.deepEqual(results.map(result => result.refused), [null, null]);
     assert.equal(results[0].deleted + results[1].deleted, 30);
     assert.deepEqual(p.files(), p.rows().map(row => row.name).sort());
+});
+
+/** Every distinct thing that any snapshot file on disk still holds. */
+async function contents(p) {
+    const held = new Set();
+    for (const name of p.files().filter(name => name.startsWith('cardtm_'))) {
+        const { kind, target, data, tags } = p.open(name);
+        held.add(`${kind}:${target}:${await hashOf({ data, tags })}`);
+    }
+    return held;
+}
+
+for (const [label, lose] of [
+    ['damaged', module => { module.snapshots = 'damaged'; }],
+    ['emptied', module => { module.snapshots = []; }],
+    ['lost with its whole section', (_module, settings) => { delete settings.extension_settings[MODULE]; }],
+    ['replaced by another account\'s', module => {
+        const name = `cardtm_preset_other_${Date.now()}_${TOKEN}.json`;
+        module.snapshots = [{ id: name, name, kind: 'preset', target: 'openai/Other', label: 'Other', ts: Date.now(), size: 1, hash: null, url: `/user/files/${name}` }];
+    }],
+]) {
+    test(`older versions survive a list that was ${label}, after the page has built a new one`, async t => {
+        const p = await captured(t);
+        const account = { base: p.base, settingsPath: p.settingsPath, now: () => p.now };
+        fs.writeFileSync(path.join(p.dirs.openAI_Settings, 'Moon.json'), JSON.stringify({ temperature: 0.9, name: 'Moon' }));
+        assert.deepEqual(await loadPage(account), { deleted: 0, refused: null });
+        const before = await contents(p);
+        const lost = p.rows().map(row => row.name);
+        const onlyCopy = lost.find(name => p.open(name).target === 'openai/Moon' && p.open(name).data.temperature === 0.5);
+        p.edit(lose);
+        // No settings backup is left that could still name the old files.
+        assert.deepEqual(fs.readdirSync(p.dirs.backups), []);
+        for (let load = 0; load < 2; load++) {
+            assert.equal((await loadPage(account)).refused, null);
+            const rows = p.rows().map(row => row.name);
+            assert.ok(rows.some(name => name.startsWith('cardtm_preset_openai-Moon_')), 'the page built a healthy list again');
+            assert.ok(!rows.includes(onlyCopy), 'the new list does not know the old version');
+            assert.ok(p.files().includes(onlyCopy));
+            assert.deepEqual(await contents(p), before);
+        }
+        // The versions that the new sweep saved again are the ones that can go.
+        assert.ok(lost.some(name => !p.files().includes(name)));
+    });
+}
+
+const BUNDLED = new URL('../default/content/presets/', import.meta.url);
+function bundledPresets(p) {
+    for (const [key, folder] of [['openAI_Settings', 'openai'], ['textGen_Settings', 'textgen'], ['koboldAI_Settings', 'kobold'], ['novelAI_Settings', 'novel'],
+        ['instruct', 'instruct'], ['context', 'context'], ['sysprompt', 'sysprompt'], ['reasoning', 'reasoning']]) {
+        p.dirs[key] ??= path.join(p.dirs.root, folder);
+        fs.cpSync(new URL(folder, BUNDLED), p.dirs[key], { recursive: true });
+    }
+}
+
+for (const [label, options] of [
+    ['before its list was ever saved', { saveProgress: false, closeAfter: 100 }],
+    ['between two saves of its progress', { closeAfter: 50 }],
+]) {
+    test(`an interrupted first sweep stopped ${label} leaves only what was edited since, once the next one is complete`, async t => {
+        const p = await captured(t);
+        bundledPresets(p);
+        const account = { base: p.base, settingsPath: p.settingsPath, now: () => p.now };
+        const start = new Set(p.files());
+        assert.equal(await loadPage(account, options), null);
+        const listed = new Set(p.rows().map(row => row.name));
+        const leftovers = p.files().filter(name => !start.has(name) && !listed.has(name));
+        assert.equal(leftovers.length, options.saveProgress === false ? 100 : 10);
+        // One preset was edited in between, so the interrupted sweep holds its only earlier version.
+        const edited = leftovers.find(name => p.open(name).target.startsWith('openai/')) ?? leftovers[0];
+        const { target, data } = p.open(edited);
+        const [apiId, ...rest] = target.split('/');
+        const key = { openai: 'openAI_Settings', textgenerationwebui: 'textGen_Settings', kobold: 'koboldAI_Settings', novel: 'novelAI_Settings' }[apiId] ?? apiId;
+        const file = fs.readdirSync(p.dirs[key]).find(name => name === `${rest.join('/')}.json`
+            || JSON.parse(fs.readFileSync(path.join(p.dirs[key], name), 'utf8')).name === rest.join('/'));
+        fs.writeFileSync(path.join(p.dirs[key], file), JSON.stringify({ ...data, edited: true }));
+        const before = await contents(p);
+        assert.deepEqual(await loadPage(account), { deleted: leftovers.length - 1, refused: null });
+        t.diagnostic(`${leftovers.length} leftovers, ${leftovers.length - 1} deleted, 1 kept because its preset was edited in between`);
+        assert.deepEqual(p.files().filter(name => leftovers.includes(name)), [edited]);
+        const after = await contents(p);
+        for (const held of before) assert.ok(after.has(held), held);
+        for (const row of p.rows()) await validateSnapshotPayload(row, p.open(row.name));
+    });
+}
+
+test('a leftover stays unless a readable listed snapshot holds exactly the same', async t => {
+    const p = await captured(t);
+    const { data, hash } = p.open(p.leftover('twin'));
+    const kept = [
+        p.leftover('other-content', undefined, { data: { ...data, temperature: 0.1 }, hash: await hashOf({ data: { ...data, temperature: 0.1 } }) }),
+        p.leftover('false-hash', undefined, { data: { ...data, temperature: 0.2 }, hash }),
+        p.leftover('no-hash-other-content', undefined, { data: { ...data, temperature: 0.3 }, hash: undefined }),
+        p.leftover('other-target', undefined, { target: 'openai/Gone' }),
+        p.leftover('other-kind', undefined, { kind: 'lorebook' }),
+        p.leftover('extra', undefined, { tags: ['mine'], hash: await hashOf({ data, tags: ['mine'] }) }),
+        p.leftover('other-format', undefined, { format: 2 }),
+    ];
+    const cut = p.leftover('cut-off');
+    fs.truncateSync(path.join(p.dirs.files, cut), 40);
+    const before = p.files();
+    assert.deepEqual(await p.tidy(), { deleted: 1, refused: null });
+    assert.deepEqual(p.files(), before.filter(name => !name.includes('_twin_')));
+    for (const name of [...kept, cut]) assert.ok(p.files().includes(name), name);
+});
+
+test('a leftover without a stored hash goes when its content is the same', async t => {
+    const p = await captured(t);
+    p.leftover('older-format', undefined, { hash: undefined });
+    assert.deepEqual(await p.tidy(), { deleted: 1, refused: null });
+});
+
+for (const [label, harm] of [
+    ['missing', filename => fs.rmSync(filename)],
+    ['cut off', filename => fs.truncateSync(filename, 40)],
+    ['changed', filename => fs.writeFileSync(filename, fs.readFileSync(filename, 'utf8').replace('0.5', '0.6'))],
+    ['a link', filename => { fs.renameSync(filename, filename + '.moved'); fs.symlinkSync(filename + '.moved', filename); }],
+]) {
+    test(`a leftover stays when the listed file it repeats is ${label}`, async t => {
+        const p = await captured(t);
+        const old = p.leftover('old');
+        harm(path.join(p.dirs.files, p.rows().find(row => row.target === 'openai/Moon').name));
+        assert.deepEqual(await p.tidy(), { deleted: 0, refused: null });
+        assert.ok(p.files().includes(old));
+    });
+    test(`a leftover stays when the listed file it repeats becomes ${label} between batches`, async t => {
+        const p = await captured(t);
+        for (let index = 0; index < 4; index++) p.leftover(`old-${index}`);
+        const twin = path.join(p.dirs.files, p.rows().find(row => row.target === 'openai/Moon').name);
+        let harmed = false;
+        const betweenBatches = () => { if (!harmed) harm(twin); harmed = true; };
+        assert.deepEqual(await p.tidy({ batchSize: 2, betweenBatches }), { deleted: 2, refused: null });
+    });
+}
+
+test('a leftover stays when its twin leaves the list, or it is rewritten itself, between batches', async t => {
+    const p = await captured(t);
+    for (let index = 0; index < 6; index++) p.leftover(`old-${index}`);
+    let step = 0;
+    const betweenBatches = () => {
+        if (step++ === 0) {
+            const filename = path.join(p.dirs.files, p.files().find(name => name.includes('_old-')));
+            fs.writeFileSync(filename, JSON.stringify({ ...JSON.parse(fs.readFileSync(filename, 'utf8')), data: { mine: true } }));
+        } else {
+            p.edit(module => { module.snapshots = module.snapshots.filter(row => row.target !== 'openai/Moon'); });
+        }
+    };
+    assert.deepEqual(await p.tidy({ batchSize: 2, betweenBatches }), { deleted: 3, refused: null });
+});
+
+test('nothing goes while an import is unfinished, and what it lists afterwards opens', async t => {
+    const p = await captured(t);
+    // The imported account has the same version of Moon, so its file repeats a listed one until its own list arrives.
+    const source = path.join(path.dirname(p.dirs.root), 'source');
+    const ts = p.taken - 20 * DAY;
+    const name = `cardtm_preset_Moon_${ts}_${TOKEN}.json`;
+    fs.mkdirSync(path.join(source, 'user/files'), { recursive: true });
+    fs.mkdirSync(path.join(source, 'characters'), { recursive: true });
+    const payload = { ...p.open(p.rows().find(row => row.target === 'openai/Moon').name), ts };
+    fs.writeFileSync(path.join(source, 'user/files', name), JSON.stringify(payload));
+    for (let index = 10; index < 40; index++) fs.writeFileSync(path.join(source, 'user/files', `z-${index}.txt`), 'x');
+    const row = { id: name, name, kind: 'preset', target: 'openai/Moon', label: 'Moon', ts, size: 10, hash: payload.hash, url: `/user/files/${name}` };
+    fs.writeFileSync(path.join(source, 'settings.json'), JSON.stringify({ extension_settings: { [MODULE]: { lastCommit: 'imported', snapshots: [row] } } }));
+    const input = { mode: 'folder', path: source };
+    const plan = await captureAccountImport(p.base, p.scope, input, { defaults: { directories: [], files: [] } });
+    const { job } = admitOperation(p.base, p.scope, { key: 'import', kind: 'account-import', input, plan, label: 'Import', applyTarget: { kind: 'account', id: 'import' } });
+    finalizeOperation({ ...p.base, job });
+    await assertRefused(p, 'account-import-unfinished');
+    await assert.rejects(runOperation(p.context(job), { afterImportPublication: ({ relative }) => {
+        if (relative === 'user/files/z-30.txt') throw new Error('stopped');
+    } }), /stopped/);
+    assert.ok(p.files().includes(name));
+    for (const state of ['running', 'interrupted', 'failed', 'cancelled']) {
+        updateJob(p.dirs, job.id, current => ({ ...current, state }));
+        await assertRefused(p, 'account-import-unfinished');
+    }
+    updateJob(p.dirs, job.id, current => ({ ...current, state: 'running' }));
+    await runOperation(p.context(job));
+    assert.equal(readOperation(p.base, 'import').state, 'completed');
+    assert.ok(p.rows().some(item => item.name === name));
+    await p.tidy();
+    await validateSnapshotPayload(row, p.open(name));
+});
+
+test('a failed capture that can still be finished holds everything back', async t => {
+    const p = await captured(t);
+    p.leftover('old');
+    fs.writeFileSync(path.join(p.dirs.openAI_Settings, 'Comet.json'), JSON.stringify({ temperature: 1 }));
+    const { job } = await p.accept('second');
+    await assert.rejects(runOperation(p.context(job), { afterTimeMachineIndex: () => { throw new Error('stopped'); } }), /stopped/);
+    updateJob(p.dirs, job.id, current => ({ ...current, state: 'failed' }));
+    await assertRefused(p, 'snapshot-capture-unfinished');
+});
+
+test('a file copied in with its old date counts as new', async t => {
+    const p = await captured(t);
+    const old = p.leftover('old', p.taken - 30 * DAY);
+    fs.utimesSync(path.join(p.dirs.files, old), (p.taken - 30 * DAY) / 1000, (p.taken - 30 * DAY) / 1000);
+    p.now = p.taken + 6 * DAY;
+    assert.deepEqual(await p.tidy(), { deleted: 0, refused: null });
+    assert.ok(p.files().includes(old));
+    p.now = p.taken + 8 * DAY;
+    assert.deepEqual(await p.tidy(), { deleted: 1, refused: null });
 });
