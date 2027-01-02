@@ -695,19 +695,60 @@ body.neconyan.neco-window-dragging .neco-window-dragged.neco-window-dragged {
         --neco-sidebar-offset-right: var(--neco-sidebar-width);
     }
 
-    :root[data-neconyan-sidebar-side='right'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail {
+    /* Shell Styles load later and draw their own right-hand line, so this needs one more class. */
+    :root[data-neconyan-sidebar-side='right'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail.neconyan-workspace-rail {
         inset: 0 0 0 auto;
         border-right-width: 0;
-        border-left: 1px solid var(--neco-border);
+        border-left: 1px solid var(--neco-sidebar-line, var(--neco-border));
+    }
+
+    :root[data-sb-theme='clean-minimal'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--clean-line);
+    }
+
+    :root[data-sb-theme='cozy-warm'] #neconyan-workspace-rail {
+        --neco-sidebar-line: color-mix(in srgb, var(--cozy-amber) 30%, var(--neco-border));
+    }
+
+    :root[data-sb-theme='slate-flat'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--slate-border);
+    }
+
+    :root[data-sb-theme='sunken-reef'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--reef-filigree);
+    }
+
+    :root[data-sb-theme='windows-xp'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--xp-frame);
+    }
+
+    :root[data-sb-theme='starlight-conservatory'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--starlight-filigree);
+    }
+
+    :root[data-sb-theme='windows-aero'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--aero-edge);
+    }
+
+    :root[data-sb-theme='macos-minimal'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--mac-hairline);
+    }
+
+    :root[data-sb-theme='kittyless'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--kittyless-line);
+    }
+
+    :root[data-neconyan-sidebar-side='right'][data-sb-theme='windows-98'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail.neconyan-workspace-rail {
+        border-left: 0;
+    }
+
+    :root[data-neconyan-sidebar-side='right'][data-sb-theme='windows-aero'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail {
+        box-shadow: inset 1px 0 0 rgb(0 0 0 / 0.2);
     }
 
     :root[data-neconyan-sidebar-side='right'] #neconyan-sidebar-resizer {
         right: auto;
         left: 0;
-    }
-
-    :root[data-neconyan-sidebar-side='right'][data-sb-theme='kittyless'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail {
-        border-left-color: var(--kittyless-line);
     }
 
     :root[data-neconyan-sidebar-side='right'][data-sb-theme='hypr-glow'] body.neconyan:not(.sbterm) #neconyan-workspace-rail.neconyan-workspace-rail {
