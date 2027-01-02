@@ -395,6 +395,7 @@ describe('workspace rail idle close', () => {
         const calls = { setUiVisibility: 0, exclusivity: 0, nav: 0, reset: 0, labels: 0, scrims: 0 };
         const bodyClasses = ['neconyan'];
         const document = {
+            documentElement: createFakeElement(),
             body: {
                 classList: {
                     contains: token => bodyClasses.includes(token),
