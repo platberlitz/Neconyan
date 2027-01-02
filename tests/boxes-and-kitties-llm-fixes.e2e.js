@@ -1,9 +1,10 @@
-/* global document, getComputedStyle, requestAnimationFrame */
+/* global document, getComputedStyle, requestAnimationFrame, window */
 import fs from 'node:fs';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { createMewmoryProvider } from './mewmory-provider.js';
+import { enableBkLiveChoices } from './boxes-and-kitties-live-choices-e2e-adapter.js';
 import {
     ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openMode, openStudioTab, press, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
@@ -56,6 +57,7 @@ async function shot(page, name) {
 }
 
 async function openAccount(app, phone, extra = () => {}) {
+    enableBkLiveChoices(app.provider);
     const account = await app.account({
         phone,
         seedConversation: false,
@@ -118,6 +120,7 @@ for (const device of ['phone', 'desktop']) {
         test.setTimeout(300000);
         const phone = device === 'phone';
         const second = await createMewmoryProvider();
+        enableBkLiveChoices(second);
         const mainStory = [];
         const secondStory = [];
         app.provider.mode.reply = storyReply(mainStory, 'The main connection told this opening.');
@@ -408,6 +411,95 @@ for (const device of ['phone', 'desktop']) {
         } finally {
             app.provider.mode.httpError = null;
             app.provider.mode.reply = null;
+        }
+    });
+
+    test(`the powers notice opens the Storyteller picker on ${device}`, async ({ app }) => {
+        test.setTimeout(240000);
+        const phone = device === 'phone';
+        app.provider.mode.httpError = { status: 429, body: { error: { message: RATE_LIMIT, type: 'rate_limit' } } };
+        try {
+            const page = await openAccount(app, phone);
+            await page.emulateMedia({ reducedMotion: 'no-preference' });
+            await pickCrown(page, phone);
+            await goToSetupStep(page, 'character', phone);
+            await page.locator('#bk-setup-name').fill('Pippa Briar');
+
+            const character = page.locator(`${ROOT} .bk-page[data-bk-active='true'] .bk-setup-step[data-bk-setup-step-panel='character']`);
+            const fit = character.locator('.bk-powers-fit');
+            await fit.scrollIntoViewIfNeeded();
+            await press(page, fit, phone);
+
+            const working = character.locator('.bk-powers .bk-working');
+            await expect(working).toHaveAttribute('data-bk-working', 'idle', { timeout: 30000 });
+            const notice = character.locator('.bk-powers-notice .bk-storyteller-notice');
+            await expect(notice).toBeVisible();
+            await expect(notice).toHaveAttribute('data-bk-notice', 'model_error');
+            await expect(notice).toContainText(`The house rules read your powers, because the model did not answer (HTTP 429: ${RATE_LIMIT}).`);
+
+            const powerNames = character.locator('.bk-powers .bk-power-list .bk-power .bk-power-name');
+            await expect.poll(() => powerNames.count()).toBeGreaterThan(0);
+            const fallbackPowers = (await powerNames.allTextContents()).map(text => text.trim()).filter(Boolean);
+            expect(fallbackPowers.length).toBeGreaterThan(0);
+
+            const button = notice.getByRole('button', { name: 'Storyteller model' });
+            await button.scrollIntoViewIfNeeded();
+            await press(page, button, phone);
+
+            await expect(page.locator(`${ROOT} .bk-wizard-step[data-bk-setup-step='gm']`)).toHaveAttribute('aria-current', 'step');
+            const gmPanel = page.locator(`${ROOT} .bk-page[data-bk-active='true'] .bk-setup-step[data-bk-setup-step-panel='gm']`);
+            await expect(gmPanel).toBeVisible();
+            const picker = page.locator('#bk-setup-storyteller');
+            await expect(picker).toBeVisible();
+            await expect(picker).toHaveValue('active');
+
+            await expect.poll(async () => page.evaluate(rootSelector => {
+                const root = document.querySelector(rootSelector);
+                const track = document.querySelector(`${rootSelector} .bk-setup-pager .bk-pages`);
+                const activeGm = document.querySelector(`${rootSelector} .bk-page[data-bk-active='true'] .bk-setup-step[data-bk-setup-step-panel='gm']`);
+                const select = document.querySelector('#bk-setup-storyteller');
+                if (!root || !track || !activeGm || !select) {
+                    return null;
+                }
+                if (select.closest('[inert]') || select.closest('[aria-hidden="true"]')) {
+                    return null;
+                }
+                const rootRect = root.getBoundingClientRect();
+                const trackRect = track.getBoundingClientRect();
+                const gmRect = activeGm.getBoundingClientRect();
+                const selectRect = select.getBoundingClientRect();
+                const leftBound = Math.max(0, rootRect.left, trackRect.left);
+                const rightBound = Math.min(window.innerWidth, rootRect.right, trackRect.right);
+                const topBound = Math.max(0, rootRect.top);
+                const bottomBound = Math.min(window.innerHeight, rootRect.bottom);
+                return {
+                    aligned: Math.abs(gmRect.left - trackRect.left) <= 4,
+                    tallEnough: selectRect.height >= 44 && selectRect.width > 0,
+                    inHorizontalView: selectRect.left >= leftBound - 1 && selectRect.right <= rightBound + 1,
+                    inVerticalView: selectRect.top >= topBound - 1 && selectRect.bottom <= bottomBound + 1,
+                };
+            }, ROOT), { timeout: 10000 }).toEqual({
+                aligned: true,
+                tallEnough: true,
+                inHorizontalView: true,
+                inVerticalView: true,
+            });
+            await expect(picker).toBeFocused();
+            expect(await layoutProblems(page)).toEqual([]);
+
+            await picker.selectOption('profile:durable');
+            await expect(picker).toHaveValue('profile:durable');
+            await expect(page.locator(`${ROOT} .bk-storyteller-status`)).toHaveText('Storyteller model saved.');
+            await expect.poll(() => savedNarrator(page)).toEqual({ kind: 'profile', profileId: 'durable' });
+
+            await goToSetupStep(page, 'character', phone);
+            await expect(character.locator('#bk-setup-name')).toHaveValue('Pippa Briar');
+            await expect(character.locator('.bk-powers .bk-powers-status')).toHaveText('Picked to fit the setting.');
+            await expect(powerNames).toHaveText(fallbackPowers);
+            await expect(notice).toContainText('HTTP 429');
+            await shot(page, `powers-notice-picker-${device}`);
+        } finally {
+            app.provider.mode.httpError = null;
         }
     });
 }

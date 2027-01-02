@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, goToChoicesPage, openAccount, openMode, press, screenshot, waitForChoices,
+    ROOT, beginCampaign, goToChoice, goToChoicesPage, openAccount, openMode, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
@@ -238,10 +238,11 @@ async function playLead(app, info, phone) {
     // Buying a hint re-sealed the table: the lead's two other ways past its lock sit beside the choices.
     await toStory(page, phone);
     await goToChoicesPage(page, phone);
-    const routes = page.locator(`${ROOT} .bk-lead-routes`);
-    await expect(routes).toBeVisible({ timeout: 15000 });
-    const skill = routes.locator('.bk-plaque[data-bk-lead="skill"]');
-    const costly = routes.locator('.bk-plaque[data-bk-lead="costly"]');
+    // Phone choices may spread over several pages, so turn to each route card before measuring it.
+    const skill = page.locator(`${ROOT} .bk-plaque[data-bk-lead="skill"]`);
+    const costly = page.locator(`${ROOT} .bk-plaque[data-bk-lead="costly"]`);
+    await expect(skill).toBeAttached({ timeout: 15000 });
+    await expect(costly).toBeAttached({ timeout: 15000 });
     await expect(skill.locator('.bk-plaque-text')).toHaveText(def.routes.skill.text);
     await expect(costly.locator('.bk-plaque-text')).toHaveText(def.routes.costly.text);
     await expect(skill.locator('.bk-lead-tag')).toHaveText('Lead');
@@ -250,11 +251,12 @@ async function playLead(app, info, phone) {
     await expect(costly.locator('.bk-odds-exact')).toHaveText('Costs 2 Supplies and Doom +1');
     await expect(costly.locator('.bk-odds-formula')).toHaveCount(0);
     for (const card of [skill, costly]) {
+        await goToChoice(page, card, phone);
         const box = await card.boundingBox();
         expect(box.height).toBeGreaterThanOrEqual(44);
         expect(box.x + box.width).toBeLessThanOrEqual(await page.evaluate(() => innerWidth) + 0.5);
     }
-    await routes.scrollIntoViewIfNeeded();
+    await goToChoice(page, skill, phone);
     await screenshot(page, info, `leads-${device}-route-cards`);
 
     // The wrong item earns a refusal and moves nothing.

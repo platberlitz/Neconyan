@@ -471,6 +471,8 @@
 #bk-root .bk-table-view[data-bk-small-pages] {
  .bk-story-pager .bk-page[data-bk-active='true'] { overflow-y: clip; }
  .bk-story-pager .bk-page--full-content[data-bk-active='true']:not(:has(.bk-act-break)) { overflow-y: auto; }
+ /* A hearing's present picker can outgrow a page fitted before it opened. */
+ .bk-story-pager .bk-page[data-bk-active='true']:has(.bk-present-picker) { overflow-y: auto; }
  &:has(.bk-page--full-content[data-bk-active='true'] .bk-act-break) {
   > .bk-scroll { overflow: auto; }
   :is(.bk-folio.bk-table, .bk-left) { height: auto; min-height: 100%; overflow: visible; }

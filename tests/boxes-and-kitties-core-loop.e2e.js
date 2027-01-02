@@ -1,7 +1,7 @@
 /* global document, window, MutationObserver */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, currentTurnNumber, goToChoicesPage, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, currentTurnNumber, goToChoice, goToChoicesPage, layoutProblems, openAccount, openMode, playToEnd, press, screenshot, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // One whole campaign per device: start, reroll once, choose, see the ruling before the
 // narration, take an act break, reach the ending and read the Chronicle. An ended campaign
@@ -12,7 +12,7 @@ test.describe.configure({ mode: 'serial' });
 // Phones open the sheet and journal as slide-up drawers over the stage; desktops show them side by side.
 async function checkPanes(page, phone) {
     const sheet = page.locator(`${ROOT} .bk-sheet`);
-    const choices = page.locator(`${ROOT} .bk-choices`);
+    const choices = page.locator(`${ROOT} .bk-page--choices[data-bk-active='true'] .bk-choices`);
     const tableView = page.locator(`${ROOT} .bk-table-view`);
     const scrim = page.locator(`${ROOT} .bk-drawer-scrim`);
     await expect(page.locator(`${ROOT} .bk-tabs`)).toBeVisible({ visible: phone });
@@ -44,7 +44,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(page.locator(`${ROOT} .bk-tier-badge`)).toHaveText('Housecat');
         await expect(page.locator(`${ROOT} .bk-caption`)).toContainText('Game Master');
         await goToChoicesPage(page, phone);
-        await expect(page.locator(`${ROOT} .bk-choices`)).toContainText('What do you do?');
+        await expect(page.locator(`${ROOT} .bk-page--choices[data-bk-active='true'] .bk-choices`)).toContainText('What do you do?');
         expect(await layoutProblems(page)).toEqual([]);
 
         // One reroll on this tier, then the set is final for the turn.
@@ -75,6 +75,7 @@ for (const device of ['phone', 'desktop']) {
         });
         const before = await currentTurnNumber(page);
         const plaque = page.locator(`${ROOT} .bk-plaques .bk-plaque:not([data-bk-risk='deadly'])`).first();
+        await goToChoice(page, plaque, phone);
         await press(page, plaque, phone);
         await expect.poll(() => currentTurnNumber(page), { timeout: 30000 }).toBeGreaterThan(before);
         await expect.poll(() => page.evaluate(() => window.bkOrder.join(' '))).toBe('ruling narration');

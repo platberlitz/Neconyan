@@ -3,7 +3,7 @@ import { expect } from '@playwright/test';
 import { addAgentFromLibrary, searchAgentList, showAllAgents } from './in-chat-agents-e2e-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 
-const historyCount = root => root.getByRole('spinbutton', { name: 'Geçmiş sayısı', exact: true });
+const historyCount = root => root.getByRole('spinbutton', { name: 'Geçmişten not sayısı', exact: true });
 
 async function addFixtureTranslations(context, locale, translations) {
     if (!Object.keys(translations).length) return;
@@ -193,7 +193,7 @@ test('pre-Wave-2 Companion panel resolves names on direct opening and keeps link
     const disclosure = host.locator('details[data-quick-prompt-settings]');
     const summary = disclosure.locator(':scope > summary');
     const count = historyCount(disclosure);
-    await expect(summary).toHaveText('Sohbet modelinin gördükleri');
+    await expect(summary).toHaveText('Ana sohbet modeline gönderilenler');
     await expect(disclosure).toHaveJSProperty('open', false);
     await summary.click();
     await expect(count).toBeVisible();
@@ -242,13 +242,13 @@ test('pre-Wave-2 Companion cards, bulk actions and dashboard retain the named no
     await historyCount(card).press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.chatHistoryDepth).toBe(5);
     await card.locator('.ica--card-toggle').click();
-    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Prompt\'taki not geçmişi: Son 5');
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Ana sohbet modeline gönderilen not geçmişi: Son 5');
     await card.locator('.ica--card-toggle').click();
     await historyCount(card).fill('');
     await historyCount(card).press('Tab');
     await expect.poll(async () => (await readAgent('notes-host')).companion.includeAllChatHistory).toBe(true);
     await card.locator('.ica--card-toggle').click();
-    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Prompt\'taki not geçmişi: Tümü');
+    await expect(card.locator('.ica--companion-quick-paused-summary')).toContainText('Ana sohbet modeline gönderilen not geçmişi: Tümü');
     await card.locator('.ica--card-toggle').click();
     await page.locator('#ica--selectMode').click();
     await card.locator('.ica--card-select').check();

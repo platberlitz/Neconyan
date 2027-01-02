@@ -3,7 +3,7 @@ import path from 'node:path';
 import { expect } from '@playwright/test';
 import { featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, contrastProblems, goToChoicesPage, layoutProblems, openAccount, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, contrastProblems, goToChoice, goToChoicesPage, layoutProblems, openAccount, press, screenshot } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, openKamige, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
 import { playKamige } from './boxes-and-kitties-kamige-fixture.js';
 import { player } from './boxes-and-kitties-kamige-reader.js';
@@ -51,7 +51,7 @@ for (const phone of [true, false]) {
         await closeStageCard(page, phone);
         await goToChoicesPage(page, phone);
         await press(page, page.locator(`${ROOT} .bk-offer`).first(), phone);
-        await expect(page.locator(`${ROOT} .bk-table-notice`)).toBeHidden();
+        for (const notice of await page.locator(`${ROOT} .bk-table-notice`).all()) await expect(notice).toBeHidden();
 
         const lost = url => /\/(advance|choose)$/.test(url.pathname);
         await page.route(lost, route => route.abort('connectionfailed'));
@@ -79,6 +79,7 @@ for (const phone of [true, false]) {
         await goToChoicesPage(page, phone);
         await page.route(lost, route => route.abort('connectionfailed'));
         const card = page.locator(`${ROOT} .bk-page--choices :is(.bk-plaque, .bk-talk-chip):not([disabled])`).first();
+        await goToChoice(page, card, phone);
         await press(page, card, phone);
         await expect(page.locator(FAILED)).toHaveText(WORDS, { timeout: 20000 });
         await screenshot(page, info, `press-lost-story-${size}`);
@@ -93,12 +94,15 @@ for (const phone of [true, false]) {
                 node.querySelector('.bk-press-failed')?.remove();
                 node.dataset.bkLayout = value;
             }, layout);
-            await press(page, page.locator(`${ROOT} .bk-page--choices .bk-plaque:not([disabled])`).last(), phone);
+            const plaque = page.locator(`${ROOT} .bk-page--choices .bk-plaque:not([disabled])`).last();
+            await goToChoice(page, plaque, phone);
+            await press(page, plaque, phone);
             await expect(page.locator(FAILED)).toHaveText('That is not possible right now.');
             await expect(card).toBeEnabled();
+            await expect(plaque).toBeEnabled();
             const problem = await noticeProblem(page, '#bk-root .bk-page--choices button');
             if (problem) problems.push(`${layout}: ${problem}`);
-            if (!await page.locator(`${ROOT} .bk-page--choices .bk-plaque`).last().evaluate(node => {
+            if (!await plaque.evaluate(node => {
                 const [box, view] = [node.getBoundingClientRect(), node.closest('.bk-page').getBoundingClientRect()];
                 return box.top < Math.min(view.bottom, innerHeight) - 20 && box.bottom > Math.max(view.top, 0) + 20;
             })) problems.push(`${layout}: what was pressed has left the screen`);

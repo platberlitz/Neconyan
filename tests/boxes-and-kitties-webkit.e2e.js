@@ -6,6 +6,7 @@ import {
     ROOT,
     contrastProblems,
     findEncounter,
+    goToChoice,
     goToChoicesPage,
     goToSetupStep,
     layoutProblems,
@@ -158,12 +159,14 @@ async function runWebKitWalkthrough(app, { phone }) {
 
         // Verify horizontal book pager turns cleanly to the Choices page in WebKit
         await goToChoicesPage(page, phone);
-        await expect(page.locator(`${ROOT} .bk-page[data-bk-page-kind='choices']`)).toHaveAttribute('data-bk-active', 'true');
+        await expect(page.locator(`${ROOT} .bk-page[data-bk-page-kind='choices'][data-bk-active='true']`)).toHaveCount(1);
+        const motionTarget = page.locator(`${ROOT} .bk-page--choices .bk-plaque`).first();
+        await goToChoice(page, motionTarget, phone);
 
         // Wave 2 motion: fresh choices rise in Balanced and Rich, while Lite and Reduce Motion zero every animation.
         const readMotion = () => page.evaluate(() => {
             const root = document.querySelector('#bk-root');
-            const choices = root?.querySelector('.bk-choices');
+            const choices = root?.querySelector('.bk-page[data-bk-active="true"] .bk-choices');
             const plaque = choices?.querySelector('.bk-plaque');
             if (!plaque) return null;
             const before = { perf: root.dataset.bkPerf, motion: root.dataset.bkMotion, reduced: document.body.classList.contains('reduced-motion') };
@@ -189,7 +192,9 @@ async function runWebKitWalkthrough(app, { phone }) {
         expect(await readMotion(), 'the system Reduce Motion setting zeroes the rise too').toEqual({ balanced: 0, rich: 0, lite: 0, reduced: 0 });
 
         // 4. Spoken Dialogue (phone unified 'Act or speak' modal <dialog> / desktop inline bar)
-        await press(page, page.locator(`${ROOT} .bk-say-pill`), phone);
+        const sayPill = page.locator(`${ROOT} .bk-say-pill`).first();
+        await goToChoice(page, sayPill, phone);
+        await press(page, sayPill, phone);
         if (phone) {
             const sayTab = page.locator('#bk-action-tab-say');
             await expect(sayTab).toBeVisible({ timeout: 10000 });
@@ -216,7 +221,9 @@ async function runWebKitWalkthrough(app, { phone }) {
 
         // 6. Battle view (real encounter)
         expect(await findEncounter(page, phone), 'the table offers a fight').toBe(true);
-        await press(page, page.locator(`${ROOT} .bk-encounter .bk-plaque`), phone);
+        const fight = page.locator(`${ROOT} .bk-encounter .bk-plaque`).first();
+        await goToChoice(page, fight, phone);
+        await press(page, fight, phone);
         await expect(page.locator(`${ROOT} .bk-battle`)).toBeVisible({ timeout: 30000 });
         await waitForChoices(page);
         await settle(page);

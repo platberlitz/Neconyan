@@ -1,7 +1,7 @@
 /* global document, getComputedStyle, requestAnimationFrame */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { ROOT, beginCampaign, contrastProblems, currentTurnNumber, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, openStudioTab, press, screenshot, settle, useAccent, useTheme, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { ROOT, beginCampaign, contrastProblems, currentTurnNumber, goToChoice, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, openSetupExtra, openStudioTab, press, screenshot, settle, useAccent, useTheme, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 
 // The Chatroom (plan 10) at 393x852 with touch and at 1280x900, against the mock provider. The switch in the table
 // menu: turned on after a plain question, one feed written for the next turn while the table stays as it was, turned
@@ -39,7 +39,9 @@ for (const device of ['phone', 'desktop']) {
         const chooseOne = async () => {
             const before = await currentTurnNumber(page);
             await goToChoicesPage(page, phone);
-            await press(page, page.locator(`${ROOT} .bk-plaques .bk-plaque:not([data-bk-risk='deadly'])`).first(), phone);
+            const choice = page.locator(`${ROOT} .bk-plaques .bk-plaque:not([data-bk-risk='deadly'])`).first();
+            await goToChoice(page, choice, phone);
+            await press(page, choice, phone);
             await expect.poll(() => currentTurnNumber(page), { timeout: 60000 }).toBeGreaterThan(before);
             await waitForChoices(page);
         };

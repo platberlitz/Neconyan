@@ -61,8 +61,9 @@ for (const width of [1280, 393]) {
                 await prepareOpenAIMessages({ ...input, extensionPrompts: {}, systemPromptOverride: 'PREVIEW_RULE' }, true);
                 return { sent, rules, checked, afterQuiet, afterPreview: macro(), filterCalls };
             });
-            expect(result.rules.map(rule => rule.content)).toEqual(['HTML_RULE', 'RESOLVED_MAIN_RULE', 'NOTE_RULE', 'TIME_RULE']);
+            expect(result.rules.map(rule => rule.content)).toEqual(['HTML_RULE', '<director_main_prompt>\nRESOLVED_MAIN_RULE\n</director_main_prompt>', 'NOTE_RULE', 'TIME_RULE']);
             expect(result.sent).toContainEqual(expect.objectContaining({ role: 'user', content: 'TIME_RULE' }));
+            expect(result.checked).toContain('<prompt name="Main">\n<director_main_prompt>\nRESOLVED_MAIN_RULE\n</director_main_prompt>\n</prompt>');
             expect(result.checked).toContain('<prompt name="Time Tracker">\nTIME_RULE\n</prompt>');
             expect(result.checked).not.toMatch(/DISABLED_RULE|FILTERED_RULE|SAVED_RULE/);
             expect(result.afterQuiet).toBe(result.checked);

@@ -198,6 +198,7 @@ const createRefusalAccount = async (app, phone, configure = () => {}) => {
     const account = await app.account({ phone, activeConnection: true,
         contextOptions: phone ? IPHONE_SAFARI_CONTEXT : {},
         configureSettings(saved) {
+            saved.oai_settings.media_inlining = true;
             saved.power_user.auto_swipe = false;
             saved.power_user.auto_continue = { enabled: false };
             configure(saved);

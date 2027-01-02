@@ -2,6 +2,7 @@
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, beginCampaign, contrastProblems, openMode, press, screenshot, useAccent } from './boxes-and-kitties-e2e-helpers.js';
+import { enableBkLiveChoices } from './boxes-and-kitties-live-choices-e2e-adapter.js';
 
 // The Surprise Me connection lives on the account. Three browser contexts share one account,
 // each with its own device storage, to cover adoption, a second device and a device that differs.
@@ -20,6 +21,7 @@ function profilesWithModes(saved, providerUrl) {
 }
 
 async function device(app, phone, stored, errors) {
+    enableBkLiveChoices(app.provider);
     const account = await app.account({ phone, seedConversation: false, configureSettings: saved => profilesWithModes(saved, app.provider.url) });
     const page = await account.open({ workspace: false, timeout: 30000 });
     page.on('pageerror', error => errors.push(error.message));

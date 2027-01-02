@@ -414,6 +414,13 @@ export function createStageFit({ stage, slots = [], getArt = () => null, onFaces
             const p = plateEl?.isConnected && !plateEl.hidden ? plateEl.getBoundingClientRect() : null;
             const plate = p?.width && p.bottom - r.top < r.height / 2 ? { left: p.left - r.left, right: p.right - r.left, bottom: p.bottom - r.top } : null;
             const { info, head, bounds } = figureOf(slot, img, url, getArt());
+            if (info.empty && typeof img.decode === 'function' && img.dataset?.bkDecodeWait !== url) {
+                if (img.dataset) img.dataset.bkDecodeWait = url;
+                const retry = () => { if (img.isConnected && img.src === url) schedule(); };
+                img.decode().then(retry, retry);
+                d.bkFit = 'pending';
+                continue;
+            }
             jobs.push({ slot, url, speaker, layout, phone, duo, picturePair, index, bias, grow, stageW: r.width, stageH: r.height, nw: info.nw, nh: info.nh, head, bounds, plate, rows: info.rows });
         }
         const aside = phone && root?.dataset.bkMode !== 'battle' && root?.dataset.bkFlow === 'pages' ? table?.querySelector('.bk-page[data-bk-active="true"] .bk-aside-box') : null;

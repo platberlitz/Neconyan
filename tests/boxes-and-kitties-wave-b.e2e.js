@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
-import { test } from './neconyan-conversation-durable-fixture.js';
+import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT,
     beginCampaign,
@@ -266,6 +266,25 @@ test('Wave B phone: B1 active pills, B2 two-line nametag, B3 bottom dock, B4/B5 
             { tag: 'p', text: '<em>Curfew begins at dusk along the lower quay.</em>' },
         ],
     };
+    // Give the Vicar his own uploaded sprite through the campaign asset API. An unpictured NPC keeps
+    // their initials crest on stage, and using Beau's core art here would hide a wrong-actor bug.
+    const vicarArt = await page.evaluate(async (data) => {
+        const api = (await import('/scripts/boxes-and-kitties/api.js')).createApi();
+        const overview = await api.overview();
+        const id = overview?.active?.[0]?.id || overview?.campaigns?.[0]?.id;
+        const made = await api.uploadCampaignAsset(id, {
+            kind: 'sprite',
+            slot: 'party:vicar-ambrose',
+            label: 'party:vicar-ambrose',
+            mime: 'image/webp',
+            data,
+            cutout: false,
+        });
+        return { id: made.asset?.id || '', url: made.asset?.url || '' };
+    }, `data:image/webp;base64,${fs.readFileSync(new URL('./fixtures/bk-stage/tamsin-duarte-neutral.webp', import.meta.url)).toString('base64')}`);
+    expect(vicarArt.id).toMatch(/^upl-/);
+    expect(vicarArt.url).toContain(`/assets/${vicarArt.id}`);
+
     await page.route(STREAM_URL, (route) => route.abort());
     await page.route(CAMPAIGN_URL, async (route) => {
         if (route.request().method() !== 'GET') return route.continue();
@@ -345,6 +364,13 @@ test('Wave B phone: B1 active pills, B2 two-line nametag, B3 bottom dock, B4/B5 
     expect(shortM.sprite).not.toBeNull();
     expect(shortM.bubble).not.toBeNull();
     expect(shortM.propDock).not.toBeNull();
+    // The sprite must belong to the speaking Vicar: his own uploaded asset, not Beau's placeholder.
+    const primary = page.locator(`${ROOT} .bk-actor-primary`);
+    await expect(primary).toHaveAttribute('data-bk-actor-id', 'vicar-ambrose');
+    const spriteSrc = await primary.locator('img.bk-actor-sprite').getAttribute('src');
+    expect(spriteSrc).toContain(vicarArt.id);
+    expect(spriteSrc).not.toContain('gm-beau');
+    await expect(page.locator(`${ROOT} .bk-page[data-bk-active="true"] .bk-bubble-name`)).toContainText('Father Ambrose Bellamy');
     expect(shortM.sprite.height / shortM.stage.height, 'B4 phone sprite >= 55% of stage height').toBeGreaterThanOrEqual(0.55);
     expect(rectsOverlap(shortM.plate, shortM.manuscript), 'B5 Phantom Stage plate vs manuscript').toBe(false);
     expect(rectsOverlap(shortM.plate, shortM.propDock), 'B6 phone Inspect poster vs plate').toBe(false);
@@ -393,7 +419,7 @@ test('Wave B phone working: B9 compact status strip stays above pager bar withou
         await openMode(page);
         await beginCampaign(page, { phone: true, tier: 'housecat', length: 'short' });
         await goToChoicesPage(page, true);
-        app.provider.mode.hold = ['mewmory-writer'];
+        app.provider.mode.hold = ['mewmory-writer', MODEL];
         await chooseBest(page, true);
 
         const working = page.locator(`${ROOT} .bk-working-dock .bk-working`);

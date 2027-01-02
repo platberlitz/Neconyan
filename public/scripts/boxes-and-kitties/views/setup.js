@@ -183,6 +183,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         id: 'bk-setup-decision',
     }) : null;
     const openStoryteller = narratorField ? () => {
+        wizardPager?.go(stepDefs.findIndex(step => step.id === 'gm'));
         narratorField.element.scrollIntoView({ block: 'center' });
         narratorField.focus();
     } : null;
@@ -361,7 +362,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
             draft.autoArt = Boolean(event.target.checked);
             draft.autoArtSettings = { ...draft.autoArtSettings, backgrounds: draft.autoArt, sprites: draft.autoArt };
             refreshTerms();
-            void saveGlobalPref({ autoArt: draft.autoArtSettings });
+            void saveGlobalPref(() => ({ autoArt: { backgrounds: draft.autoArt, sprites: draft.autoArt } }));
         },
     });
     const autoArtRow = h('label', { class: 'bk-accept', for: 'bk-setup-auto-art' }, [

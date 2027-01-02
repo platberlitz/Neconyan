@@ -40,6 +40,8 @@ async function pickPreset(page, phone, preset) {
     await press(page, page.locator(`${ROOT} .bk-studio-back`), phone);
     await expect(page.locator(`${ROOT} .bk-table-view`)).toBeVisible({ timeout: 30000 });
     await waitForChoices(page);
+    // The lazy table side redraws the stage prop once loaded and would clear the probe injected below.
+    await expect(page.locator(`${ROOT} .bk-sheet .bk-vt-card`).first()).toBeAttached({ timeout: 15000 });
     await settleCssTransitions(page);
 }
 
@@ -47,9 +49,8 @@ async function pickPreset(page, phone, preset) {
 // a surfaced status strip, an Inspect clue dock and a dialogue line from Beau with his full-body sprite.
 function stage(page) {
     return page.evaluate(async cases => {
-        const [{ tray }, { mountStagePropDock }, { renderBubble }] = await Promise.all([
+        const [{ tray }, { renderBubble }] = await Promise.all([
             import('/scripts/boxes-and-kitties/components/tray.js'),
-            import('/scripts/boxes-and-kitties/components/stage-prop.js'),
             import('/scripts/boxes-and-kitties/components/bubble.js'),
         ]);
         const root = document.querySelector('#bk-root');
@@ -76,6 +77,15 @@ function stage(page) {
             span.textContent = text;
             return span;
         }));
+    }, CASES);
+}
+
+// Mount the probe after the injected trays and bubble have finished their layout refit: a story
+// re-render redraws the campaign prop (none here), which clears a probe mounted too early.
+function mountProbeDock(page) {
+    return page.evaluate(async () => {
+        const { mountStagePropDock } = await import('/scripts/boxes-and-kitties/components/stage-prop.js');
+        const root = document.querySelector('#bk-root');
         const stageNode = root.querySelector('.bk-stage');
         stageNode.dataset.bkHasProp = 'true';
         mountStagePropDock({
@@ -84,7 +94,7 @@ function stage(page) {
             stage: stageNode,
             prop: { schema: 'bk.prop/1', id: 'probe-clue', kind: 'clue', skin: 'paper', title: 'Torn receipt', blocks: [{ tag: 'p', text: 'Paid in full, Thursday.' }] },
         });
-    }, CASES);
+    });
 }
 
 function measure(page) {
@@ -104,6 +114,8 @@ function measure(page) {
         const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
         const problems = [];
         const trays = [...document.querySelectorAll('#bk-root [data-bk-probe="tray"]')];
+        if (trays.length !== 5) problems.push(`expected 5 probe strips, found ${trays.length}`);
+        if (!document.querySelector('#bk-root [data-bk-probe="bubble"]')) problems.push('probe bubble missing');
         for (const node of trays) {
             const strip = node.querySelector('.bk-roll-strip');
             const label = node.dataset.bkOutcome;
@@ -219,8 +231,13 @@ async function sweep(page, info, { phone, device }) {
         await pickPreset(page, phone, preset);
         for (const [accentName, rgba] of ACCENTS) {
             if (rgba) await useAccent(page, rgba);
+            // First injection lets the story refit once for its newly loaded portrait; the probe is
+            // injected again after that settle and the dock mounts once the page stops redrawing.
             await stage(page);
             await settleCssTransitions(page);
+            await stage(page);
+            await settleCssTransitions(page);
+            await mountProbeDock(page);
             const result = await measure(page);
             expect(result.problems, `${device} ${preset} ${accentName} geometry`).toEqual([]);
             // Desktop keeps vitals in the top bar and the sheet, so the surfaced strip is a phone row only.

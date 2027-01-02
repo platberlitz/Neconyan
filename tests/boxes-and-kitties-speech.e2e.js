@@ -157,6 +157,33 @@ test('a desktop player writes in place, and the line reaches the Chronicle', asy
     await expect(page.locator(`${ROOT} dialog.bk-say-sheet`)).toHaveCount(0);
     const input = bar.locator('#bk-say-input');
     await expect(input).toBeFocused();
+
+    // Cancelling returns focus to the pill, and reopening focuses the field again.
+    await bar.locator('.bk-say-cancel').click();
+    await expect(bar).toHaveCount(0);
+    await expect(pill).toBeFocused();
+
+    // Free-action inline bar opens focused and returns focus on cancel.
+    const freePill = page.locator(`${ROOT} .bk-free-action-pill`);
+    await expect(freePill).toBeVisible();
+    await freePill.click();
+    const freeBar = page.locator(`${ROOT} .bk-free-action-bar`);
+    await expect(freeBar).toBeVisible();
+    await expect(freeBar.locator('#bk-free-action-input')).toBeFocused();
+    await freeBar.locator('.bk-free-action-cancel').click();
+    await expect(freeBar).toHaveCount(0);
+    await expect(freePill).toBeFocused();
+
+    // A missed pointer release (window blur mid-press, with no pointerup) must release the
+    // choice lock promptly well before the 4s fallback without needing another pointerup.
+    await page.evaluate(() => {
+        const target = document.querySelector('#bk-root .bk-say-pill');
+        target.dispatchEvent(new window.PointerEvent('pointerdown', { bubbles: true, cancelable: true }));
+        window.dispatchEvent(new Event('blur'));
+        target.click();
+    });
+    await expect(bar).toBeVisible({ timeout: 1000 });
+    await expect(input).toBeFocused({ timeout: 1000 });
     await input.fill('[draws sword] Stand back!');
     await expect(bar.locator('#bk-say-reason')).toHaveText('Brackets are not speech. Say the words only.');
     await expect(bar.locator('.bk-say-done')).toBeDisabled();

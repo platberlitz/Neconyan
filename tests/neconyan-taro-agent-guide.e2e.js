@@ -14,6 +14,7 @@ test.describe.configure({ mode: 'serial' });
 
 const openOnManage = settings => {
     delete settings.accountStorage?.['ica--workspace-view'];
+    delete settings.accountStorage?.['ica--agent-list-tab'];
     const agents = settings.extension_settings?.inChatAgents ?? {};
     settings.extension_settings ??= {};
     settings.extension_settings.inChatAgents = {

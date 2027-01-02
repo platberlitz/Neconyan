@@ -100,7 +100,7 @@ for (const phone of [true, false]) {
         const feedback = app.provider.calls.at(-1);
         expect(feedback.model).toBe(OPUS_MODEL);
         expect(feedback.messages.flatMap(message => Array.isArray(message.content) ? message.content : []).filter(part => part.type === 'image_url'))
-            .toEqual([{ type: 'image_url', image_url: { url: `data:image/png;base64,${originalBytes.toString('base64')}`, detail: 'auto' } }]);
+            .toEqual([{ type: 'image_url', image_url: { url: `data:image/png;base64,${originalBytes.toString('base64')}`, detail: 'high' } }]);
         const edited = page.locator('.scratchpad-image-card').nth(1);
         await expect(edited.getByRole('link', { name: 'View source image' })).toHaveAttribute('href', originalUrl);
         expect(imageProvider.calls).toHaveLength(1);

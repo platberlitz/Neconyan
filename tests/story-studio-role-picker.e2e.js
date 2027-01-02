@@ -1,11 +1,15 @@
 /* global window, localStorage */
 import { expect, test } from '@playwright/test';
-import { openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
+import { isolateSettingsSaves, openQuietChatForSmoke } from './chat-scroll-regression-helpers.js';
 import { openConnection, openStoryManuscript } from './story-mode-e2e-helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 
 async function pickerFixture(page) {
+    await isolateSettingsSaves(page, settings => {
+        settings.accountStorage ??= {};
+        settings.accountStorage.NeconyanStoryMode_editHintShown = '1';
+    });
     await openQuietChatForSmoke(page);
     await page.evaluate(() => window.NeconyanShell.activateMode('roleplay'));
     await openStoryManuscript(page);
@@ -119,6 +123,7 @@ for (const [width, locale] of [[393, 'fr-fr'], [1280, 'en']]) {
             await preset.selectOption('Shared');
             const temperature = page.locator('[data-sbstory-role-temperature=selection]');
             const initialWrites = await page.evaluate(() => window.rolePicker.saves);
+            expect(initialWrites).toBeGreaterThan(0);
             await temperature.fill('0.55');
             await page.evaluate(async () => {
                 const fixture = window.rolePicker;
@@ -131,6 +136,7 @@ for (const [width, locale] of [[393, 'fr-fr'], [1280, 'en']]) {
             expect(await page.evaluate(() => window.rolePicker.saves)).toBe(initialWrites);
             await temperature.press('Tab');
             expect(await page.evaluate(() => window.rolePicker.bindings().selection.temperature)).toBe(0.55);
+            expect(await page.evaluate(() => window.rolePicker.saves)).toBeGreaterThan(initialWrites);
             await page.evaluate(async () => {
                 const fixture = window.rolePicker;
                 fixture.lists.C = [];

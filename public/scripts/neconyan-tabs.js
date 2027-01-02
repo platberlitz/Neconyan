@@ -278,12 +278,13 @@ const nnStoragePendingWrites = new Map();
 const NN_EXTENSION_ALIASES = {
 };
 
-function debounceAction(callback, wait = NN_MOBILE_ACTION_DEBOUNCE_MS) {
+function debounceAction(callback, wait = NN_MOBILE_ACTION_DEBOUNCE_MS, options = {}) {
     let lastRun = 0;
+    const shouldBypass = typeof options?.shouldBypass === 'function' ? options.shouldBypass : null;
 
     return function debouncedAction(event) {
         const now = performance.now();
-        if (now - lastRun < wait) {
+        if (now - lastRun < wait && !shouldBypass?.(event)) {
             event?.preventDefault?.();
             event?.stopPropagation?.();
             return;
@@ -317,6 +318,12 @@ function migrateLegacyWorldInfoRoute(target) {
 
 function isSearchShortcutTarget(target) {
     return target === 'action:search';
+}
+
+function isPendingSearchShortcutPreFocus(target) {
+    return nnSearchShortcutPreFocusPending
+        && isSearchShortcutTarget(target)
+        && getUniversalSearchState().expanded;
 }
 
 function activateShortcutTarget(target) {
@@ -7358,7 +7365,7 @@ function stopProxyPointerPropagation(element) {
     element.addEventListener('touchstart', stop, { passive: true });
 }
 
-function createProxyButton({ id, icon, label, title, className = '' }, onClick) {
+function createProxyButton({ id, icon, label, title, className = '', shouldBypassDebounce = null }, onClick) {
     const button = createElement('button', {
         id,
         className: `sb-proxy-button ${className}`.trim(),
@@ -7373,7 +7380,7 @@ function createProxyButton({ id, icon, label, title, className = '' }, onClick) 
 
     button.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i><span>${label}</span>`;
     stopProxyPointerPropagation(button);
-    button.addEventListener('click', debounceAction(onClick));
+    button.addEventListener('click', debounceAction(onClick, NN_MOBILE_ACTION_DEBOUNCE_MS, { shouldBypass: shouldBypassDebounce }));
 
     return button;
 }
@@ -12868,6 +12875,7 @@ function buildTopBar() {
             label: leftShortcutConfig.label,
             title: t`Quick access: ${translate(leftShortcutConfig.label)}`,
             className: 'sb-proxy-button-icon-only',
+            shouldBypassDebounce: () => isPendingSearchShortcutPreFocus(getShortcutTarget('left')),
         },
         () => activateShortcutTarget(getShortcutTarget('left')),
     );
@@ -12881,6 +12889,7 @@ function buildTopBar() {
             label: rightShortcutConfig.label,
             title: t`Quick access: ${translate(rightShortcutConfig.label)}`,
             className: 'sb-proxy-button-icon-only',
+            shouldBypassDebounce: () => isPendingSearchShortcutPreFocus(getShortcutTarget('right')),
         },
         () => activateShortcutTarget(getShortcutTarget('right')),
     );
@@ -12896,6 +12905,7 @@ function buildTopBar() {
                 label: shortcutConfig.label,
                 title: t`Quick access: ${translate(shortcutConfig.label)}`,
                 className: 'sb-proxy-button-icon-only sb-desktop-setting',
+                shouldBypassDebounce: () => isPendingSearchShortcutPreFocus(getShortcutTarget(side)),
             },
             () => activateShortcutTarget(getShortcutTarget(side)),
         );

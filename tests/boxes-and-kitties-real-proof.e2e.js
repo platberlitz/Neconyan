@@ -64,9 +64,11 @@ async function measureRealSpeakerName(page) {
             g = lg * la + g * (1 - la);
             b = lb * la + b * (1 - la);
         }
+        const bubble = el.closest('.bk-bubble');
         return {
             text: el.textContent.trim(),
-            speakerKey: el.closest('.bk-bubble')?.dataset.bkSpeakerKey || '',
+            speakerKey: bubble?.dataset.bkSpeakerKey || '',
+            speakerVar: bubble ? getComputedStyle(bubble).getPropertyValue('--bk-speaker-colour').trim().toLowerCase() : '',
             layout: document.querySelector('#bk-root')?.dataset.bkLayout || '',
             fg: getComputedStyle(el).color,
             bg: `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`,
@@ -112,7 +114,7 @@ async function startBlackwaterManor(page, phone) {
     await expect(page.locator(`${ROOT} .bk-bubble[data-bk-speaker-key] .bk-bubble-name`).first()).toBeVisible({ timeout: 30000 });
 }
 
-async function saveBeauColourAndMode(page) {
+async function saveSpeakerColourAndMode(page) {
     await page.evaluate(async () => {
         const api = (await import('/scripts/boxes-and-kitties/api.js')).createApi();
         const overview = await api.overview();
@@ -130,7 +132,7 @@ async function saveBeauColourAndMode(page) {
         const cSnap = await api.call('GET', `/campaigns/${cid}/colours`);
         await api.putCampaignColours(cid, {
             revision: cSnap?.revision ?? 0,
-            changes: [{ key: 'gm:beau', colour: '#8ecae6', locked: true }],
+            changes: [{ key: 'gm:beau', baseColour: '#8ecae6', locked: true }],
         });
     });
 }
@@ -141,67 +143,94 @@ for (const device of ['phone', 'desktop']) {
         const phone = device === 'phone';
         const oldLookRuntime = readSourceAtCommit('d18e4190994243b9b98b6b5dd1beb392e0075cf1', 'public/scripts/boxes-and-kitties/look-runtime.js');
         const oldEffectsCss = readSourceAtCommit('d18e4190994243b9b98b6b5dd1beb392e0075cf1', 'public/css/neconyan-boxes-and-kitties-effects.css');
+        const previousReply = app.provider.mode.reply;
+        // Narration intentionally carries no speaker header; open with a real Game Master aside so
+        // the active page renders Beau's saved speaker name in both pre-fix and current builds.
+        app.provider.mode.reply = body => ({
+            id: 'bk-real-proof-opening',
+            object: 'chat.completion',
+            model: body?.model,
+            choices: [{
+                index: 0,
+                message: {
+                    role: 'assistant',
+                    content: '@aside: Welcome home, cousin. The house has been expecting you.\n@narrate: Rain runs down the mullioned windows of Blackwater Manor.',
+                },
+                finish_reason: 'stop',
+            }],
+        });
+        let beforeAcct = null;
+        let afterAcct = null;
+        try {
+            // BEFORE: real pre-fix code (no syncRenderedSpeakerContrast), real campaign opening, Beau saved light blue #8ecae6.
+            beforeAcct = await openAccount(app, { phone, activeConnection: true, contextOptions: phone ? { deviceScaleFactor: 3 } : {} });
+            await beforeAcct.page.route('**/scripts/boxes-and-kitties/look-runtime.js*', r => r.fulfill({ contentType: 'application/javascript', body: oldLookRuntime }));
+            await beforeAcct.page.route('**/css/neconyan-boxes-and-kitties-effects.css*', r => r.fulfill({ contentType: 'text/css', body: oldEffectsCss }));
+            await openMode(beforeAcct.page);
+            await startBlackwaterManor(beforeAcct.page, phone);
+            await saveSpeakerColourAndMode(beforeAcct.page);
+            await beforeAcct.page.reload();
+            await beforeAcct.page.waitForSelector('body.neconyan-rail-ready', { timeout: 30000 });
+            await openMode(beforeAcct.page);
+            const beforeContinue = beforeAcct.page.locator(`${ROOT} .bk-continue-card, ${ROOT} .bk-card, ${ROOT} button`, { hasText: 'Blackwater Manor' }).first();
+            if (await beforeContinue.isVisible().catch(() => false)) await beforeContinue.click();
+            await expect(beforeAcct.page.locator(`${ROOT} .bk-bubble[data-bk-speaker-key="gm:beau"] .bk-bubble-name`).first()).toBeVisible({ timeout: 25000 });
+            await beforeAcct.page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+            const beforeSample = await measureRealSpeakerName(beforeAcct.page);
+            expect(beforeSample?.speakerKey, 'before sample is Beau (saved speaker)').toBe('gm:beau');
+            expect(beforeSample?.speakerVar, 'before sample received the saved light blue').toBe('#8ecae6');
+            console.log(`REAL_BEFORE_${device.toUpperCase()}`, JSON.stringify(beforeSample));
+            await screenshot(beforeAcct.page, info, `real-before-${device}-speaker-contrast`);
+            await beforeAcct.page.context().close();
+            beforeAcct = null;
 
-        // BEFORE: real pre-fix code (no syncRenderedSpeakerContrast), real campaign opening, Beau saved light blue #8ecae6.
-        const beforeAcct = await openAccount(app, { phone, contextOptions: phone ? { deviceScaleFactor: 3 } : {} });
-        await beforeAcct.page.route('**/scripts/boxes-and-kitties/look-runtime.js*', r => r.fulfill({ contentType: 'application/javascript', body: oldLookRuntime }));
-        await beforeAcct.page.route('**/css/neconyan-boxes-and-kitties-effects.css*', r => r.fulfill({ contentType: 'text/css', body: oldEffectsCss }));
-        await openMode(beforeAcct.page);
-        await startBlackwaterManor(beforeAcct.page, phone);
-        await saveBeauColourAndMode(beforeAcct.page);
-        await beforeAcct.page.reload();
-        await beforeAcct.page.waitForSelector('body.neconyan-rail-ready', { timeout: 30000 });
-        await openMode(beforeAcct.page);
-        const beforeContinue = beforeAcct.page.locator(`${ROOT} .bk-continue-card, ${ROOT} .bk-card, ${ROOT} button`, { hasText: 'Blackwater Manor' }).first();
-        if (await beforeContinue.isVisible().catch(() => false)) await beforeContinue.click();
-        await expect(beforeAcct.page.locator(`${ROOT} .bk-bubble[data-bk-speaker-key] .bk-bubble-name`).first()).toBeVisible({ timeout: 25000 });
-        await beforeAcct.page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-        const beforeSample = await measureRealSpeakerName(beforeAcct.page);
-        console.log(`REAL_BEFORE_${device.toUpperCase()}`, JSON.stringify(beforeSample));
-        await screenshot(beforeAcct.page, info, `real-before-${device}-speaker-contrast`);
-        await beforeAcct.page.context().close();
+            // AFTER: current HEAD, zero manual sync calls, zero injected markup.
+            afterAcct = await openAccount(app, { phone, activeConnection: true, contextOptions: phone ? { deviceScaleFactor: 3 } : {} });
+            await openMode(afterAcct.page);
+            await startBlackwaterManor(afterAcct.page, phone);
+            await saveSpeakerColourAndMode(afterAcct.page);
+            await afterAcct.page.reload();
+            await afterAcct.page.waitForSelector('body.neconyan-rail-ready', { timeout: 30000 });
+            await openMode(afterAcct.page);
+            const afterContinue = afterAcct.page.locator(`${ROOT} .bk-continue-card, ${ROOT} .bk-card, ${ROOT} button`, { hasText: 'Blackwater Manor' }).first();
+            if (await afterContinue.isVisible().catch(() => false)) await afterContinue.click();
+            await expect(afterAcct.page.locator(`${ROOT} .bk-bubble[data-bk-speaker-key="gm:beau"] .bk-bubble-name`).first()).toBeVisible({ timeout: 25000 });
+            await afterAcct.page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+            await screenshot(afterAcct.page, info, `real-after-${device}-speaker-contrast`);
 
-        // AFTER: current HEAD, zero manual sync calls, zero injected markup.
-        const afterAcct = await openAccount(app, { phone, contextOptions: phone ? { deviceScaleFactor: 3 } : {} });
-        await openMode(afterAcct.page);
-        await startBlackwaterManor(afterAcct.page, phone);
-        await saveBeauColourAndMode(afterAcct.page);
-        await afterAcct.page.reload();
-        await afterAcct.page.waitForSelector('body.neconyan-rail-ready', { timeout: 30000 });
-        await openMode(afterAcct.page);
-        const afterContinue = afterAcct.page.locator(`${ROOT} .bk-continue-card, ${ROOT} .bk-card, ${ROOT} button`, { hasText: 'Blackwater Manor' }).first();
-        if (await afterContinue.isVisible().catch(() => false)) await afterContinue.click();
-        await expect(afterAcct.page.locator(`${ROOT} .bk-bubble[data-bk-speaker-key] .bk-bubble-name`).first()).toBeVisible({ timeout: 25000 });
-        await afterAcct.page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-        await screenshot(afterAcct.page, info, `real-after-${device}-speaker-contrast`);
-
-        const matrix = [];
-        for (const accent of ACCENTS) {
-            await setAccent(afterAcct.page, accent.value);
-            for (const layout of LAYOUTS) {
-                await afterAcct.page.evaluate(l => {
-                    document.querySelector('#bk-root').dataset.bkLayout = l;
-                    return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
-                }, layout);
-                const sample = await measureRealSpeakerName(afterAcct.page);
-                matrix.push({ accent: accent.name, layout, ratio: sample?.ratio ?? 0, fg: sample?.fg, bg: sample?.bg });
+            const matrix = [];
+            for (const accent of ACCENTS) {
+                await setAccent(afterAcct.page, accent.value);
+                for (const layout of LAYOUTS) {
+                    await afterAcct.page.evaluate(l => {
+                        document.querySelector('#bk-root').dataset.bkLayout = l;
+                        return new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+                    }, layout);
+                    const sample = await measureRealSpeakerName(afterAcct.page);
+                    expect(sample?.speakerKey, `${accent.name} ${layout}: measured speaker is Beau`).toBe('gm:beau');
+                    expect(sample?.speakerVar, `${accent.name} ${layout}: measured speaker received the saved light blue`).toBe('#8ecae6');
+                    matrix.push({ accent: accent.name, layout, ratio: sample?.ratio ?? 0, fg: sample?.fg, bg: sample?.bg });
+                }
             }
-        }
-        console.log(`REAL_AFTER_MATRIX_${device.toUpperCase()}`, JSON.stringify(matrix));
-        const worst = Math.min(...matrix.map(r => r.ratio));
-        console.log(`REAL_AFTER_WORST_${device.toUpperCase()}`, worst);
+            console.log(`REAL_AFTER_MATRIX_${device.toUpperCase()}`, JSON.stringify(matrix));
+            const worst = Math.min(...matrix.map(r => r.ratio));
+            console.log(`REAL_AFTER_WORST_${device.toUpperCase()}`, worst);
 
-        // Verify zero observer loops: watch .bk-bubble-name style mutations for 400 ms after settle.
-        const loopCount = await afterAcct.page.evaluate(() => new Promise(resolve => {
-            let count = 0;
-            const node = document.querySelector('#bk-root .bk-bubble[data-bk-speaker-key] .bk-bubble-name');
-            const obs = new MutationObserver(() => { count += 1; });
-            obs.observe(node, { attributes: true });
-            setTimeout(() => { obs.disconnect(); resolve(count); }, 400);
-        }));
-        console.log(`OBSERVER_LOOP_COUNT_${device.toUpperCase()}`, loopCount);
-        expect(loopCount).toBe(0);
-        expect(worst).toBeGreaterThanOrEqual(4.5);
-        await afterAcct.page.context().close();
+            // Verify zero observer loops: watch .bk-bubble-name style mutations for 400 ms after settle.
+            const loopCount = await afterAcct.page.evaluate(() => new Promise(resolve => {
+                let count = 0;
+                const node = document.querySelector('#bk-root .bk-bubble[data-bk-speaker-key] .bk-bubble-name');
+                const obs = new MutationObserver(() => { count += 1; });
+                obs.observe(node, { attributes: true });
+                setTimeout(() => { obs.disconnect(); resolve(count); }, 400);
+            }));
+            console.log(`OBSERVER_LOOP_COUNT_${device.toUpperCase()}`, loopCount);
+            expect(loopCount).toBe(0);
+            expect(worst).toBeGreaterThanOrEqual(4.5);
+        } finally {
+            app.provider.mode.reply = previousReply;
+            await beforeAcct?.page?.context().close().catch(() => {});
+            await afterAcct?.page?.context().close().catch(() => {});
+        }
     });
 }

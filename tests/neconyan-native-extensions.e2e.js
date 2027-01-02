@@ -143,9 +143,9 @@ test('bundled tools sit in named rail groups on desktop and phones', async ({ pa
 
     const rail = page.locator('#neconyan-workspace-rail');
     await expect(rail.locator('.neconyan-rail-tools, [data-neconyan-native-tool-list]')).toHaveCount(0);
-    await expect(rail.locator('[data-neconyan-rail-tool]:not([hidden])')).toHaveCount(16);
+    await expect(rail.locator('[data-neconyan-rail-tool]:not([hidden])')).toHaveCount(17);
     for (const [group, route] of [['finer', 'debugger'], ['appearance', 'termeownal-ui'], ['primary', 'gallery'], ['primary', 'chat-archive'],
-        ['lore', 'botsearcher'], ['advanced', 'prompting-lab']]) {
+        ['lore', 'image-sandbox'], ['lore', 'botsearcher'], ['advanced', 'prompting-lab']]) {
         await expect(rail.locator(`[data-neconyan-${group}-nav] [data-neconyan-route="${route}"]`)).toBeVisible();
     }
 
@@ -167,7 +167,7 @@ test('bundled tools sit in named rail groups on desktop and phones', async ({ pa
     await expect(page.locator('body')).toHaveClass(/neconyan-rail-drawer-open/);
     await rail.locator('[data-neconyan-route="debugger"]').scrollIntoViewIfNeeded();
     await expect(rail.locator('[data-neconyan-finer-nav] [data-neconyan-route="debugger"]')).toBeVisible();
-    await expect(rail.locator('[data-neconyan-rail-tool]:not([hidden])')).toHaveCount(16);
+    await expect(rail.locator('[data-neconyan-rail-tool]:not([hidden])')).toHaveCount(17);
 });
 
 test.describe('Editor surfaces and composer density', () => {

@@ -93,7 +93,7 @@ test('BK20 & BK21: cold Table menu gets one replay before Forfeit on desktop and
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
 
-    await openMode(page, false);
+    await openMode(page);
     await beginCampaign(page, { phone: false, name: 'Tour Hero', tier: 'alley-cat', length: 'short' });
 
     const menuBtn = page.locator(`${ROOT} .bk-table-view .bk-menu-button`);

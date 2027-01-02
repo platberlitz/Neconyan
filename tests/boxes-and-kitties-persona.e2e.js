@@ -5,6 +5,7 @@ import zlib from 'node:zlib';
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, chooseBest, currentTurnNumber, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, settle, tableState, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
+import { enableBkLiveChoices } from './boxes-and-kitties-live-choices-e2e-adapter.js';
 
 // Play as your own persona: pick a Neconyan persona and its Scenario Notes in Setup, see the
 // note's portrait at the table and the persona in the opening, while the account's persona
@@ -244,6 +245,7 @@ test('markdown persona heading never leaks into opening while still reaching the
     const avatarsDir = path.join(app.dataRoot, 'default-user', 'User Avatars');
     await fs.mkdir(avatarsDir, { recursive: true });
     await fs.writeFile(path.join(avatarsDir, KRIS_ID), solidPng(48, 64, RED));
+    enableBkLiveChoices(app.provider);
     const account = await app.account({
         phone: false,
         seedConversation: false,

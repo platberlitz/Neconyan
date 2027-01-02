@@ -137,6 +137,8 @@ function makeBattleState({ result = null, narrationSource = 'template', lastNarr
         },
         choices: {
             turn: 3,
+            source: 'battle',
+            live: { source: 'model', key: 't3:s0:battle' },
             offered: [
                 {
                     id: 'atk-1',

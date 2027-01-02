@@ -150,7 +150,8 @@ test('a generated passage whose save failed can be put back after a reload', asy
     expect(before.join('')).toContain(WRITTEN.trim());
 
     app.provider.mode.reply = { choices: [{ message: { content: ' Then the bell rang twice.' } }] };
-    await page.route(SAVE, route => route.abort('failed'));
+    // Let the pre-generation save succeed (Mewmory requires it) and fail only the reply's save.
+    await page.route(SAVE, route => app.provider.calls.length < 2 ? route.continue() : route.abort('failed'));
     await page.locator('#sbstory-continue').click();
     await expect.poll(() => app.provider.calls.length).toBe(2);
     await expect(page.locator('#sbstory-save')).toHaveText('Not saved');

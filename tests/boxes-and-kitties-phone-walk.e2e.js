@@ -1257,17 +1257,46 @@ test('NVL Overlay on a short desktop with the rail keeps its pager above the she
                 expect(result === '' || result === 'off-screen', `${zoom}, scrolled ${step}: ${name} takes the pointer`).toBe(true);
             }
         }
+        const waitScrollRest = () => scroller.evaluate(node => new Promise(resolve => {
+            let done = false;
+            let quiet = 0;
+            let last = node.scrollTop;
+            const finish = () => {
+                if (done) return;
+                done = true;
+                node.removeEventListener('scrollend', finish);
+                resolve(node.scrollTop);
+            };
+            node.addEventListener('scrollend', finish, { once: true });
+            const tick = () => {
+                if (done) return;
+                const now = node.scrollTop;
+                if (now === last) {
+                    quiet += 1;
+                    if (quiet >= 6) return finish();
+                } else {
+                    last = now;
+                    quiet = 0;
+                }
+                requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+        }));
         // The sheet itself stays reachable below the story and its controls.
+        const beforeBottom = await scroller.evaluate(node => node.scrollTop);
         await page.mouse.move(wheelAt.x, wheelAt.y);
         await page.mouse.wheel(0, 2000);
+        await expect.poll(() => scroller.evaluate(node => node.scrollTop), `${zoom}, scrolled to the bottom: wheel scrolls outer table down`).toBeGreaterThan(beforeBottom);
+        await waitScrollRest();
         await expect.poll(() => page.locator(`${ROOT} .bk-side.bk-sheet`).first().evaluate(node => {
             const box = node.getBoundingClientRect();
             const top = Math.max(box.top, 0), bottom = Math.min(box.bottom, innerHeight);
             const found = document.elementFromPoint(box.left + box.width / 2, (top + bottom) / 2);
             return bottom - top >= 40 && (found === node || node.contains(found));
         }), `${zoom}, scrolled to the bottom: the character sheet takes the pointer`).toBe(true);
-        await page.locator(`${ROOT} .bk-scroll`).evaluate(node => node.scrollTo(0, 0));
+        await scroller.evaluate(node => node.scrollTo({ top: 0, behavior: 'instant' }));
         await settle(page);
+        await expect.poll(() => scroller.evaluate(node => node.scrollTop), `${zoom}: outer scroll resets cleanly to the top`).toBe(0);
         await revealNext('back at the top');
         const nextPoint = await centre(next);
         await page.mouse.click(nextPoint.x, nextPoint.y);

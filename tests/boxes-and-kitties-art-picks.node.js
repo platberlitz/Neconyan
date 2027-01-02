@@ -192,6 +192,18 @@ function installChapter(dataRoot, id) {
     artTesting.reset();
 }
 
+async function patchArtSettings(accountRoot, patch, expected) {
+    const current = await getSettings(accountRoot);
+    const saved = await putSettings(accountRoot, { revision: current.revision, patch });
+    const readBack = await getSettings(accountRoot);
+    for (const view of [saved, readBack]) {
+        assert.equal(view.values.useArtPacks, expected.useArtPacks);
+        assert.deepEqual(view.values.autoArt, expected.autoArt);
+    }
+    await testing.idle();
+    return saved;
+}
+
 const STORY = 'The brass lantern dips as the cellar trapdoor lifts.\nCold stone smells of rain and old cedar while the shadows settle around your paws.';
 
 // Answers art picks with `choose(key)` and leaves every other step to its fallback.
@@ -242,6 +254,94 @@ test('an unusable answer leaves keyword matching in charge', async t => {
     const view = await getCampaign(accountRoot, begun.body.campaign.id);
     assert.ok(asked.length > 0, 'the model was asked');
     assert.match(view.art.sceneBg, /bg-ch-harbour/);
+});
+
+test('changing global art settings asks the story model again only when downloaded art becomes newly available', async t => {
+    const { accountRoot, dataRoot } = makeAccount(t);
+    installChapter(dataRoot, 'genre-cosmic-horror');
+    const initial = await getSettings(accountRoot);
+    assert.equal(initial.values.useArtPacks, true);
+    assert.deepEqual(initial.values.autoArt, { backgrounds: false, sprites: false, limit: 4 });
+    const asked = narratorPicking(() => 'bg-invented');
+    const begun = await beginCampaign(accountRoot, { ...BEGIN });
+    assert.equal(begun.status, 201);
+    await testing.idle();
+    const baseline = asked.length;
+    assert.ok(baseline > 0, 'the model was asked when the campaign began');
+    let count = baseline;
+    const patch = (next, expected) => patchArtSettings(accountRoot, next, expected);
+
+    await patch({ autoArt: { limit: 2 } }, { useArtPacks: true, autoArt: { backgrounds: false, sprites: false, limit: 2 } });
+    assert.equal(asked.length, count, 'changing only the picture limit does not clear the wait');
+    await patch({ autoArt: { sprites: true } }, { useArtPacks: true, autoArt: { backgrounds: false, sprites: true, limit: 2 } });
+    assert.equal(asked.length, count, 'moving one kind to automatic drawing while the other uses downloaded pictures does not clear the wait');
+    await patch({ autoArt: { sprites: false } }, { useArtPacks: true, autoArt: { backgrounds: false, sprites: false, limit: 2 } });
+    assert.ok(asked.length > count, 'returning a kind to downloaded pictures asks again');
+    count = asked.length;
+    await patch({ autoArt: { backgrounds: true, sprites: true } }, { useArtPacks: true, autoArt: { backgrounds: true, sprites: true, limit: 2 } });
+    assert.equal(asked.length, count, 'setting both kinds to automatic drawing does not clear the wait');
+    await patch({ useArtPacks: false }, { useArtPacks: false, autoArt: { backgrounds: true, sprites: true, limit: 2 } });
+    assert.equal(asked.length, count, 'turning downloaded pictures off does not clear the wait');
+    await patch({ useArtPacks: true }, { useArtPacks: true, autoArt: { backgrounds: true, sprites: true, limit: 2 } });
+    assert.equal(asked.length, count, 'turning downloaded pictures on with every kind automatic does not clear the wait');
+    await patch({ autoArt: { backgrounds: false } }, { useArtPacks: true, autoArt: { backgrounds: false, sprites: true, limit: 2 } });
+    assert.ok(asked.length > count, 'a kind returning to downloaded pictures with packs on asks again');
+});
+
+test('a story that overrides automatic drawing still inherits a global downloaded picture switch', async t => {
+    const { accountRoot, dataRoot } = makeAccount(t);
+    installChapter(dataRoot, 'genre-cosmic-horror');
+    const asked = narratorPicking(() => 'bg-invented');
+    await patchArtSettings(accountRoot, { useArtPacks: false, autoArt: { backgrounds: true, sprites: true, limit: 4 } },
+        { useArtPacks: false, autoArt: { backgrounds: true, sprites: true, limit: 4 } });
+    const begun = await beginCampaign(accountRoot, { ...BEGIN, autoArt: { backgrounds: false, sprites: false, limit: 4 } });
+    assert.equal(begun.status, 201);
+    const id = begun.body.campaign.id;
+    await testing.idle();
+    assert.equal(asked.length, 0, 'no downloaded pictures while downloads are off');
+    let view = await getCampaign(accountRoot, id);
+    assert.equal(view.state.table.useArtPacks, false);
+    assert.deepEqual(view.state.table.autoArt, { backgrounds: false, sprites: false, limit: 4 });
+
+    await patchArtSettings(accountRoot, { useArtPacks: true },
+        { useArtPacks: true, autoArt: { backgrounds: true, sprites: true, limit: 4 } });
+    assert.ok(asked.length > 0, 'enabling downloads globally opens the picture choice despite the automatic drawing override');
+    const afterOpen = asked.length;
+    view = await getCampaign(accountRoot, id);
+    assert.equal(view.state.table.useArtPacks, true);
+    assert.deepEqual(view.state.table.autoArt, { backgrounds: false, sprites: false, limit: 4 });
+
+    await patchArtSettings(accountRoot, { autoArt: { backgrounds: false } },
+        { useArtPacks: true, autoArt: { backgrounds: false, sprites: true, limit: 4 } });
+    assert.equal(asked.length, afterOpen, 'a global automatic drawing change does not clear the wait when the story overrides it');
+});
+
+test('a story that overrides downloaded pictures still inherits global automatic drawing changes', async t => {
+    const { accountRoot, dataRoot } = makeAccount(t);
+    installChapter(dataRoot, 'genre-cosmic-horror');
+    const asked = narratorPicking(() => 'bg-invented');
+    await patchArtSettings(accountRoot, { useArtPacks: false, autoArt: { backgrounds: true, sprites: true, limit: 4 } },
+        { useArtPacks: false, autoArt: { backgrounds: true, sprites: true, limit: 4 } });
+    const begun = await beginCampaign(accountRoot, { ...BEGIN, useArtPacks: true });
+    assert.equal(begun.status, 201);
+    const id = begun.body.campaign.id;
+    await testing.idle();
+    assert.equal(asked.length, 0, 'no downloaded pictures while both kinds are automatic');
+    let view = await getCampaign(accountRoot, id);
+    assert.equal(view.state.table.useArtPacks, true);
+    assert.deepEqual(view.state.table.autoArt, { backgrounds: true, sprites: true, limit: 4 });
+
+    await patchArtSettings(accountRoot, { autoArt: { backgrounds: false } },
+        { useArtPacks: false, autoArt: { backgrounds: false, sprites: true, limit: 4 } });
+    assert.ok(asked.length > 0, 'turning backgrounds back to downloaded pictures asks the story despite its download override');
+    const afterOpen = asked.length;
+    view = await getCampaign(accountRoot, id);
+    assert.equal(view.state.table.useArtPacks, true);
+    assert.deepEqual(view.state.table.autoArt, { backgrounds: false, sprites: true, limit: 4 });
+
+    await patchArtSettings(accountRoot, { useArtPacks: true },
+        { useArtPacks: true, autoArt: { backgrounds: false, sprites: true, limit: 4 } });
+    assert.equal(asked.length, afterOpen, 'a global download change does not clear the wait when the story overrides it');
 });
 
 test('switching mid-campaign stops automatic drawing and hands the choice to the model', async t => {

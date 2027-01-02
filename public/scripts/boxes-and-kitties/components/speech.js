@@ -110,17 +110,17 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet, i
     const phone = () => usesSheet(root);
     const barAlways = () => mode() === 'bar' && !phone();
 
-    function changed() {
-        onChange?.();
+    function changed(focus = null) {
+        onChange?.(focus ? { focus } : { cancelFocus: true });
     }
 
-    function setDraft(value) {
+    function setDraft(value, focus = null) {
         draft = value;
         typed = null;
         open = false;
         barField = null;
         nudge = null;
-        changed();
+        changed(focus);
         askAbout(value);
     }
 
@@ -165,12 +165,7 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet, i
             return;
         }
         open = true;
-        changed();
-        const input = root?.querySelector('#bk-say-input');
-        if (input) {
-            input.focus();
-            input.setSelectionRange(input.value.length, input.value.length);
-        }
+        changed('#bk-say-input');
     }
 
     function bar({ disabled = false } = {}) {
@@ -189,15 +184,13 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet, i
                     void onSendSpeech(value);
                     return;
                 }
-                setDraft(value);
-                if (!always) root?.querySelector(value ? '.bk-say-edit' : '.bk-say-pill')?.focus();
+                setDraft(value, always ? null : (value ? '.bk-say-edit' : '.bk-say-pill'));
             },
             onCancel: always ? null : () => {
                 open = false;
                 typed = null;
                 barField = null;
-                changed();
-                root?.querySelector('.bk-say-pill, .bk-say-edit')?.focus();
+                changed('.bk-say-pill, .bk-say-edit');
             },
         });
         barField = field;
@@ -226,7 +219,7 @@ export function createSpeech({ root, onChange, check = null, onOpenPhoneSheet, i
                     h('span', { class: 'bk-say-chip-line', 'data-i18n-ignore': 'true', text: `\u2018${draft}\u2019` }),
                 ]),
                 button('Edit', { className: 'bk-say-edit', onclick: () => startEditing() }),
-                button('Clear', { className: 'bk-say-clear', onclick: () => setDraft('') }),
+                button('Clear', { className: 'bk-say-clear', onclick: () => setDraft('', barAlways() ? null : '.bk-say-pill') }),
                 nudgeNote(),
             ].filter(Boolean));
         },

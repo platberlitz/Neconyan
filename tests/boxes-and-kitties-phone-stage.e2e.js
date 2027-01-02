@@ -1203,9 +1203,9 @@ for (const [size, phone] of [['phone', true], ['desktop', false]]) {
     });
 }
 
-// Character size at its largest, with two people on stage.
+// Character size at its largest, with two people on stage (and solo Persona narration in phantom-stage).
 const LARGEST = 120;
-for (const [size, phone, layouts] of [['phone', true, ['phantom-stage', 'standing-stage']], ['desktop', false, ['standing-stage', 'classic-adv', 'storybook-folio']]]) {
+for (const [size, phone, layouts] of [['phone', true, ['phantom-stage', 'standing-stage', 'classic-adv']], ['desktop', false, ['standing-stage', 'classic-adv', 'storybook-folio']]]) {
     for (const [kind, gm, persona] of [['ordinary', 'mecha-kris', 'beau'], ['ordinary', 'beau', 'mecha-kris'], ['kamige', 'mecha-kris', 'beau']]) {
         test(`Character size at its largest leaves two people their faces and names in an ${kind} story with ${gm} on ${size}`, async ({ app }, info) => {
             test.setTimeout(300000);
@@ -1214,31 +1214,55 @@ for (const [size, phone, layouts] of [['phone', true, ['phantom-stage', 'standin
                 : (await begin(app, phone, { artwork: { gm: DRAWINGS[gm], speaker: DRAWINGS[gm], persona: DRAWINGS[persona] } })).page;
             await page.emulateMedia({ reducedMotion: 'reduce' });
             const label = `largest-${kind}-${gm}`;
-            for (const layout of layouts) {
+            const testLayouts = phone && kind === 'kamige' ? ['phantom-stage', 'standing-stage'] : layouts;
+            for (const layout of testLayouts) {
                 const where = `${label}, ${layout} on ${size}`;
                 await setLook(page, phone, layout, '100%', LARGEST);
                 await settle(page);
                 if (kind === 'kamige') await turnTo(page, phone, 'The rain came down');
                 else await toFirst(page, phone);
-                await expect.poll(() => sharedFace(page), { message: `${where}: the faces on a story page`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
-                await settleCssTransitions(page);
+                const soloOrdinary = kind === 'ordinary' && layout === 'phantom-stage';
                 const head = () => page.locator(`${ROOT} .bk-actor-primary`).evaluate(node => parseFloat(node.style.getPropertyValue('--bk-head-s')));
-                const large = await head();
-                // Storybook Folio scrolls on a desktop, and the last press may have left the stage above the screen.
-                if (!phone) await page.locator(`${ROOT} .bk-stage-actors`).evaluate(node => node.scrollIntoView({ block: 'start' }));
-                await screenshot(page, info, `${label}-${size}-${layout}-story`);
-                const tops = (await facesOverChoices(page, [gm, persona])).map(face => face.top);
-                expect.soft(Math.min(...tops), `${where}: no head is cut at the top`).toBeGreaterThanOrEqual(0);
-                const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
-                console.log(`Largest: ${where}: heads start at ${JSON.stringify(tops)}, names ${JSON.stringify(await names.allTextContents())}`);
-                if (await names.count()) {
-                    expect.soft(await namesOnFaces(page), `${where}: no name lies on a face`).toEqual([]);
-                    for (const [name, covered] of await coveredNames(page)) expect.soft(covered, `${where}: ${name} can be read`).toBeLessThan(0.02);
+                let large = 0;
+                // Ordinary narration in a solo layout shows only the pictured Persona by product rule (two figures cannot
+                // appear together there in a GM + pictured Persona story); verify solo Persona honestly here and cover
+                // real two-person phone overlap at max size in standing-stage and classic-adv (plus kamige phantom-stage).
+                if (soloOrdinary) {
+                    await expect(page.locator(`${ROOT} .bk-stage-actors .bk-actor-slot:visible`), `${where}: solo narration shows only the pictured Persona`).toHaveCount(1);
+                    await expect(page.locator(`${ROOT} .bk-actor-secondary[data-bk-persona-actor="true"]`), `${where}: pictured Persona takes the solo spot`).toBeVisible();
+                    await expect(page.locator(`${ROOT} .bk-actor-primary`), `${where}: Game Master yields the solo spot`).toBeHidden();
+                    await expect(page.locator(`${ROOT} .bk-stage-cast`), `${where}: ordinary narration shows no cast name bar`).toBeHidden();
+                    await settleCssTransitions(page);
+                    await screenshot(page, info, `${label}-${size}-${layout}-story`);
+                    const soloFaces = await facesOverChoices(page, [gm, persona]);
+                    expect(soloFaces.length, `${where}: one visible solo Persona face`).toBe(1);
+                    expect.soft(Math.min(...soloFaces.map(face => face.top)), `${where}: solo Persona head is not cut at the top`).toBeGreaterThanOrEqual(0);
+                    console.log(`Largest: ${where}: solo head starts at ${JSON.stringify(soloFaces.map(face => face.top))}`);
+                } else {
+                    await expect.poll(() => sharedFace(page), { message: `${where}: the faces on a story page`, timeout: 10000 }).toBeLessThanOrEqual(0.1);
+                    await settleCssTransitions(page);
+                    large = await head();
+                    // Storybook Folio scrolls on a desktop, and the last press may have left the stage above the screen.
+                    if (!phone) await page.locator(`${ROOT} .bk-stage-actors`).evaluate(node => node.scrollIntoView({ block: 'start' }));
+                    await screenshot(page, info, `${label}-${size}-${layout}-story`);
+                    const tops = (await facesOverChoices(page, [gm, persona])).map(face => face.top);
+                    expect(tops.length, `${where}: both visible story faces are measured`).toBe(2);
+                    expect.soft(Math.min(...tops), `${where}: no head is cut at the top`).toBeGreaterThanOrEqual(0);
+                    const names = page.locator(`${ROOT} .bk-stage-cast > span:visible`);
+                    console.log(`Largest: ${where}: heads start at ${JSON.stringify(tops)}, names ${JSON.stringify(await names.allTextContents())}`);
+                    if (kind === 'kamige') {
+                        await expect(names, `${where}: expected narration cast names are visible`).toHaveText(['Alhaitham', 'Kris', 'Bryony Sallow', 'Kit Arkwright']);
+                        expect.soft(await namesOnFaces(page), `${where}: no name lies on a face`).toEqual([]);
+                        for (const [name, covered] of await coveredNames(page)) expect.soft(covered, `${where}: ${name} can be read`).toBeLessThan(0.02);
+                    } else {
+                        await expect(page.locator(`${ROOT} .bk-stage-cast`), `${where}: ordinary narration shows no cast name bar`).toBeHidden();
+                    }
                 }
 
                 await choicesClearFaces(page, info, phone, label, [gm, persona], { layouts: [layout], zooms: ['100%'], scale: LARGEST });
                 const faces = await facesOverChoices(page, [gm, persona]);
                 console.log(`Largest: ${where}: ${faces.length} on the choices page`);
+                expect(faces.length, `${where}: expected visible faces on choices page`).toBe(layout === 'phantom-stage' ? 1 : 2);
                 expect.soft(Math.min(...faces.map(face => face.top)), `${where}: no head is cut above the choices`).toBeGreaterThanOrEqual(0);
                 if (faces.length === 2) expect.soft(await sharedFace(page), `${where}: the faces on a choices page`).toBeLessThanOrEqual(0.1);
                 // Only a pair without room for its eyes gives up the extra size, and only on that page.

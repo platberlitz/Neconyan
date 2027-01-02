@@ -6,7 +6,7 @@ import { applyIOSOnlyCss, installIPhoneSafari } from './ios-safari-emulation.js'
 
 const key = 'NeconyanWorkspaceRailOrder.v1';
 const groups = {
-    primary: ['home', 'characters', 'model', 'agents', 'mewmory', 'lorebooks', 'notes', 'scratchpad', 'gallery', 'chat-archive', 'litterbox', 'extensions'],
+    primary: ['home', 'characters', 'model', 'agents', 'mewmory', 'lorebooks', 'notes', 'scratchpad', 'gallery', 'chat-archive', 'litterbox', 'usage', 'extensions'],
     advanced: ['presets', 'sampling', 'formatting', 'regex', 'preset-tools', 'chat-completion-tabs', 'prompt-tags', 'macro-enhanced', 'prompting-lab', 'deep-swipe'],
     lore: ['persona', 'expressions', 'quick-image-gen', 'image-sandbox', 'botsearcher', 'pathfinder', 'world-info-lab', 'lorebook-distiller', 'time-machine'],
     appearance: ['background', 'dialogue-colors', 'termeownal-ui', 'css-snippets', 'regex-agent-themes'],
@@ -76,27 +76,102 @@ async function drag(page, name, phone) {
 }
 
 async function dragTo(page, grip, target, phone) {
+    const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+    const scroller = page.locator('.neconyan-rail-scroll');
     const source = await grip.boundingBox();
-    const box = await target.boundingBox();
-    const x = source.x + source.width / 2;
-    const y = source.y + source.height / 2;
-    const end = box.y + box.height * 0.3;
+    const bounds = await scroller.boundingBox();
+    const targetRoute = await target.getAttribute('data-neconyan-route');
+    const startX = source.x + source.width / 2;
+    const startY = source.y + source.height / 2;
+    const dropX = bounds.x + bounds.width / 2;
+    const dropRatio = 0.3;
+    const targetState = () => page.evaluate(({ route, ratio, x }) => {
+        const scroller = document.querySelector('.neconyan-rail-scroll');
+        const bar = document.querySelector('[data-neconyan-rail-reorder-bar]');
+        const item = document.querySelector(`[data-neconyan-primary-nav] > [data-neconyan-route="${route}"]`);
+        if (!scroller || !item) return null;
+        const bounds = scroller.getBoundingClientRect();
+        const rect = item.getBoundingClientRect();
+        const placeholder = document.querySelector('.neconyan-rail-placeholder');
+        const placeholderBefore = Boolean(placeholder && placeholder.parentElement === item.parentElement
+            && (placeholder.compareDocumentPosition(item) & Node.DOCUMENT_POSITION_FOLLOWING));
+        const dropY = rect.top + rect.height * ratio;
+        // Measure without the placeholder row so the target still clears the sticky bar once it moves away.
+        const settledDropY = dropY - (placeholderBefore ? placeholder.getBoundingClientRect().height : 0);
+        const barBottom = bar && !bar.hidden ? bar.getBoundingClientRect().bottom : bounds.top;
+        const hit = document.elementFromPoint(x, dropY)?.closest?.('.neconyan-rail-button')?.dataset.neconyanRoute ?? '';
+        return { top: rect.top, height: rect.height, dropY, scrollerTop: bounds.top, scrollerBottom: bounds.bottom,
+            visible: settledDropY > Math.max(bounds.top, barBottom) + 6 && settledDropY < bounds.bottom - 6, hit };
+    }, { route: targetRoute, ratio: dropRatio, x: dropX });
+    const placeholderSides = () => page.evaluate(() => {
+        const placeholder = document.querySelector('.neconyan-rail-placeholder');
+        if (!placeholder?.parentElement?.hasAttribute('data-neconyan-primary-nav')) return null;
+        return {
+            previous: placeholder.previousElementSibling?.dataset?.neconyanRoute ?? '',
+            next: placeholder.nextElementSibling?.dataset?.neconyanRoute ?? '',
+        };
+    });
+    let touch = null;
+    let pointerY = startY;
+    const move = async (toX, toY) => {
+        pointerY = toY;
+        if (phone) await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: toX, y: toY }] });
+        else await page.mouse.move(toX, toY);
+        await pause(25);
+    };
+    let ended = false;
+    const end = async () => {
+        if (ended) return;
+        ended = true;
+        if (phone) await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        else await page.mouse.up();
+    };
     if (phone) {
-        const session = await page.context().newCDPSession(page);
-        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-        await new Promise(resolve => setTimeout(resolve, 850));
-        for (let step = 1; step <= 16; step++) {
-            await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + (end - y) * step / 16 }] });
-            await new Promise(resolve => setTimeout(resolve, 30));
-        }
-        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        await session.detach();
+        touch = await page.context().newCDPSession(page);
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: startX, y: startY }] });
+        // The shared sortable delay is 750ms on phones.
+        await pause(850);
     } else {
-        await page.mouse.move(x, y);
+        await page.mouse.move(startX, startY);
         await page.mouse.down();
-        await new Promise(resolve => setTimeout(resolve, 100));
-        await page.mouse.move(x, end, { steps: 20 });
-        await page.mouse.up();
+        await pause(100);
+    }
+    try {
+        let state = await targetState();
+        expect(state).not.toBeNull();
+        if (!(state.visible && state.hit === targetRoute)) {
+            const edgeY = bounds.y + 8;
+            const steps = 12;
+            for (let step = 1; step <= steps; step++) {
+                await move(startX + (dropX - startX) * step / steps, startY + (edgeY - startY) * step / steps);
+            }
+            // A held drag at the top edge scrolls once per pointer move; keep moving there until the target clears the sticky bar.
+            for (let tries = 0; tries < 100; tries++) {
+                state = await targetState();
+                if (state.visible && state.hit === targetRoute) break;
+                await move(dropX, edgeY + (tries % 2 === 0 ? 4 : 0));
+            }
+            state = await targetState();
+            expect(state).not.toBeNull();
+            expect(state.visible).toBe(true);
+            expect(state.hit).toBe(targetRoute);
+        }
+        // Move below the row, then upward into it, so the sortable inserts before Agents (after Connections).
+        const approachY = Math.min(bounds.y + bounds.height - 8, state.top + state.height * 1.5);
+        for (let step = 1; step <= 10; step++) {
+            await move(dropX, pointerY + (approachY - pointerY) * step / 10);
+        }
+        await pause(80);
+        state = await targetState();
+        expect(state).not.toBeNull();
+        expect(state.visible).toBe(true);
+        expect(state.hit).toBe(targetRoute);
+        await move(dropX, state.dropY);
+        await expect.poll(placeholderSides).toEqual({ previous: 'model', next: targetRoute });
+        await end();
+    } finally {
+        if (!ended) await end().catch(() => {});
+        if (touch) await touch.detach().catch(() => {});
     }
 }
 
@@ -199,7 +274,7 @@ for (const phone of [false, true]) {
             // Exercise the real account save/load flow without changing the preview account.
             const state = await storeOrder(page, { enabled: false, primary: ['model', 'model', 'removed', 'home', 'story'] });
             await ready(page);
-            expect(await order(page, 'primary')).toEqual(['model', 'home', 'characters', 'agents', 'mewmory', 'lorebooks', 'notes', 'scratchpad', 'gallery', 'chat-archive', 'litterbox', 'extensions']);
+            expect(await order(page, 'primary')).toEqual(['model', 'home', 'characters', 'agents', 'mewmory', 'lorebooks', 'notes', 'scratchpad', 'gallery', 'chat-archive', 'litterbox', 'usage', 'extensions']);
             let checkbox = await settings(page, phone);
             const reset = page.locator(`[data-sb-rail-order-reset="${phone ? 'mobile' : 'desktop'}"]`);
             await expect(checkbox).not.toBeChecked();
@@ -332,10 +407,13 @@ for (const phone of [false, true]) {
             const grip = persona.locator('.neconyan-rail-grip');
             await expect(grip).toBeInViewport();
             await expect(target).toBeInViewport();
+            const source = await grip.boundingBox();
+            const sourcePoint = { x: source.x + source.width / 2, y: source.y + source.height / 2 };
+            expect(await grip.evaluate((element, point) => element.contains(document.elementFromPoint(point.x, point.y)), sourcePoint)).toBe(true);
             await dragTo(page, grip, target, phone);
             await expect.poll(() => order(page, 'primary')).toEqual(['home', 'characters', 'model', 'persona', ...groups.primary.slice(3)]);
             expect(await order(page, 'lore')).toEqual(groups.lore.slice(1));
-            await expect(page.locator('#neconyan-workspace-rail > [role="status"]')).toHaveText('Persona moved to position 4 of 13 in Workspace.');
+            await expect(page.locator('#neconyan-workspace-rail > [role="status"]')).toHaveText('Persona moved to position 4 of 14 in Workspace.');
             await expect.poll(() => JSON.parse(state.stored).primary?.[3]).toBe('persona');
             await page.screenshot({ path: info.outputPath('persona-in-workspace.png') });
 

@@ -5,7 +5,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import {
-    ROOT, beginCampaign, chooseBest, goToChoicesPage, openAccount, openMode, openStudioTab, openWebKitAccount, press, screenshot,
+    ROOT, beginCampaign, chooseBest, goToChoice, goToChoicesPage, openAccount, openMode, openStudioTab, openWebKitAccount, press, screenshot,
     useAccent, useTheme, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
 import { commitEvents, loadCampaign } from '../src/boxes-and-kitties/store/campaign-store.js';
@@ -488,7 +488,9 @@ async function chooseCheck(page, phone) {
         return best;
     });
     expect(index, 'a card that rolls a check').toBeGreaterThanOrEqual(0);
-    await press(page, page.locator(`${ROOT} .bk-plaques .bk-plaque`).nth(index), phone);
+    const check = page.locator(`${ROOT} .bk-plaques .bk-plaque`).nth(index);
+    await goToChoice(page, check, phone);
+    await press(page, check, phone);
 }
 
 async function pairedRoll(page, info, { phone, device, kind }) {

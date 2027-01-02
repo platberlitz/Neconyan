@@ -661,7 +661,9 @@ for (const afterAcceptance of [false, true]) {
 
 for (const change of ['profile', 'branch', 'edit', 'delete']) {
     test(`manual regeneration rejects a ${change} change during image preparation`, async ({ app }) => {
-        const account = await app.account();
+        const account = await app.account({ configureSettings(saved) {
+            saved.oai_settings.media_inlining = true;
+        } });
         // Conversation only shows and fetches saved user images, so upload the picture rather than pointing at an app asset.
         const image = await fs.readFile(new URL('../public/img/neconyan/sleeping-tiger-right.webp', import.meta.url));
         const uploaded = await account.post('/api/images/upload', { image: image.toString('base64'), format: 'webp', filename: 'manual-preparation' });

@@ -705,7 +705,7 @@ test.describe('Boxes & Kitties dialogue at the table', () => {
                 await beginCampaign(page, { phone, tier: 'alley-cat', length: 'standard' });
                 await seedTalk(app, page, phone);
                 await openTalk(page, phone, device, info);
-                const ask = page.locator(`${ROOT} .bk-talk-line`, { hasText: 'what is going on here' });
+                const ask = page.locator(`${ROOT} .bk-talk-line[data-bk-kind="ask"]`).first();
                 const askText = await ask.locator('.bk-plaque-text').textContent();
                 const answer = chooseAnswer(page);
                 await pressTalk(page, ask, phone);

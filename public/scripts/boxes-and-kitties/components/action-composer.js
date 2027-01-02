@@ -120,8 +120,8 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
     const phone = () => usesSheet(root);
     const barAlways = () => freeActionMode() === 'bar' && !phone();
 
-    function changed() {
-        onChange?.();
+    function changed(focus = null) {
+        onChange?.(focus ? { focus } : { cancelFocus: true });
     }
 
     function closeSheet({ refocus = true } = {}) {
@@ -328,12 +328,7 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
 
     function startDesktopBar() {
         open = true;
-        changed();
-        const input = root?.querySelector('#bk-free-action-input');
-        if (input) {
-            input.focus();
-            input.setSelectionRange(input.value.length, input.value.length);
-        }
+        changed('#bk-free-action-input');
     }
 
     function bar({ disabled = false } = {}) {
@@ -347,8 +342,7 @@ function createActionComposer({ root, speech, onSubmit, onChange, isTalk = () =>
             onSubmit: text => onSubmit?.(text),
             onCancel: always ? null : () => {
                 open = false;
-                changed();
-                root?.querySelector('.bk-free-action-pill')?.focus();
+                changed('.bk-free-action-pill');
             },
         });
         return h('div', { class: 'bk-free-action-bar', role: 'group', 'aria-label': OWN_ACTION_LABEL }, field.parts);

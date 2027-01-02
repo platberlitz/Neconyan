@@ -9,6 +9,7 @@ import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT, chooseBest, goToChoice, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
+import { disableBkLiveChoices, liveChoiceHttpReply } from './boxes-and-kitties-live-choices-e2e-adapter.js';
 
 // Proves both Boxes & Kitties upgrades end-to-end:
 // (a) Real-time VN streaming renders live .bk-bubble nodes and updates stage actor sprites
@@ -128,7 +129,11 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
             // The second try for the next choices waits, with the card saying so.
             if (everyPage && /Offer the player character their next \d+ choices/.test(prompt)) {
                 choiceTries += 1;
-                if (choiceTries === 2) await new Promise(resolve => { releaseChoices = resolve; });
+                if (choiceTries === 2) {
+                    await new Promise(resolve => { releaseChoices = resolve; });
+                    const retryReply = liveChoiceHttpReply(body);
+                    if (retryReply) return retryReply;
+                }
             }
             if (typedMove && /Adjudicate the player.s declared free action inside/i.test(prompt)) {
                 adjudicatedDeclaredMove = prompt.includes(declaredMove);
@@ -274,6 +279,7 @@ for (const { device, stayOnRuling, typedMove, slowZoom, everyPage, caseName } of
                 Date.now = () => held;
             });
         }
+        if (everyPage) disableBkLiveChoices(app.provider);
         if (typedMove) {
             const compose = page.locator(`${ROOT} .bk-act-speak-pill`);
             await goToChoice(page, compose, phone);
