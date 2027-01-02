@@ -273,6 +273,7 @@
 - Boxes & Kitties and **Kamige Maker** now ask your Storyteller model for fresh scene, decision, battle and **Talk** choices on every live online turn, opening, replay and loaded save, while keeping explicit **Offline preview** and **Written ahead** modes untouched.
 - In Korean, menus, settings, help texts, messages and the tours now read naturally and politely, use one word for one thing and say what the English says, and Miso, Nori and Taro each speak in their own manner; **Meownuscript** and **Boxes and Kitties** have not been read through yet, and only the words they share with the rest of the app have changed there.
 - In translated interfaces, **Test keys** in a lorebook entry now calls the chosen **Logic** option by the same name as the menu.
+- The **/secret-delete**, **/secret-rename** and **/secret-read** commands no longer fall back to the key you are using when the ID or label you typed matches nothing; they now say that no saved key was found and change nothing.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -585,6 +586,7 @@
 - PR #1433 (2027-01-01) `fix(bk): generate live LLM choices across online choice points`
 - PR #1434 (2027-01-02) `fix(i18n): correct the Korean interface wording`
 - PR #1435 (2027-01-02) `fix(i18n): name the lorebook logic in Test keys as the menu does`
+- PR #1436 (2027-01-02) `fix(secrets): refuse a mistyped ID instead of using the active key`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
