@@ -215,6 +215,24 @@ test.describe('on a computer', () => {
         expect((await box(page, '#user-settings-block'))[2]).toBe(1036);
     });
 
+    test('Characters docks from its own menu, pinned or not', async ({ page }) => {
+        await openApp(page);
+        await page.evaluate(() => window.NeconyanShell.openTab('characters', 'characters'));
+        await choose(page, '#right-nav-panel', 'left');
+        expect((await box(page, '#right-nav-panel')).filter((_, index) => index !== 1 && index !== 3)).toEqual([244, 480]);
+        expect((await box(page, '#sheld'))[0]).toBe(724);
+        await choose(page, '#right-nav-panel', 'reset');
+        expect((await box(page, '#right-nav-panel'))[2]).toBe(1036);
+        await page.locator('#sb_character_dock_toggle').click();
+        await expect.poll(async () => (await box(page, '#right-nav-panel'))[2]).toBe(400);
+        await choose(page, '#right-nav-panel', 'left');
+        expect((await box(page, '#right-nav-panel'))[0]).toBe(244);
+        const chat = await box(page, '#sheld');
+        expect([chat[0], chat[0] + chat[2]]).toEqual([724, 1280]);
+        await choose(page, '#right-nav-panel', 'reset');
+        expect((await box(page, '#right-nav-panel'))[2]).toBe(400);
+    });
+
     test('a saved layout and an older free position both load', async ({ page }) => {
         await openApp(page, { power: { movingUIState: {
             'neconyan-workspace-rail': { dock: 'right', size: 300 },
