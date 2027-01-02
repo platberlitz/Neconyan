@@ -267,8 +267,9 @@ for (const phone of [true, false]) {
                     }
                 }, [PERSONA, scenario]);
                 const rows = second.locator('#chat .mes[is_user="true"]');
-                const address = await zoomShows(second, PERSONA, 'blue', 'A persona message opens the persona', rows.nth(-2));
-                expect(address).toMatch(/^\/User%20Avatars\/cache-persona\.png\?v=/);
+                const address = new URL(await zoomShows(second, PERSONA, 'blue', 'A persona message opens the persona', rows.nth(-2)), second.url());
+                expect(address.origin).toBe(new URL(second.url()).origin);
+                expect(address.pathname + address.search).toMatch(/^\/User%20Avatars\/cache-persona\.png\?v=/);
                 expect(await zoomShows(second, 'data:image/png', 'green', 'A Scenario Note message opens its own picture', rows.last())).toBe(scenario);
             });
 
