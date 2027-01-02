@@ -378,7 +378,8 @@ describe('Chat Completion sampler wire filtering', () => {
             const response = await request(source, await buildNative(source, model, effort));
             expect(response.status).toBe(200);
             expect(nodeFetchMock).toHaveBeenCalledTimes(1);
-            const value = effort === 'min' ? 'minimal' : effort;
+            // Z.AI and Moonshot document 'minimal' as their own spelling, so unlisted models there keep it.
+            const value = effort === 'min' ? (['moonshot', 'zai'].includes(source) ? 'minimal' : 'low') : effort;
             const field = ['makersuite', 'vertexai'].includes(source) ? 'generationConfig.thinkingConfig.thinkingLevel'
                 : source === 'openai_responses' ? 'reasoning.effort' : 'reasoning_effort';
             expect(capturedBody).toHaveProperty(field, value);
@@ -403,7 +404,7 @@ describe('Chat Completion sampler wire filtering', () => {
         const data = await buildNative('makersuite', 'gemini-4-flash', 'min');
         const response = await request('makersuite', { ...data, request_images: requestImages, include_reasoning: true });
         expect(response.status).toBe(200);
-        expect(capturedBody.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'minimal', includeThoughts: true });
+        expect(capturedBody.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'low', includeThoughts: true });
         expect(capturedBody.generationConfig.responseModalities).toBeUndefined();
         expect(capturedBody.generationConfig.imageConfig).toBeUndefined();
         expect(nodeFetchMock).toHaveBeenCalledTimes(1);
@@ -415,7 +416,7 @@ describe('Chat Completion sampler wire filtering', () => {
             async settings => ({ generate_data: await buildNative('makersuite', 'gemini-4-flash', settings.reasoning_effort, { request_images: settings.request_images }) }));
         expect(payload.request_images).toBe(expected);
         expect((await request('makersuite', payload)).status).toBe(200);
-        expect(capturedBody.generationConfig.thinkingConfig.thinkingLevel).toBe('minimal');
+        expect(capturedBody.generationConfig.thinkingConfig.thinkingLevel).toBe('low');
         expect(capturedBody.generationConfig.responseModalities).toBeUndefined();
         expect(capturedBody.generationConfig.imageConfig).toBeUndefined();
         expect(nodeFetchMock).toHaveBeenCalledTimes(1);
@@ -433,8 +434,8 @@ describe('Chat Completion sampler wire filtering', () => {
         expect(nodeFetchMock).toHaveBeenCalledTimes(1);
     });
 
-    test.each(['gemini-3.7-flash', 'future-neutral-model'])('Google unlisted %s sends literal None and minimal', async model => {
-        for (const [effort, expected] of [['none', 'none'], ['min', 'minimal']]) {
+    test.each(['gemini-3.7-flash', 'future-neutral-model'])('Google unlisted %s sends literal None and Low for Minimum', async model => {
+        for (const [effort, expected] of [['none', 'none'], ['min', 'low']]) {
             expect((await request('makersuite', await buildNative('makersuite', model, effort))).status).toBe(200);
             expect(capturedBody.generationConfig.thinkingConfig.thinkingLevel).toBe(expected);
         }
@@ -451,7 +452,7 @@ describe('Chat Completion sampler wire filtering', () => {
         expect(nodeFetchMock).toHaveBeenCalledTimes(2);
     });
 
-    test.each([['none', 'none'], ['min', 'minimal']])('missing MakerSuite marker retains Claude-shaped %s for server validation', async (effort, wire) => {
+    test.each([['none', 'none'], ['min', 'low']])('missing MakerSuite marker retains Claude-shaped %s for server validation', async (effort, wire) => {
         const model = 'anthropic/claude-sonnet-5-future';
         const data = await buildNative('makersuite', model, effort, {}, null);
         expect(data.reasoning_effort).toBe(effort);
@@ -519,7 +520,7 @@ describe('Chat Completion sampler wire filtering', () => {
         for (const [fields, noneValue] of [[{ model: 'deepseek-v4-future' }, 'none'],
             [{ model: 'deepseek-v4-pro', reverse_proxy: 'https://fixture.invalid/v1', proxy_password: 'fixture' }, undefined]]) {
             expect((await request('deepseek', { ...fields, reasoning_effort: 'min' })).status).toBe(200);
-            expect(capturedBody.reasoning_effort).toBe('minimal');
+            expect(capturedBody.reasoning_effort).toBe('low');
             expect((await request('deepseek', { ...fields, reasoning_effort: 'none' })).status).toBe(200);
             expect(capturedBody.reasoning_effort).toBe(noneValue);
         }
@@ -1035,6 +1036,15 @@ describe('Chat Completion sampler wire filtering', () => {
             expect(capturedBody).not.toHaveProperty('reasoning_effort');
             expect((await request('custom', { ...body, reasoning_effort: 'high' })).status).toBe(200);
             expect(capturedBody.reasoning_effort).toBe('high');
+        });
+
+        test('Minimum on an undocumented model sends Low, never minimal', async () => {
+            const body = { custom_url: 'http://127.0.0.1:9/v1', custom_reasoning_param_name: 'reasoning_effort', custom_reasoning_param_format: 'openai',
+                custom_reasoning_offer_all_levels: true, model: 'kilo/particle-ai/particle-1:free' };
+            for (const effort of ['min', 'minimal']) {
+                expect((await request('custom', { ...body, reasoning_effort: effort })).status).toBe(200);
+                expect(capturedBody.reasoning_effort).toBe('low');
+            }
         });
 
         test('a blank parameter name on a model that takes the default path', async () => {
