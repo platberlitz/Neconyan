@@ -90,6 +90,16 @@ test.describe('on a computer', () => {
         expect(await box(page, '#neconyan-workspace-rail')).toEqual([0, 0, 244, 900]);
     });
 
+    test('the game table stays clear of a sidebar on the right', async ({ page }) => {
+        await openApp(page);
+        await choose(page, '#neconyan-workspace-rail', 'right');
+        await page.evaluate(() => window.NeconyanShell.activateMode('boxes-and-kitties'));
+        await expect(page.locator('#bk-root')).toBeVisible();
+        await page.evaluate(() => document.body.classList.add('bk-at-table'));
+        const [left, , width] = await box(page, '#bk-root');
+        expect([left, width]).toEqual([0, 1036]);
+    });
+
     test('windows share a side, collapse to a strip and never cover the chat', async ({ page }) => {
         await openApp(page);
         await openScratchpad(page);
