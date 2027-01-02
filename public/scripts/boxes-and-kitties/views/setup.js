@@ -183,6 +183,7 @@ export function renderSetup({ overview, rules, scenarios = null, genres = [], pe
         id: 'bk-setup-decision',
     }) : null;
     const openStoryteller = narratorField ? () => {
+        wizardPager?.go(stepDefs.findIndex(step => step.id === 'gm'));
         narratorField.element.scrollIntoView({ block: 'center' });
         narratorField.focus();
     } : null;
