@@ -330,6 +330,25 @@ body.neconyan.neco-docks-on .neco-dock-resizer:not(#neco#dock) {
     outline-offset: -2px;
 }
 
+/* Full pages beside the chat. */
+body.neconyan.neco-docks-on.neco-page-docked #sheld:not(#neco#dock) {
+    clip-path: none;
+    content-visibility: visible !important;
+    pointer-events: auto !important;
+    visibility: visible !important;
+}
+
+body.neconyan .sb-shell-header > .neco-page-menu {
+    position: absolute;
+    top: 50%;
+    right: 58px;
+    translate: 0 -50%;
+}
+
+body.neconyan #right-nav-panel .sb-shell-header > .neco-page-menu {
+    right: 112px;
+}
+
 /* Floating over the chat. */
 body.neconyan.neco-docks-on :is([data-neco-dock='float'], .neco-dock-corner):not(#neco#dock) {
     top: var(--dock-top) !important;
@@ -345,8 +364,8 @@ body.neconyan.neco-docks-on [data-neco-dock='float']:not(#neco#dock) {
     box-shadow: 0 10px 28px color-mix(in srgb, var(--neco-canvas) 70%, transparent);
 }
 
-body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :not(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header),
-body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :is(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header) ~ * {
+body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :not(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header, .sb-shell-header),
+body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :is(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header, .sb-shell-header) ~ * {
     visibility: hidden;
 }
 

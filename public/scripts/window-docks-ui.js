@@ -55,7 +55,7 @@ export function syncWindowDocks() {
     window.dispatchEvent(new CustomEvent(WINDOW_DOCKS_EVENT));
 }
 
-export const WINDOW_HEADERS = '.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header';
+export const WINDOW_HEADERS = '.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header, .sb-shell-header';
 const FREE_STYLES = ['top', 'left', 'right', 'bottom', 'width', 'height', 'margin'];
 const phoneLayout = window.matchMedia('(max-width: 768px)');
 const SIDES = ['left', 'right'];
@@ -83,15 +83,17 @@ export function isFloating(id) {
     return dockStorage.read()?.[id]?.dock === 'float' && dockStorage.canFloat();
 }
 
-/** A pop-out the user has not placed yet. MovingUI and its own styles position it. */
+/** A pop-out or full page the user has not placed yet. Its own styles position it. */
 export function isLoose(id) {
-    if (!dockWindows.get(id)?.popout) return false;
+    const item = dockWindows.get(id);
+    if (!item?.popout && !item?.page) return false;
     const dock = dockStorage.read()?.[id]?.dock;
     return !dock || (dock === 'float' && !dockStorage.canFloat());
 }
 
 function looseBox(id) {
     const { left, top, width, height } = dockWindows.get(id).getElement().getBoundingClientRect();
+    if (dockWindows.get(id).page) return { dock: 'right' };
     return { dock: 'float', left, top, width, height };
 }
 
@@ -108,7 +110,7 @@ export function measureDockArea() {
     return {
         viewportWidth: window.innerWidth,
         sidebarWidth: offset('--neco-sidebar-offset') + offset('--neco-sidebar-offset-right') || rail,
-        pinnedWidth: pinned ? Math.min(400, window.innerWidth * 0.38) : 0,
+        pinnedWidth: pinned && isLoose('right-nav-panel') ? Math.min(400, window.innerWidth * 0.38) : 0,
         areaHeight: window.innerHeight - Math.max(0, document.getElementById('sheld')?.getBoundingClientRect().top ?? 0),
     };
 }
@@ -157,7 +159,7 @@ function showFloating(item, used) {
         element.style.setProperty(`--dock-${name}`, `${value}px`);
     }
     // Pop-outs also serve the full pages, so they stay above them.
-    const layer = (item.popout ? 4005 : 70) + recency.indexOf(item.id);
+    const layer = (item.popout || item.page ? 4005 : 70) + recency.indexOf(item.id);
     element.style.setProperty('--dock-layer', String(layer));
     if (collapsed) return;
     const corner = dockPart(`corner:${item.id}`, used, () => createCorner(item.id));
@@ -387,6 +389,10 @@ export function syncSideWindows() {
     const arranged = isDockLayoutArranged() && !phoneLayout.matches;
     const used = new Set();
     document.body.classList.toggle('neco-docks-on', arranged);
+    // A docked page leaves the chat on show, unless another page is open over it.
+    const pages = [...dockWindows.values()].filter(item => item.page && item.isOpen());
+    document.body.classList.toggle('neco-page-docked', arranged && pages.some(({ id }) => !isLoose(id))
+        && !pages.some(({ id, isBeside, getElement }) => !isBeside() || (isLoose(id) && !getElement().classList.contains('pinnedOpen'))));
 
     if (!arranged) {
         dockLayout = null;
@@ -397,7 +403,7 @@ export function syncSideWindows() {
         if (wasArranged && !phoneLayout.matches) {
             wasArranged = false;
             const latest = recency.findLast(id => openWindows.has(id));
-            for (const item of beside) if (item.id !== latest && !item.popout) item.close();
+            for (const item of beside) if (item.id !== latest && !item.popout && !item.page) item.close();
         }
     } else {
         wasArranged = true;
@@ -443,6 +449,7 @@ export function syncSideWindows() {
             }
             const strip = dockPart(`strip:${item.id}`, used, () => createStrip(item.id));
             strip.dataset.side = box.side;
+            strip.children[2].textContent = item.title();
             strip.firstChild.firstChild.className = `fa-solid ${box.side === 'right' ? 'fa-angles-left' : 'fa-angles-right'}`;
             setBox(strip, box);
         }
@@ -502,13 +509,13 @@ export function describeDockWindow(id) {
     const item = dockWindows.get(id);
     const side = dockSideOf(id);
     const loose = isLoose(id);
-    const floating = loose || isFloating(id);
+    const floating = (loose && !item.page) || isFloating(id);
     const collapsed = floating && Boolean(dockStorage.read()?.[id]?.collapsed);
     const move = (dock, icon, label) => ({ action: dock, icon, label, run: () => placeWindow(id, { dock, collapsed: undefined }) });
     return {
         title: item.title(),
         items: [
-            (!loose || dockStorage.canFloat()) && {
+            (!loose || item.page || dockStorage.canFloat()) && {
                 action: 'collapse',
                 icon: floating ? (collapsed ? 'fa-angles-down' : 'fa-angles-up') : side === 'right' ? 'fa-angles-right' : 'fa-angles-left',
                 label: collapsed ? t`Expand` : t`Collapse`,
@@ -521,10 +528,10 @@ export function describeDockWindow(id) {
                     dockParts.get(`strip:${id}`)?.focus({ preventScroll: true });
                 },
             },
-            (floating || side === 'right') && move('left', 'fa-arrow-left', t`Move to left side`),
-            (floating || side === 'left') && move('right', 'fa-arrow-right', t`Move to right side`),
+            (floating || loose || side === 'right') && move('left', 'fa-arrow-left', t`Move to left side`),
+            (floating || loose || side === 'left') && move('right', 'fa-arrow-right', t`Move to right side`),
             !floating && dockStorage.canFloat() && move('float', 'fa-window-restore', t`Float over the chat`),
-            (!loose || dockStorage.canFloat()) && {
+            (!loose || (!item.page && dockStorage.canFloat())) && {
                 action: 'normal-width',
                 icon: 'fa-arrows-left-right',
                 label: t`Normal width`,
@@ -835,4 +842,5 @@ export function mountSidebarControls(rail, { setCollapsed }) {
     syncWindowDocks();
     void import('./window-docks-drag.js').then(module => module.enableWindowDragging(rail));
     void import('./window-docks-popouts.js').then(module => module.watchPopouts());
+    void import('./window-docks-pages.js').then(module => module.watchPages());
 }

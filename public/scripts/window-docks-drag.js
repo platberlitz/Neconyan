@@ -96,16 +96,18 @@ function dragWindow(event, item, header) {
     const element = item.getElement();
     const rect = element.getBoundingClientRect();
     const floating = isFloating(item.id);
-    const size = floating ? floatBox(item.id) : isLoose(item.id) ? { width: rect.width, height: rect.height } : { width: rect.width, height: Math.min(rect.height, 560) };
+    const size = floating ? floatBox(item.id) : isLoose(item.id) && !item.page ? { width: rect.width, height: rect.height } : { width: isLoose(item.id) ? item.normalWidth : rect.width, height: Math.min(rect.height, 560) };
+    // A full page is far wider than the window it becomes, so the header comes to the pointer.
+    const shift = Math.max(0, event.clientX - rect.left - size.width * 0.6);
     // A tall docked window shrinks as it lifts off, so the header stays under the pointer.
     const place = (x, y) => clampFloat(
-        { ...size, left: rect.left + x, top: rect.top + y },
+        { ...size, left: rect.left + shift + x, top: rect.top + y },
         { viewportWidth: window.innerWidth, viewportHeight: window.innerHeight },
     );
     const collapsed = floating && Boolean(dockStorage.read()[item.id]?.collapsed);
     const names = ['left', 'top', 'width', 'height'];
     dragToSide(event, header, {
-        width: rect.width,
+        width: size.width,
         hint: t`Let go here to float. Esc cancels.`,
         start: () => element.classList.add('neco-window-dragged'),
         move: (x, y) => {

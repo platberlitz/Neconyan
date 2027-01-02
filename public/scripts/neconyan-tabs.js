@@ -20203,9 +20203,11 @@ function closeShell(shellKey) {
 }
 
 function closeWorkspace() {
-    closeShell('left');
-    closeShell('right');
-    closeCharacterPanelUnlessPinned();
+    // A page docked beside the chat stays, as the pinned Characters page does.
+    const docked = id => document.getElementById(id)?.hasAttribute('data-neco-dock');
+    if (!docked(getShellConfig('left').rootPanelId)) closeShell('left');
+    if (!docked(getShellConfig('right').rootPanelId)) closeShell('right');
+    if (!docked('right-nav-panel')) closeCharacterPanelUnlessPinned();
 }
 
 function buildShell(shellKey) {
