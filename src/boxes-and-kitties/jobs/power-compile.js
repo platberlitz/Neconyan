@@ -23,6 +23,20 @@ import { groundPowers } from '../decision-sites.js';
 import { createStepContext, fallbackReason, runBkModelStep } from '../run-step.js';
 
 export const POWER_COMPILE_LIMIT = 8;
+
+/** Whether the house rules stood in because the model failed, not because the player chose no model. */
+export function powerModelFailed(reason) {
+    return Boolean(reason) && reason !== 'offline_mode';
+}
+
+/**
+ * How many of the setup's compiles are used. Older drafts have no `attempts` and also counted
+ * failed requests, so one still showing a failure starts again instead of staying locked.
+ */
+export function powerCompilesUsed(powers) {
+    if (powers && powers.attempts === undefined && powerModelFailed(powers.reason)) return 0;
+    return powers?.compiles ?? 0;
+}
 export { POWER_TEXT_MAX };
 
 /** The player's typed description, cleaned the way the prompt sees it. */
