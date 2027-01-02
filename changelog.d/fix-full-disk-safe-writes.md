@@ -1,0 +1,1 @@
+Saving no longer damages your files when the disk is nearly full. If a save of your settings, a theme, a lorebook or a chat backup doesn't fit, the copy you already had stays as it was and the save is reported as failed.
