@@ -378,6 +378,43 @@ describe('Boxes & Kitties Wave 3B: Setup powers and preference saves', () => {
         expect(panel.draftId()).toBe('');
     });
 
+    test('a failed compile offers Retry after a restart, sends the saved description and clears the old error', async () => {
+        const server = powersApi();
+        const card = { id: 'd', source: 'bundled', draftId: 'draft-d' };
+        const typed = 'A harpoon and a lantern';
+        server.sheets.set('draft-d', { draftId: 'draft-d', revision: 3, status: 'ready', cards: [], compiles: 0, compileLimit: 8, tier: 'alley-cat', stock: [], source: 'code', typed, reason: 'model_error', reasonDetail: 'HTTP 400: no' });
+        const panel = createPowersPanel({ api: server.api, context: () => ({ card, tier: 'alley-cat', persona: null }) });
+        panel.reset();
+        await sleep(20);
+        const retry = button(panel, 'bk-storyteller-retry');
+        expect(retry).toBeTruthy();
+        retry.click();
+        await sleep(10);
+        expect(server.sent).toHaveLength(1);
+        expect(server.sent[0].body).toMatchObject({ revision: 3, typed });
+        expect(server.sent[0].body.fit).toBeUndefined();
+        expect(button(panel, 'bk-storyteller-retry')).toBeUndefined();
+        server.finish('draft-d', ['Harpoon Cast']);
+        await sleep(500);
+        expect(names(panel)).toEqual(['Harpoon Cast']);
+        expect(button(panel, 'bk-storyteller-retry')).toBeUndefined();
+    });
+
+    test('Retry on a sheet picked to fit the setting asks for another fit', async () => {
+        const server = powersApi();
+        const card = { id: 'e', source: 'bundled', draftId: 'draft-e' };
+        server.sheets.set('draft-e', { draftId: 'draft-e', revision: 2, status: 'ready', cards: [], compiles: 0, compileLimit: 8, tier: 'alley-cat', stock: [], source: 'fit', typed: '', reason: 'model_error' });
+        const panel = createPowersPanel({ api: server.api, context: () => ({ card, tier: 'alley-cat', persona: null }) });
+        panel.reset();
+        await sleep(20);
+        button(panel, 'bk-storyteller-retry').click();
+        await sleep(10);
+        expect(server.sent[0].body.fit).toBe(true);
+        server.finish('draft-e', ['Saltglass Ward']);
+        await sleep(500);
+        expect(names(panel)).toEqual(['Saltglass Ward']);
+    });
+
     test('Begin waits for a requested sheet and reports one still compiling', async () => {
         const server = powersApi();
         const card = { id: 'c', source: 'bundled' };

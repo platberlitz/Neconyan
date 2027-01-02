@@ -115,11 +115,20 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
 
     // Typed powers read by the house rules because no model answered.
     function drawNotice() {
-        const reason = view?.status === 'ready' ? view.reason : null;
+        const reason = !busy && view?.status === 'ready' ? view.reason : null;
         noticeHost.replaceChildren(...[reason ? storytellerNotice({ step: 'powers', reason }, {
             onSettings,
+            onRetry: compilesLeft() ? retry : null,
+            choicesRetry: true,
             text: `The house rules read your powers, because ${reasonClause(reason, view.reasonDetail)}.`,
         }) : null].filter(Boolean));
+    }
+
+    // Asks again for the sheet on screen; after a reload its description is only in the saved sheet.
+    function retry() {
+        const typed = view?.typed || '';
+        if (typed && !textarea.value) textarea.value = typed;
+        void run(!typed, typed);
     }
 
     function current() {
@@ -273,9 +282,9 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         }
     }
 
-    async function run(useFit) {
+    async function run(useFit, text = textarea.value) {
         const { tier, persona, lore } = current();
-        const typed = String(textarea.value ?? '').trim();
+        const typed = String(text ?? '').trim();
         if (busy || (!useFit && !typed)) return;
         busy = true;
         const mine = ++token;
@@ -284,6 +293,7 @@ export function createPowersPanel({ api, kittyless = false, context, onSettings 
         workingCard.setActive(true);
         workingCard.setLabel(useFit ? 'Picking powers that fit the setting...' : 'Compiling your powers...');
         refreshControls();
+        drawNotice();
         let id = '';
         try {
             id = await draftId();
