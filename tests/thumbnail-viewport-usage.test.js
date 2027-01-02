@@ -37,6 +37,7 @@ describe('viewport-sized thumbnails', () => {
     test('extensions receive the viewport helper', () => {
         const context = read('scripts', 'st-context.js');
         expect(context).toContain('getThumbnailUrlForViewport,');
-        expect(context).toContain('getThumbnailUrlForViewport,\n        selectCharacterById');
+        // Extensions may save the address, so it never carries the label that lets a browser keep the picture.
+        expect(context).toContain('getThumbnailUrlForViewport: (type, file, t = false) => withoutThumbnailVersion(getThumbnailUrlForViewport(type, file, t)),');
     });
 });

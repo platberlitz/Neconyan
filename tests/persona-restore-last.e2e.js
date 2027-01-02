@@ -24,7 +24,7 @@ async function prepare(page, enabled = false) {
     }, data => { if (data.roleplayAccount) setAccount(data.roleplayAccount); });
     await page.route('**/api/extensions/discover', route => route.fulfill({ json: [] }));
     await page.route('**/thumbnail?*', route => route.fulfill({ path: '../public/img/user-default.png' }));
-    await page.route('**/api/avatars/get', route => route.fulfill({ json: Object.keys(personas) }));
+    await page.route('**/api/avatars/get?*', route => route.fulfill({ json: Object.keys(personas) }));
     await page.route('**/api/characters/all', route => route.fulfill({ json: ['cat.png', 'kitten.png'].map(avatar => ({
         name: 'Cat', avatar, chat: 'first', first_mes: '', mes_example: '', shallow: false, data: {},
     })) }));

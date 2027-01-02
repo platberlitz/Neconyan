@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from '@jest/globals';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as thumbnailVersions from '../public/scripts/thumbnail-versions.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scriptSource = fs.readFileSync(path.join(repoRoot, 'public', 'script.js'), 'utf8');
@@ -98,6 +99,8 @@ function loadPersonaAvatarHelpers({ mobile, messages, fetchMock = jest.fn(async 
         'eventSource',
         'event_types',
         'initialUserAvatar',
+        'forgetThumbnailVersion',
+        'withThumbnailVersion',
         `let user_avatar = initialUserAvatar;\n${body}`,
     );
 
@@ -121,6 +124,8 @@ function loadPersonaAvatarHelpers({ mobile, messages, fetchMock = jest.fn(async 
         { emit: eventEmitMock },
         { PERSONA_AVATAR_CHANGED: 'persona_avatar_changed' },
         'First.png',
+        thumbnailVersions.forgetThumbnailVersion,
+        thumbnailVersions.withThumbnailVersion,
     );
 }
 

@@ -10,6 +10,7 @@ import * as chatOpenRequests from '../public/scripts/chat-open-requests.js';
 import { normalizeCharacterChatName } from '../public/scripts/character-chat-resolver.js';
 import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 import { uiText } from '../public/scripts/ui-text.js';
+import * as thumbnailVersions from '../public/scripts/thumbnail-versions.js';
 
 const groupSource = fs.readFileSync(new URL('../public/scripts/group-chats.js', import.meta.url), 'utf8');
 const scriptSource = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
@@ -67,6 +68,7 @@ function setup() {
     const loadedIds = new WeakMap();
     let visibleMessages = [];
     const runtime = vm.createContext({
+        ...thumbnailVersions,
         console: { info() {}, log() {}, debug() {}, error: jest.fn(), warn: jest.fn() },
         groups: freshGroups(),
         characters: [{ avatar: 'cat.png', name: 'Cat', chat: 'cat-1' }, { avatar: 'dog.png', name: 'Dog', chat: 'dog-1' }],

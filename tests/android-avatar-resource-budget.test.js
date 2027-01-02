@@ -94,7 +94,7 @@ describe('Android avatar resource budget', () => {
     test('client exposes a viewport-aware thumbnail URL helper', () => {
         expect(scriptSource).toContain('export function getMobileThumbnailUrl(type, file, t = false)');
         expect(scriptSource).toContain('export function getThumbnailUrlForViewport(type, file, t = false)');
-        expect(scriptSource).toContain('return isMobile() ? getMobileThumbnailUrl(type, file, t) : getThumbnailUrl(type, file, t);');
+        expect(scriptSource).toContain('const url = isMobile() ? getMobileThumbnailUrl(type, file, t) : getThumbnailUrl(type, file, t);');
     });
 
     test('cached thumbnails report their encoded image type instead of original filename extension', () => {

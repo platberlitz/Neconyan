@@ -7,6 +7,7 @@ import { claimChatOpenRequest, followRenamedCharacter } from '../public/scripts/
 import { normalizeCharacterChatName } from '../public/scripts/character-chat-resolver.js';
 import { formatLocaleSlots } from '../public/scripts/localization-format.js';
 import { uiText } from '../public/scripts/ui-text.js';
+import * as thumbnailVersions from '../public/scripts/thumbnail-versions.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(path.join(repoRoot, ...parts), 'utf8').replace(/\r\n/g, '\n');
@@ -40,6 +41,7 @@ function saveContext() {
     const timers = new Map();
     let timerId = 0;
     const context = vm.createContext({
+        ...thumbnailVersions,
         HTMLElement, document: { getElementById: () => status }, startupCharacterListPromise: null,
         $: () => ({ attr: () => 'editcharacter' }),
         console: { warn: jest.fn(), error: jest.fn(), debug: jest.fn() },

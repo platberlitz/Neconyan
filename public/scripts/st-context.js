@@ -131,6 +131,7 @@ import { IGNORE_SYMBOL } from './constants.js';
 import { getStandaloneChat } from './standalone-chat-source.js';
 import { macros } from './macros/macro-system.js';
 import { activeConnectionTakesTemperature } from './generation-temperature.js';
+import { withoutThumbnailVersion } from './thumbnail-versions.js';
 
 export function getContext() {
     return {
@@ -277,7 +278,7 @@ export function getContext() {
         writeExtensionField,
         writeExtensionFieldBulk,
         getThumbnailUrl,
-        getThumbnailUrlForViewport,
+        getThumbnailUrlForViewport: (type, file, t = false) => withoutThumbnailVersion(getThumbnailUrlForViewport(type, file, t)),
         selectCharacterById,
         messageFormatting,
         shouldSendOnEnter,

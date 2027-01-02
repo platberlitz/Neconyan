@@ -494,6 +494,7 @@ import { claimChatOpenRequest, followRenamedCharacter, forgetRenamedCharacter, m
 import { activeConnectionTakesTemperature, appliedRequestTemperature, normalizeRequestTemperature, withRequestTemperature } from './scripts/generation-temperature.js';
 import { storyProviderDestination } from './scripts/chat-request-controls.js';
 import { chatSettingsForSave } from './scripts/chat-request-connection.js';
+import { beginThumbnailVersions, forgetThumbnailVersion, refreshThumbnailVersionsOnReturn, rememberThumbnailVersions, withThumbnailVersion } from './scripts/thumbnail-versions.js';
 
 const DEFERRED_STARTUP_STYLESHEETS = Object.freeze([
     { href: 'css/bright.min.css', id: 'deferred-highlight-theme-css' },
@@ -1739,6 +1740,7 @@ async function firstLoadInit() {
         // getUserAvatars and loadExtensionSettings will use these responses.
         prefetchGroups();
         prefetchUserAvatars();
+        refreshThumbnailVersionsOnReturn(() => getRequestHeaders());
         prefetchExtensionDiscovery();
         await initLocales(initialSettingsData);
         globalThis.NeconyanCrashDiagnostics?.refreshPendingNotice?.();
@@ -2444,6 +2446,7 @@ function readCharacterName(card) {
 
 export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allowInsert = false, useRecordedChat = () => false } = {}) {
     if (!isCurrent()) return false;
+    const versionsSince = beginThumbnailVersions();
     const response = await fetch('/api/characters/get', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -2456,6 +2459,8 @@ export async function getOneCharacter(avatarUrl, { isCurrent = () => true, allow
         const getData = await response.json();
         // Assistant reads must not publish into a different account or chat.
         if (!isCurrent()) return false;
+        rememberThumbnailVersions('avatar', { [avatarUrl]: getData.thumbnail_version }, versionsSince);
+        delete getData.thumbnail_version;
         getData.name = readCharacterName(getData);
         getData.chat = String(getData.chat);
 
@@ -2549,6 +2554,7 @@ export function getCharacterSource(chId = this_chid) {
 export async function getCharacters() {
     const pendingResponse = startupCharacterListPromise;
     startupCharacterListPromise = null;
+    const versionsSince = pendingResponse ? 0 : beginThumbnailVersions();
     const response = await (pendingResponse ?? fetch('/api/characters/all', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -2558,8 +2564,10 @@ export async function getCharacters() {
         const getData = await response.json();
         const previousAvatar = this_chid !== undefined ? characters[this_chid]?.avatar : null;
         const openChatName = previousAvatar && !selected_group ? characters[this_chid].chat : '';
+        rememberThumbnailVersions('avatar', Object.fromEntries(getData.map(character => [character.avatar, character.thumbnail_version])), versionsSince);
         characters.splice(0, characters.length);
         for (let i = 0; i < getData.length; i++) {
+            delete getData[i].thumbnail_version;
             characters[i] = getData[i];
             characters[i].name = readCharacterName(characters[i]);
             characters[i].chat = characters[i].chat ? String(characters[i].chat) : '';
@@ -7641,9 +7649,9 @@ export function addOneMessage(mes, { type = undefined, insertAfter = null, scrol
  * @returns {JQuery<HTMLElement>} Rendered HTMLElement.
  */
 export function updateMessageElement(mes, { messageId = chat.length - 1, messageElement = messageTemplate.clone(), adjustMediaScroll = SCROLL_BEHAVIOR.NONE, isPreview = false, previewAddsSwipe = false } = {}) {
-    let avatarImg = getThumbnailUrl('persona', user_avatar);
+    let avatarImg = withThumbnailVersion('persona', user_avatar, getThumbnailUrl('persona', user_avatar));
     // Neconyan: Add mobile thumbnail tracking for viewport-aware avatar rendering (mobile performance).
-    let mobileAvatarImg = getMobileThumbnailUrl('persona', user_avatar);
+    let mobileAvatarImg = withThumbnailVersion('persona', user_avatar, getMobileThumbnailUrl('persona', user_avatar));
     let originalAvatarImg = getFullAvatarUrl('persona', user_avatar);
 
     //for non-user messages
@@ -7656,9 +7664,9 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
             mobileAvatarImg = system_avatar;
             originalAvatarImg = system_avatar;
         } else if (characters[this_chid] && characters[this_chid].avatar !== 'none') {
-            avatarImg = getThumbnailUrl('avatar', characters[this_chid].avatar);
+            avatarImg = withThumbnailVersion('avatar', characters[this_chid].avatar, getThumbnailUrl('avatar', characters[this_chid].avatar));
             // Neconyan: Mobile thumbnail for character avatars reduces payload on mobile devices.
-            mobileAvatarImg = getMobileThumbnailUrl('avatar', characters[this_chid].avatar);
+            mobileAvatarImg = withThumbnailVersion('avatar', characters[this_chid].avatar, getMobileThumbnailUrl('avatar', characters[this_chid].avatar));
             originalAvatarImg = getFullAvatarUrl('avatar', characters[this_chid].avatar);
         } else {
             avatarImg = default_avatar;
@@ -15593,7 +15601,8 @@ export function getMobileThumbnailUrl(type, file, t = false) {
  * @returns {string} The URL for the thumbnail
  */
 export function getThumbnailUrlForViewport(type, file, t = false) {
-    return isMobile() ? getMobileThumbnailUrl(type, file, t) : getThumbnailUrl(type, file, t);
+    const url = isMobile() ? getMobileThumbnailUrl(type, file, t) : getThumbnailUrl(type, file, t);
+    return t ? url : withThumbnailVersion(type, file, url);
 }
 
 function getFullAvatarUrl(type, file, t = false) {
@@ -15609,8 +15618,8 @@ function getAvatarRenderSources(rawSrc) {
     const avatar = parseAvatarSource(rawSrc);
     if (avatar?.type && avatar.file) {
         return {
-            desktop: getThumbnailUrl(avatar.type, avatar.file),
-            mobile: getMobileThumbnailUrl(avatar.type, avatar.file),
+            desktop: withThumbnailVersion(avatar.type, avatar.file, getThumbnailUrl(avatar.type, avatar.file)),
+            mobile: withThumbnailVersion(avatar.type, avatar.file, getMobileThumbnailUrl(avatar.type, avatar.file)),
             original: avatar.original,
         };
     }
@@ -15797,6 +15806,7 @@ export async function refreshCharacterAvatar(avatarKey) {
         return;
     }
 
+    forgetThumbnailVersion('avatar', avatarKey);
     const thumbnailUrl = getThumbnailUrl('avatar', avatarKey);
     const mobileThumbnailUrl = getMobileThumbnailUrl('avatar', avatarKey);
     const fullAvatarUrl = getFullAvatarUrl('avatar', avatarKey);
@@ -20082,7 +20092,7 @@ export function select_selected_character(chid, { switchMenu = true } = {}) {
 
     updateFavButtonState(characters[chid].fav || characters[chid].fav == 'true');
 
-    const avatarUrl = characters[chid].avatar != 'none' ? getThumbnailUrl('avatar', characters[chid].avatar) : default_avatar;
+    const avatarUrl = characters[chid].avatar != 'none' ? withThumbnailVersion('avatar', characters[chid].avatar, getThumbnailUrl('avatar', characters[chid].avatar)) : default_avatar;
     $('#avatar_load_preview').attr('src', avatarUrl);
     $('.open_alternate_greetings').data('chid', chid);
     $('#character_greetings_editor').data('chid', chid);
@@ -21401,7 +21411,7 @@ function getClassicCastEditor() {
         getCharacters: () => characters,
         getCreateSave: () => create_save,
         getCardName: () => String($('#character_name_pole').val() ?? ''),
-        thumbnail: avatar => getThumbnailUrl('avatar', avatar),
+        thumbnail: avatar => withThumbnailVersion('avatar', avatar, getThumbnailUrl('avatar', avatar)),
         writeField: (chid, key, value) => writeExtensionField(chid, key, value),
         unsetValue: UNSET_VALUE,
         translate: (text, key) => translate(text, key),
@@ -22405,6 +22415,7 @@ async function importCharacter(file, { preserveFileName = '', importTags = false
 
             // Refresh existing thumbnail
             if (exists && this_chid !== undefined) {
+                forgetThumbnailVersion('avatar', avatarFileName);
                 await fetch(getThumbnailUrl('avatar', avatarFileName), { cache: 'reload' });
             }
 

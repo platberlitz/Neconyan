@@ -15,7 +15,7 @@ jest.unstable_mockModule('../src/util.js', () => ({
     recoverFileWriteSync: jest.fn(),
     setPermissionsSync: jest.fn(),
 }));
-jest.unstable_mockModule('../src/endpoints/thumbnails.js', () => ({ invalidateThumbnail: jest.fn() }));
+jest.unstable_mockModule('../src/endpoints/thumbnails.js', () => ({ invalidateThumbnail: jest.fn(), thumbnailVersions: jest.fn() }));
 jest.unstable_mockModule('../src/authoring-store.js', () => ({ writeAuthoringFileLocked: jest.fn() }));
 jest.unstable_mockModule('../src/generation/media-jobs.js', () => ({ assertNativeMediaTargetIdle: jest.fn() }));
 jest.unstable_mockModule('../src/roleplay-store.js', () => ({

@@ -28,6 +28,7 @@ import {
     setUserName,
     this_chid,
 } from '../script.js';
+import { beginThumbnailVersions, forgetThumbnailVersion, hasThumbnailVersion, rememberThumbnailVersions, withThumbnailVersion } from './thumbnail-versions.js';
 import { power_user } from './power-user.js';
 import { getTokenCountAsync } from './tokenizers.js';
 import {
@@ -170,8 +171,9 @@ export function getUserAvatar(avatarImg) {
  * @returns {{display: string, thumbnail: string, original: string, desktopThumbnail: string, mobileThumbnail: string}}
  */
 function getPersonaAvatarSources(avatarId, cacheBust = false) {
-    const desktopThumbnail = getThumbnailUrl('persona', avatarId, cacheBust);
-    const mobileThumbnail = getMobileThumbnailUrl('persona', avatarId, cacheBust);
+    const label = url => cacheBust ? url : withThumbnailVersion('persona', avatarId, url);
+    const desktopThumbnail = label(getThumbnailUrl('persona', avatarId, cacheBust));
+    const mobileThumbnail = label(getMobileThumbnailUrl('persona', avatarId, cacheBust));
     const originalAvatar = getUserAvatar(avatarId);
     const original = cacheBust ? `${originalAvatar}?t=${Date.now()}` : originalAvatar;
     const mobile = isMobile();
@@ -483,6 +485,7 @@ function reloadPersonaAvatar(avatarId, cacheBust = false) {
 }
 
 export async function refreshPersonaAvatar(avatarId) {
+    forgetThumbnailVersion('persona', avatarId);
     const sources = getPersonaAvatarSources(avatarId);
     await Promise.all([
         fetch(sources.desktopThumbnail, { method: 'GET', cache: 'reload' }),
@@ -561,7 +564,7 @@ function getUserAvatarBlock(avatarId) {
     template.attr('data-avatar-id', avatarId);
     template.find('.avatar').attr('data-avatar-id', avatarId).attr('title', avatarId);
     template.toggleClass('default_persona', avatarId === power_user.default_persona);
-    const avatarUrl = getThumbnailUrlForViewport('persona', avatarId, isFirefox());
+    const avatarUrl = getThumbnailUrlForViewport('persona', avatarId, isFirefox() && !hasThumbnailVersion('persona', avatarId));
     template.find('img').attr('src', avatarUrl);
 
     $('#user_avatar_block').append(template);
@@ -617,7 +620,7 @@ let startupAvatarListPromise = null;
 
 /** Starts the avatar list request beside other start-up work. */
 export function prefetchUserAvatars() {
-    startupAvatarListPromise ??= fetch('/api/avatars/get', {
+    startupAvatarListPromise ??= fetch('/api/avatars/get?versions=1', {
         method: 'POST',
         headers: getRequestHeaders({ omitContentType: true }),
     });
@@ -633,12 +636,15 @@ export function prefetchUserAvatars() {
 export async function getUserAvatars(doRender = true, openPageAt = '') {
     const pendingResponse = startupAvatarListPromise;
     startupAvatarListPromise = null;
-    const response = await (pendingResponse ?? fetch('/api/avatars/get', {
+    const versionsSince = pendingResponse ? 0 : beginThumbnailVersions();
+    const response = await (pendingResponse ?? fetch('/api/avatars/get?versions=1', {
         method: 'POST',
         headers: getRequestHeaders({ omitContentType: true }),
     }));
     if (response.ok) {
-        const allEntities = await response.json();
+        const answer = await response.json();
+        const allEntities = answer?.images ?? answer;
+        rememberThumbnailVersions('persona', answer?.versions, versionsSince);
 
         if (!Array.isArray(allEntities)) {
             return [];
@@ -943,6 +949,7 @@ async function uploadCharacterAvatarFromPersona(personaAvatarId, characterAvatar
             throw new Error(`Avatar upload failed (${uploadResponse.status})`);
         }
 
+        forgetThumbnailVersion('avatar', characterAvatarId);
         await fetch(getThumbnailUrl('avatar', characterAvatarId), { cache: 'reload' });
         await fetch(`/characters/${characterAvatarId}`, { cache: 'reload' });
     } catch (error) {
@@ -1189,7 +1196,7 @@ function updateSelectedPersonaMasthead(cacheBust = false) {
     const name = power_user.personas?.[user_avatar] || name1 || t`[No persona]`;
     const descriptor = power_user.persona_descriptions?.[user_avatar];
     const title = descriptor?.title || '';
-    const avatarUrl = user_avatar ? getThumbnailUrlForViewport('persona', user_avatar, cacheBust || isFirefox()) : '';
+    const avatarUrl = user_avatar ? getThumbnailUrlForViewport('persona', user_avatar, cacheBust || (isFirefox() && !hasThumbnailVersion('persona', user_avatar))) : '';
     const avatar = document.getElementById('persona_selected_avatar');
     const chips = document.getElementById('persona_selected_chips');
 

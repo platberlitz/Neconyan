@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import * as thumbnailVersions from '../public/scripts/thumbnail-versions.js';
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = path.join(repoRoot, 'public');
 const scriptSource = fs.readFileSync(path.join(publicRoot, 'script.js'), 'utf8');
@@ -52,12 +54,13 @@ function loadAvatarPipeline() {
         'return { getThumbnailUrl, parseAvatarSource, getAvatarRenderSources, getChatAvatarSources };',
     ].join('\n\n');
 
-    const factory = new Function('window', 'isDataURL', 'default_avatar', body);
+    const factory = new Function('window', 'isDataURL', 'default_avatar', 'withThumbnailVersion', body);
 
     return factory(
         { location: { origin: 'http://localhost:8000' } },
         value => String(value).startsWith('data:'),
         '/img/ai4.png',
+        thumbnailVersions.withThumbnailVersion,
     );
 }
 

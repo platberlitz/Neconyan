@@ -6,7 +6,7 @@ import express from 'express';
 import mime from 'mime-types';
 import sanitize from 'sanitize-filename';
 
-import { invalidateThumbnail } from './thumbnails.js';
+import { invalidateThumbnail, thumbnailVersions } from './thumbnails.js';
 import { thumbnailDimensions, readMetadataIndex, renameMetadata, removeMetadata, getOrGenerateMetadataBatch } from './image-metadata.js';
 import { getImages } from '../util.js';
 import { MEDIA_EXTENSIONS, MEDIA_REQUEST_TYPE } from '../constants.js';
@@ -157,6 +157,7 @@ router.post('/all', async function (request, response) {
         const { results: metadataMap } = await getOrGenerateMetadataBatch(request.user.directories.root, relativePaths, 'bg', { deferColor: true });
 
         // Build response with metadata for each background file.
+        const versions = thumbnailVersions(request.user.directories, 'bg', files);
         const filesWithMetadata = files.map(file => {
             const relativePath = path.join('backgrounds', file);
             const metadata = metadataMap[relativePath];
@@ -166,6 +167,7 @@ router.post('/all', async function (request, response) {
                 filename: file,
                 isAnimated: metadata?.isAnimated ?? mediaType === 'video',
                 mediaType,
+                version: versions[file],
             };
         });
 
