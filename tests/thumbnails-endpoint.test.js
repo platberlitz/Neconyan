@@ -426,7 +426,7 @@ describe('thumbnail file name resolution', () => {
         const labelled = await requestThumbnail(`${query}&v=${old}`);
         expect(labelled.headers.get('cache-control')).toBe(LONG_LIFETIME);
         expect(await pixel(labelled)).toBe(0xff0000ff);
-        for (const label of ['', '&v=', '&v=wrong', `&v=${old}&v=${old}`]) {
+        for (const label of ['', '&v=', '&v=wrong', '&v=r1', `&v=${old}&v=${old}`]) {
             const response = await requestThumbnail(query + label);
             expect(response.headers.get('cache-control')).toBe(CHECKED_EACH_TIME);
             await response.arrayBuffer();

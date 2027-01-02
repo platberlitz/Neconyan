@@ -127,6 +127,14 @@ const chatPicture = (page, avatar) => page.evaluate(avatar => {
         from: !entry ? 'the open page' : entry.transferSize ? 'the server' : 'the browser cache' };
 }, avatar);
 
+// Opens the large picture from the chat, checks it and closes it again.
+async function zoomShows(page, avatar, colour, message) {
+    await page.locator('#chat .mes[is_user="false"] .avatar').last().click();
+    await shows(page, avatar, colour, message, '.zoomed_avatar');
+    await page.locator('.zoomed_avatar .dragClose').click();
+    await expect(page.locator('.zoomed_avatar')).toHaveCount(0);
+}
+
 for (const phone of [true, false]) {
     test(`replaced pictures show at once, after a reload and in a second browser on ${phone ? 'phone' : 'desktop'}`, async ({ app, browser }) => {
         test.setTimeout(240000);
@@ -170,6 +178,7 @@ for (const phone of [true, false]) {
                     await openChat(page, account.avatar);
                     await shows(page, account.avatar, 'blue', 'The chat starts with the old picture', '#chat');
                 }
+                await zoomShows(second, account.avatar, 'blue', 'The large picture starts as the old one');
                 await tab(first, 'characters', 'editor');
                 await shows(first, account.avatar, 'blue', 'The editor starts with the old picture');
                 await first.locator('#add_avatar_button').setInputFiles(file('new-card.png', RED));
@@ -197,6 +206,10 @@ for (const phone of [true, false]) {
                     return { colour: await drawn(second, account.avatar, '#chat'), ...await chatPicture(second, account.avatar) };
                 }, { timeout: 20000, message: `The open second browser draws the new picture, labelled ${label}` }).toMatchObject({ colour: 'red', label });
                 console.log('second browser', JSON.stringify({ label, ...await chatPicture(second, account.avatar) }));
+                await zoomShows(second, account.avatar, 'red', 'The large picture is the new one too');
+                await expect.poll(() => second.locator('#chat .mes[is_user="false"]').last()
+                    .evaluate(row => row.style.getPropertyValue('--mes-avatar-original-url')), { message: 'Chat styles that paint the full picture get the new address' })
+                    .toContain(`v=${label}`);
 
                 for (const page of [second, first]) {
                     await reload(page);

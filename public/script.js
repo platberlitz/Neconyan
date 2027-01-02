@@ -24817,7 +24817,8 @@ jQuery(async function () {
             });
         }
 
-        const avatarSrc = avatarSource?.original || fullAvatarURL || thumbURL;
+        const currentOriginal = avatarSource?.original && withThumbnailVersion(avatarSource.type, avatarSource.file, avatarSource.original);
+        const avatarSrc = currentOriginal || fullAvatarURL || thumbURL;
         if ($(`.zoomed_avatar[forChar="${charname}"]`).length) {
             console.debug('removing container as it already existed');
             $(`.zoomed_avatar[forChar="${charname}"]`).fadeOut(animation_duration, () => {
@@ -24839,7 +24840,7 @@ jQuery(async function () {
                 //handle user and system avatars
                 const isValidPersona = targetAvatarImg in power_user.personas;
                 if (isValidPersona) {
-                    const personaSrc = originalAvatarURL || avatarSource?.original || getUserAvatar(targetAvatarImg);
+                    const personaSrc = currentOriginal || originalAvatarURL || getUserAvatar(targetAvatarImg);
                     zoomedAvatarImgElement.attr('src', personaSrc);
                     zoomedAvatarImgElement.attr('data-izoomify-url', personaSrc);
                 } else {
