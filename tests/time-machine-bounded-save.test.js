@@ -2,6 +2,7 @@ import { describe, expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { getExcludedCompanionPromptIds } from '../public/scripts/extensions/in-chat-agents/companion/companion-shared.js';
+import { createSettingsSaveRecovery, resendWhileUnreachable } from '../public/scripts/settings-save-retry.js';
 import { isAgentRecordId } from '../public/scripts/extensions/in-chat-agents/setup-presets.js';
 
 // Run the real save, adoption and conflict-recovery bodies against a small host fixture.
@@ -58,6 +59,8 @@ function runtime({ version = 8, revision = 4, wait = 1000 } = {}) {
         toastr: { error: jest.fn() },
         t: strings => strings[0],
         saveFailureKind: () => 'server',
+        resendWhileUnreachable,
+        settingsSaveRecovery: createSettingsSaveRecovery({ getAccount: () => context.account, save: async () => {} }),
         settingsSaveFailureMessage: kind => `Settings save failed (${kind})`,
         eventSource: { emit: jest.fn(async () => {}) },
         event_types: { SETTINGS_UPDATED: 'settings_updated' },

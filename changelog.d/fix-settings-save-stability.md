@@ -1,0 +1,1 @@
+Settings now save themselves again after a brief connection cut, instead of showing **Settings could not be saved** and losing the change. If the connection stays down you still see that message, once, and your latest settings are saved when it comes back.

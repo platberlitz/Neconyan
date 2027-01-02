@@ -1,6 +1,6 @@
 import { describe, expect, test } from '@jest/globals';
 
-import { getConversationMessagesHash, getSettingsVersion, prepareSettingsSave } from '../src/settings-version.js';
+import { getConversationMessagesHash, getSettingsVersion, isRepeatedSettingsSave, prepareSettingsSave } from '../src/settings-version.js';
 
 describe('settings version guard', () => {
     test('initializes unversioned settings on first guarded save', () => {
@@ -27,6 +27,36 @@ describe('settings version guard', () => {
         const result = prepareSettingsSave({ _version: 5, username: 'Open Tab User' }, { _version: 3, username: 'Restored User' });
 
         expect(result).toEqual({ ok: false, currentVersion: 3 });
+    });
+
+    describe('a save sent again because its answer was lost', () => {
+        const conversation = { characters: { a: { branches: {} } } };
+        const body = { _version: 3, _settingsRevision: 2, _conversationOmitted: true, username: 'User', extension_settings: { one: { a: 1, b: 2 } } };
+        const store = () => prepareSettingsSave(body, { _version: 3, _settingsRevision: 2, extension_settings: { neconyan_conversation: conversation } }).settings;
+
+        test('is recognised whatever the key order', () => {
+            expect(prepareSettingsSave(body, store()).ok).toBe(false);
+            expect(isRepeatedSettingsSave(body, store())).toBe(true);
+            expect(isRepeatedSettingsSave({ ...body, extension_settings: { one: { b: 2, a: 1 } } }, store())).toBe(true);
+        });
+
+        test('is recognised after a Conversation write, which stays on disk', () => {
+            const current = store();
+            current._version += 1;
+            current.extension_settings = { ...current.extension_settings, neconyan_conversation: { characters: { b: {} } } };
+            expect(isRepeatedSettingsSave(body, current)).toBe(true);
+        });
+
+        test.each([
+            ['a changed value', { username: 'Other' }],
+            ['an extra value', { extra: true }],
+            ['a changed extension', { extension_settings: { one: { a: 1, b: 3 } } }],
+            ['its own Conversation block', { _conversationOmitted: undefined }],
+            ['a version the disk has not passed', { _version: 4 }],
+            ['a revision the disk has not passed', { _settingsRevision: 3 }],
+        ])('is not assumed for %s', (_name, change) => {
+            expect(isRepeatedSettingsSave({ ...body, ...change }, store())).toBe(false);
+        });
     });
 
     test('normalizes invalid settings versions to zero', () => {

@@ -362,6 +362,27 @@ function restoreProtectedConversationState(conversation, currentConversation, { 
     return automaticAppend ? null : { ...restored, characters };
 }
 
+function withoutSaveBookkeeping(settings) {
+    const rest = { ...settings, extension_settings: { ...settings.extension_settings } };
+    delete rest._version;
+    delete rest._settingsRevision;
+    delete rest._conversationOmitted;
+    delete rest.extension_settings.neconyan_conversation;
+    return rest;
+}
+
+/**
+ * True when a refused save holds exactly what is already on disk, as happens when
+ * the browser sends a save again because the answer to the first one was lost.
+ */
+export function isRepeatedSettingsSave(incomingSettings, currentSettings) {
+    return incomingSettings?._conversationOmitted === true
+        && getSettingsVersion(currentSettings) > getSettingsVersion(incomingSettings)
+        && getSettingsRevision(currentSettings) > getSettingsRevision(incomingSettings)
+        && JSON.stringify(canonicalize(withoutSaveBookkeeping(incomingSettings)))
+            === JSON.stringify(canonicalize(withoutSaveBookkeeping(currentSettings)));
+}
+
 /**
  * Guard a whole-settings write.
  *

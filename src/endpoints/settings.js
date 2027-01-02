@@ -7,7 +7,7 @@ import _ from 'lodash';
 import bytes from 'bytes';
 
 import { SETTINGS_FILE } from '../constants.js';
-import { prepareSettingsSave, restoreSettingsSnapshot } from '../settings-version.js';
+import { getSettingsRevision, getSettingsVersion, isRepeatedSettingsSave, prepareSettingsSave, restoreSettingsSnapshot } from '../settings-version.js';
 import { invalidateParsedSettingsFile, primeParsedSettingsFile, readParsedSettingsFile } from '../settings-file-cache.js';
 import { createJsonCatalogueCache } from '../json-catalogue-cache.js';
 import { readAgentCollection } from '../in-chat-agent-storage.js';
@@ -311,6 +311,9 @@ router.post('/save', function (request, response) {
         // Neconyan: prevent one open device or tab from overwriting newer settings from another.
         const preparedSave = prepareSettingsSave(request.body, currentSettings, { acknowledgeAccount: request.user.profile.handle });
         if (!preparedSave.ok) {
+            if (!preparedSave.conversationConflict && isRepeatedSettingsSave(request.body, currentSettings)) {
+                return response.send({ result: 'ok', version: getSettingsVersion(currentSettings), settingsRevision: getSettingsRevision(currentSettings) });
+            }
             return response.status(409).send({
                 error: preparedSave.conversationConflict ? 'conversation_conflict' : 'settings_conflict',
                 version: preparedSave.currentVersion,

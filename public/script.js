@@ -73,6 +73,7 @@ import { roleplaySaveNotice } from './scripts/roleplay-reply-notice.js';
 import { beginRoleplaySave, bindRoleplayAccount, confirmRoleplayOverwrite, finishRoleplaySave, parseRoleplayRead, rememberRoleplayRead, roleplayAccountStamp, sendRoleplayLifecycle, sendRoleplaySave } from './scripts/roleplay-save-chain.js';
 import { chatSaveNoticeKey, clearSaveFailureNotice, groupChatSaveNoticeKey, lastSaveFailure, showUndoneChangeNotice } from './scripts/save-failure-notices.js';
 import { deletionSaveFailureMessage, markReportedSaveFailure, reportChatSaveFailure, saveFailureKind, settingsSaveFailureMessage } from './scripts/save-failure-wording.js';
+import { createSettingsSaveRecovery, resendWhileUnreachable } from './scripts/settings-save-retry.js';
 import { SavedMessage, fingerprintMessages, rememberChatPatchBase, snapshotChatMessages, digestMessageFingerprints } from './scripts/chat-patch-save.js';
 import { applySettings, mergeServerWrites, setVisibility } from './scripts/chat-server-writes.js';
 import { getCharacterDefinitionFormValues, getSuspiciousEmptyCharacterDefinitionSave } from './scripts/character-save-guard.js';
@@ -1433,6 +1434,10 @@ let settingsConflictPromptDismissed = false;
 const SAME_PAGE_WRITE_WAIT_MS = 10_000;
 let samePageServerWriteRecovery = null;
 let recentSamePageServerWrite = null;
+const settingsSaveRecovery = createSettingsSaveRecovery({
+    getAccount: () => getCurrentUserHandle(),
+    save: () => saveSettings(0, { returnResult: true }),
+});
 export let amount_gen = 80; //default max length of AI generated responses
 export let max_context = 2048;
 
@@ -1707,6 +1712,10 @@ async function firstLoadInit() {
         document.addEventListener('visibilitychange', checkServedCodeIsCurrent);
         window.addEventListener('pageshow', checkServedCodeIsCurrent);
         window.addEventListener('online', checkServedCodeIsCurrent);
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'hidden') settingsSaveRecovery.resume();
+        });
+        window.addEventListener('online', () => settingsSaveRecovery.resume());
         document.addEventListener('visibilitychange', flushCharacterSaveOnHide);
         window.addEventListener('pagehide', flushCharacterSaveOnHide);
         configureCardScriptRuntime({
@@ -16533,6 +16542,7 @@ export async function getSettings(initLoaderHandle = null, initialData = null) {
         };
         settingsConflictReloadRequired = false;
         settingsConflictPromptDismissed = false;
+        settingsSaveRecovery.settle();
         if (settings.username !== undefined && settings.username !== '') {
             name1 = settings.username;
             $('#your_name').text(name1);
@@ -16918,6 +16928,50 @@ function matchesDownloadedSettings(account, payload, serializedPayload) {
 async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle(), allowSamePageRecovery = true, { skipIfUnchanged = false, force = false, extensionSettingsUpdate = null } = {}) {
     const isCurrent = () => account === getCurrentUserHandle() && (!extensionSettingsUpdate || extensionSettingsUpdate.isCurrent());
     if (!isCurrent()) return false;
+    const loadedRevision = settingsLoadRevision;
+    const send = request => resendWhileUnreachable(async () => {
+        const result = await fetch('/api/settings/save', request);
+        if (result.ok || result.status === 409) return result;
+        const data = await result.json().catch(() => null);
+        throw Object.assign(new Error(`Failed to save settings: ${result.statusText}`), { status: result.status, data });
+    }, {
+        isUnreachable: error => saveFailureKind(error) === 'unreachable',
+        canResend: () => isCurrent() && loadedRevision === settingsLoadRevision,
+        // A send checks its settings several times, so a known outage must not add a wait to each check.
+        delays: settingsSaveRecovery.inOutage(account) ? [] : undefined,
+    });
+    const reportFailure = (error, unansweredSave = null) => {
+        if (!isCurrent()) return false;
+        console.error('Error saving settings:', error);
+        const kind = saveFailureKind(error);
+        let report = true;
+        if (kind === 'unreachable') {
+            // One outage gets one message, but a change that is put back always says so.
+            report = settingsSaveRecovery.unreachable(account, unansweredSave) || Boolean(extensionSettingsUpdate);
+        } else {
+            settingsSaveRecovery.settle();
+        }
+        if (report) toastr.error(settingsSaveFailureMessage(kind), t`Settings could not be saved`);
+        return false;
+    };
+    // The server may have stored the save whose answer was lost. Ask with the same body first,
+    // or the next save would look like one from another device.
+    const unanswered = settingsSaveRecovery.unanswered(account);
+    if (unanswered) {
+        try {
+            const result = await send(unanswered.request);
+            if (!result || !isCurrent()) return false;
+            const answer = result.ok ? await result.json().catch(() => ({})) : null;
+            if (!isCurrent()) return false;
+            if (answer?.version > unanswered.version && answer.settingsRevision > unanswered.settingsRevision) {
+                lastServerSettingsVersion = normalizeSettingsVersion(answer.version);
+                lastServerSettingsRevision = normalizeSettingsRevision(answer.settingsRevision);
+            }
+            settingsSaveRecovery.answered();
+        } catch (error) {
+            return reportFailure(error);
+        }
+    }
     const updatedExtensionSettings = extensionSettingsUpdate ? buildSettingsPayloadExtensionSettings() : null;
     // A queued edit can already match the latest acknowledged value. In that
     // case there is no preference change to save, even if other settings are dirty.
@@ -17003,6 +17057,7 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
         } : selected_custom_endpoint_preset,
     };
 
+    let unansweredSave = null;
     try {
         const payloadRevision = settingsMutationRevision;
         const serializedPayload = JSON.stringify(payload);
@@ -17036,8 +17091,10 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
             cache: 'no-cache',
         });
         if (!isCurrent()) return false;
-        const result = await fetch('/api/settings/save', saveSettingsRequest);
-        if (!isCurrent()) return false;
+        unansweredSave = { request: saveSettingsRequest, version: payload._version, settingsRevision: payload._settingsRevision };
+        const result = await send(saveSettingsRequest);
+        if (!result || !isCurrent()) return false;
+        settingsSaveRecovery.settle();
 
         if (result.status === 409) {
             const conflict = await result.json().catch(() => ({}));
@@ -17060,11 +17117,6 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
             settingsConflictPromptDismissed = false;
             await promptSettingsConflictReload();
             return false;
-        }
-
-        if (!result.ok) {
-            const data = await result.json().catch(() => null);
-            throw Object.assign(new Error(`Failed to save settings: ${result.statusText}`), { status: result.status, data });
         }
 
         const saveResult = await result.json().catch(() => ({}));
@@ -17092,10 +17144,7 @@ async function saveSettingsInner(loopCounter = 0, account = getCurrentUserHandle
         lastSavedSettings = accepted ? { ...accepted, revision: payloadRevision } : null;
         return true;
     } catch (error) {
-        if (!isCurrent()) return false;
-        console.error('Error saving settings:', error);
-        toastr.error(settingsSaveFailureMessage(saveFailureKind(error)), t`Settings could not be saved`);
-        return false;
+        return reportFailure(error, unansweredSave);
     }
 }
 
