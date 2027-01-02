@@ -1,9 +1,9 @@
+import { writeFileAtomicSync } from './atomic-file.js';
 import { assertMutableImagePath } from './managed-image-files.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import _ from 'lodash';
 import sanitize from 'sanitize-filename';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { extractFileFromZipBuffer, extractFilesFromZipBuffer, normalizeZipEntryPath, ensureDirectory } from './util.js';
 import { DEFAULT_AVATAR_PATH } from './constants.js';
 
@@ -286,21 +286,29 @@ export class CharXParser {
 }
 
 /**
- * Delete existing file with same base name (any extension) before overwriting.
+ * Delete other files with the same base name (any extension) once the new file is saved.
  * Matches ST's sprite upload behavior in sprites.js.
- * @param {string} dirPath - Directory path
+ * @param {string} keepPath - Path of the file that was just saved
  * @param {string} baseName - Base filename without extension
  */
-function deleteExistingByBaseName(dirPath, baseName) {
+function deleteOthersByBaseName(keepPath, baseName) {
     try {
+        const dirPath = path.dirname(keepPath);
+        const kept = fs.statSync(keepPath, { bigint: true });
         const files = fs.readdirSync(dirPath, { withFileTypes: true }).filter(f => f.isFile()).map(f => f.name);
         for (const file of files) {
-            if (path.parse(file).name === baseName) {
-                fs.unlinkSync(path.join(dirPath, file));
+            if (path.parse(file).name !== baseName) {
+                continue;
+            }
+            const filePath = path.join(dirPath, file);
+            const stats = fs.statSync(filePath, { bigint: true });
+            // Compared by identity, because some disks treat 'smile.PNG' and 'smile.png' as the same file.
+            if (stats.dev !== kept.dev || stats.ino !== kept.ino) {
+                fs.unlinkSync(filePath);
             }
         }
     } catch {
-        // Directory doesn't exist yet or other error, that's fine
+        // A leftover old file does no harm.
     }
 }
 
@@ -375,11 +383,11 @@ export function persistCharXAssets(assets, bufferMap, directories, characterFold
                 if (!targetDir) {
                     continue;
                 }
-                // Delete existing sprite with same base name (any extension) - matches sprites.js behavior
-                deleteExistingByBaseName(targetDir, asset.baseName);
                 const filePath = path.join(targetDir, `${asset.baseName}.${asset.ext || 'png'}`);
                 assertMutableImagePath(directories, filePath);
                 writeFileAtomicSync(filePath, buffer);
+                // Delete other sprites with same base name (any extension) - matches sprites.js behavior
+                deleteOthersByBaseName(filePath, asset.baseName);
                 summary.sprites += 1;
                 continue;
             }
@@ -390,12 +398,12 @@ export function persistCharXAssets(assets, bufferMap, directories, characterFold
                 if (!ensureDirectory(backgroundDir)) {
                     continue;
                 }
-                // Delete existing background with same base name
-                deleteExistingByBaseName(backgroundDir, asset.baseName);
                 const fileName = `${asset.baseName}.${asset.ext || 'png'}`;
                 const filePath = path.join(backgroundDir, fileName);
                 assertMutableImagePath(directories, filePath);
                 writeFileAtomicSync(filePath, buffer);
+                // Delete other backgrounds with same base name
+                deleteOthersByBaseName(filePath, asset.baseName);
                 summary.backgrounds += 1;
                 continue;
             }

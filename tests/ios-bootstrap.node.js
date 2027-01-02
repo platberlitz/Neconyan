@@ -22,6 +22,7 @@ function bootstrapFixture(directory) {
     fs.copyFileSync(path.join(root, 'default/config.yaml'), path.join(directory, 'default/config.yaml'));
     fs.copyFileSync(path.join(root, 'src/android-wake.js'), path.join(directory, 'src/android-wake.js'));
     fs.copyFileSync(path.join(root, 'src/startup-note.js'), path.join(directory, 'src/startup-note.js'));
+    fs.copyFileSync(path.join(root, 'src/atomic-file.js'), path.join(directory, 'src/atomic-file.js'));
     fs.writeFileSync(path.join(directory, 'src/server-events.js'), 'import { EventEmitter } from \'node:events\'; export const serverEvents = new EventEmitter(); export const EVENT_NAMES = {SERVER_STARTED:\'started\'};');
     return state;
 }

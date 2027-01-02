@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import sanitize from 'sanitize-filename';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { generateTimestamp } from '../util.js';
 import { assertStoryCastFits } from './cast-limits.js';
 import { StoryStudioError } from './errors.js';

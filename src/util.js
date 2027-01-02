@@ -22,6 +22,7 @@ import { getResumableGeneration } from './resumable-generations.js';
 import { isBunRuntime } from './runtime.js';
 import { cleanProviderText, createErrorEventFilter } from './provider-error-cleaner.js';
 import { isClientResponse, isEventStreamContentType, setEventStreamHeaders, startSseKeepAlive } from './sse-keep-alive.js';
+import { writeAllSync, writeFileAtomicSync } from './atomic-file.js';
 
 // Kept in step with assistantPrefillSkippedFrame() in public/scripts/assistant-prefill.js (pinned by tests/assistant-prefill.node.js):
 // server start-up loads this file from a copy of src/ alone, so it cannot import from public/.
@@ -2849,88 +2850,6 @@ export function fsyncDirectorySync(directory) {
     }
 }
 
-function writeAllSync(fileDescriptor, data, position = 0) {
-    let offset = 0;
-    while (offset < data.byteLength) {
-        const bytesWritten = fs.writeSync(fileDescriptor, data, offset, data.byteLength - offset, position + offset);
-        if (bytesWritten === 0) {
-            throw new Error('Could not finish writing the file.');
-        }
-        offset += bytesWritten;
-    }
-}
-
-function writeAllTextSync(fileDescriptor, text, encoding) {
-    const bytesWritten = fs.writeSync(fileDescriptor, text, 0, encoding);
-    // Text is only copied into a buffer when some of it is left to write, because a chat can be many megabytes.
-    if (bytesWritten < Buffer.byteLength(text, encoding)) {
-        writeAllSync(fileDescriptor, Buffer.from(text, encoding).subarray(bytesWritten), bytesWritten);
-    }
-}
-
-/**
- * Replaces a file through a temporary file in the same folder. The old file is only replaced once every
- * byte of the new one is on disk. A nearly full disk can accept part of a write without reporting an error,
- * and write-file-atomic does not check for that, so it would put a cut-off file in place of a good one.
- * Symbolic links stay in place and their target is updated. Permissions and owner carry over.
- * @param {string} filePath File to create or replace
- * @param {string|NodeJS.ArrayBufferView} data File contents
- * @param {string|{encoding?: BufferEncoding, mode?: number}} [options] Encoding or write options
- */
-function replaceFileContentsSync(filePath, data, options = {}) {
-    const { encoding, mode: requestedMode } = typeof options === 'string' ? { encoding: options } : options ?? {};
-
-    let targetPath = filePath;
-    let targetStats;
-    try {
-        targetPath = fs.realpathSync(filePath);
-        targetStats = fs.statSync(targetPath);
-    } catch {
-        // A new file has nothing to carry over.
-    }
-    const mode = requestedMode || targetStats?.mode;
-
-    const ignoreUnsupportedOwnership = operation => {
-        try {
-            operation();
-        } catch (error) {
-            const isRoot = process.getuid?.() === 0;
-            if (error?.code !== 'ENOSYS' && (isRoot || !['EINVAL', 'EPERM'].includes(error?.code))) {
-                throw error;
-            }
-        }
-    };
-
-    const tempFilePath = path.join(path.dirname(targetPath), `.neconyan-write-${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`);
-    const tempDescriptor = fs.openSync(tempFilePath, 'wx', mode || 0o666);
-    try {
-        try {
-            if (ArrayBuffer.isView(data)) {
-                writeAllSync(tempDescriptor, data);
-            } else {
-                writeAllTextSync(tempDescriptor, String(data ?? ''), encoding || 'utf8');
-            }
-            fs.fsyncSync(tempDescriptor);
-        } finally {
-            fs.closeSync(tempDescriptor);
-        }
-        if (targetStats && process.getuid) {
-            ignoreUnsupportedOwnership(() => fs.chownSync(tempFilePath, targetStats.uid, targetStats.gid));
-        }
-        if (mode) {
-            ignoreUnsupportedOwnership(() => fs.chmodSync(tempFilePath, mode));
-        }
-        fs.renameSync(tempFilePath, targetPath);
-    } catch (error) {
-        try {
-            fs.unlinkSync(tempFilePath);
-        } catch {
-            // The write error is the one worth reporting.
-        }
-        throw error;
-    }
-}
-
 function resizeFileSync(fileDescriptor, size) {
     // Windows can reject SetEndOfFile on a mapped file even when its size already matches.
     if (fs.fstatSync(fileDescriptor, { bigint: true }).size !== BigInt(size)) {
@@ -3352,7 +3271,7 @@ export function tryWriteFileSync(filePath, data, options = typeof data === 'stri
                     if (descriptorStats.birthtimeNs !== descriptorStats.ctimeNs) {
                         recoveryRecord.birthtime = String(descriptorStats.birthtimeNs);
                     }
-                    replaceFileContentsSync(recoveryPath, JSON.stringify(recoveryRecord), 'utf8');
+                    writeFileAtomicSync(recoveryPath, JSON.stringify(recoveryRecord), 'utf8');
                     fsyncDirectorySync(path.dirname(recoveryPath));
 
                     targetMutated = true;
@@ -3483,7 +3402,7 @@ export function tryWriteFileSync(filePath, data, options = typeof data === 'stri
         }
     }
 
-    if (runWithWindowsRetries(() => replaceFileContentsSync(filePath, data, options))) {
+    if (runWithWindowsRetries(() => writeFileAtomicSync(filePath, data, options))) {
         if (durable) {
             finishDurableWriteSync(filePath);
         }

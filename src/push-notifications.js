@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import webpush from 'web-push';
+
+import { writeFileAtomicSync } from './atomic-file.js';
 
 const MAX_DEVICES = 32;
 const MAX_AGE = 24 * 60 * 60 * 1000;

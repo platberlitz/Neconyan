@@ -10,9 +10,8 @@ import express from 'express';
 const writeFileAtomicSync = jest.fn();
 const saveSpriteFiles = jest.fn();
 
-await jest.unstable_mockModule('../node_modules/write-file-atomic/lib/index.js', () => ({
-    sync: writeFileAtomicSync,
-}));
+const actualAtomicFile = await import('../src/atomic-file.js');
+await jest.unstable_mockModule('../src/atomic-file.js', () => ({ ...actualAtomicFile, writeFileAtomicSync }));
 await jest.unstable_mockModule('../src/endpoints/assets.js', () => ({
     validateAssetFileName: () => ({}),
 }));

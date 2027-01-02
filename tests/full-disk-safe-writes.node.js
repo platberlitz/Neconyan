@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
 
+import { temporaryDirectory, withDiskRoom, withWriteLimits } from './full-disk-helpers.js';
 import { fixture } from './roleplay-transactions-fixture.js';
 import { tryWriteFileSync } from '../src/util.js';
 
@@ -14,36 +14,6 @@ const { diskCache } = await import('../src/endpoints/characters.js');
 after(() => diskCache.dispose());
 
 const posixOnly = { skip: process.platform === 'win32' };
-
-function temporaryDirectory(t) {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-full-disk-'));
-    t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-    return directory;
-}
-
-/** Writes at most `piece` bytes per call and `room` bytes in total, then fails the way a full disk does. */
-function withWriteLimits({ room = Infinity, piece = Infinity }, operation) {
-    const original = fs.writeSync;
-    let left = room;
-    fs.writeSync = (descriptor, data, ...rest) => {
-        const text = typeof data === 'string';
-        const bytes = text ? Buffer.from(data, rest[1]) : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
-        const offset = text ? 0 : rest[0] ?? 0;
-        const length = text ? bytes.byteLength : rest[1] ?? bytes.byteLength - offset;
-        const position = text ? rest[0] : rest[2];
-        if (length > 0 && left === 0) throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
-        const written = original(descriptor, bytes, offset, Math.min(length, left, piece), position);
-        left -= written;
-        return written;
-    };
-    try {
-        return operation();
-    } finally {
-        fs.writeSync = original;
-    }
-}
-
-const withDiskRoom = (room, operation) => withWriteLimits({ room }, operation);
 
 for (const durable of [false, true]) {
     for (const [name, data] of [['text', 'new '.repeat(1000)], ['bytes', Buffer.from('new '.repeat(1000))]]) {

@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { getJob, hasJob, jobKey, markProviderSettled, markProviderUncertain, providerRecoverySteps, setJobResume } from './store.js';
 
 const MAX_BYTES = 16 * 1024 * 1024;

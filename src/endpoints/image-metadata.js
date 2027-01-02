@@ -7,8 +7,8 @@ import * as fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { imageSize } from 'image-size';
-import writeFileAtomic from 'write-file-atomic';
 import express from 'express';
+import { writeFileAtomic } from '../atomic-file.js';
 import { readBoundedJimp } from '../jimp-safe.js';
 import { getConfigValue, isPathUnderParent, uuidv4 } from '../util.js';
 

@@ -3,7 +3,7 @@ import { enableCompileCache } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import YAML from 'yaml';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
+import { writeFileAtomicSync } from './src/atomic-file.js';
 import { serverEvents, EVENT_NAMES } from './src/server-events.js';
 import { beginServerWork, configureServerWakeMarker } from './src/android-wake.js';
 import { loadBootstrapConfig, setAsideNotice } from './bootstrap-config.mjs';

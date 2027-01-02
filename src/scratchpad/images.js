@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomInt } from 'node:crypto';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { Jimp } from '../jimp.js';
 import { invalidateThumbnail } from '../endpoints/thumbnails.js';
 import { readArtifact, unresolvedProviderStep, writeArtifact } from '../jobs/artifacts.js';

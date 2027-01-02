@@ -3,11 +3,11 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 
 import express from 'express';
-import writeFileAtomic from 'write-file-atomic';
 
 const readFile = fs.promises.readFile;
 const readdir = fs.promises.readdir;
 
+import { writeFileAtomic } from '../atomic-file.js';
 import { getAllUserHandles, getUserDirectories } from '../users.js';
 
 const STATS_FILE = 'stats.json';

@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { isImageBoundsError, readBoundedJimp } from '../jimp-safe.js';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
 import { getImages, tryParse } from '../util.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
