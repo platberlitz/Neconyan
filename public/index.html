@@ -55,6 +55,7 @@
     <link href="css/neconyan-crash-reports.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-card-scripts.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-menus.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
+    <link href="css/neconyan-window-docks.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-preset-update.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-background-controls.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
     <link href="css/neconyan-model-search.css" rel="preload" as="style" data-sb-deferred-style data-sb-media="all">
@@ -6408,14 +6409,14 @@
                                 <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                             </div>
                             <div class="inline-drawer-content sb-settings-subdrawer-body" style="display:none">
-                                <p class="nn-vt-intro">On a computer, drag and resize pop-out panels such as Author's Note. Phones always use the standard layout.</p>
+                                <p class="nn-vt-intro">On a computer, move windows to the left or right, let them float, resize them or collapse them. Phones show one window at a time.</p>
                                 <div class="nn-vt">
                                     <section class="nn-vt-group" aria-labelledby="nn-cw-moving-title">
                                         <div class="nn-vt-group-head">
                                             <i class="fa-solid fa-hand nn-vt-group-icon" aria-hidden="true"></i>
                                             <div class="nn-vt-group-copy">
                                                 <h4 id="nn-cw-moving-title" class="nn-vt-group-title">Moving panels</h4>
-                                                <p class="nn-vt-group-hint">Each browser window size remembers its own layout.</p>
+                                                <p class="nn-vt-group-hint">Windows you move adjust to the size of your browser.</p>
                                             </div>
                                         </div>
                                         <label id="movingUIModeCheckBlock" for="movingUImode" class="checkbox_label nn-vt-row">
@@ -6428,7 +6429,13 @@
                                             <div id="movingUIOffscreenReset" title="Put movable panels back in their standard place and size." class="menu_button margin0" data-i18n="[title]Put movable panels back in their standard place and size."><i class="fa-solid fa-recycle margin-r5"></i><span data-i18n="Reset panels">Reset panels</span></div>
                                         </div>
                                         <div class="nn-cw-field nn-cw-action-row">
-                                            <span class="nn-vt-text"><small class="nn-vt-name">Put panels back</small><span class="nn-vt-desc">Returns every panel to its standard place and size, including any lost off-screen.</span></span>
+                                            <span class="nn-vt-text"><small class="nn-vt-name">Arrange windows</small><span class="nn-vt-desc">Choose a side for the sidebar, Scratchpad, Notebooks and Companions in one list.</span></span>
+                                            <div class="nn-cw-control">
+                                                <div id="movingUIArrange" class="menu_button nn-cw-button" role="button" tabindex="0"><i class="fa-solid fa-table-columns" aria-hidden="true"></i><span>Arrange</span></div>
+                                            </div>
+                                        </div>
+                                        <div class="nn-cw-field nn-cw-action-row">
+                                            <span class="nn-vt-text"><small class="nn-vt-name">Reset layout</small><span class="nn-vt-desc">Returns every window to its usual place and size, including any lost off-screen. You can undo it straight afterwards.</span></span>
                                             <div class="nn-cw-control">
                                                 <div id="movingUIreset" class="menu_button nn-cw-button" role="button" tabindex="0" title="Put every movable panel back in its standard place and size, including any off the screen." data-i18n="[title]Put every movable panel back in its standard place and size, including any off the screen."><i class="fa-solid fa-recycle" aria-hidden="true"></i><span data-i18n="mui_reset">Reset</span></div>
                                             </div>
@@ -6678,6 +6685,16 @@
                                     <div class="fa-solid fa-circle-chevron-down inline-drawer-icon down"></div>
                                 </div>
                                 <div class="inline-drawer-content flex-container flexFlowColumn sb-settings-subdrawer-body" style="display:none">
+                                    <section class="sb-theme-slider-group neco-phone-sidebar-side">
+                                        <div class="sb-mobile-nav-settings-header">
+                                            <strong><label for="phone_sidebar_side">Sidebar side</label></strong>
+                                            <p class="sb-theme-slider-caption" id="phone_sidebar_side_hint">Moves the menu button and the sidebar it opens. Your computer keeps its own layout.</p>
+                                        </div>
+                                        <select id="phone_sidebar_side" class="text_pole" aria-describedby="phone_sidebar_side_hint">
+                                            <option value="left">Left</option>
+                                            <option value="right">Right</option>
+                                        </select>
+                                    </section>
                                     <div id="sb-mobile-settings-outlet" class="flex-container flexFlowColumn"></div>
                                 </div>
                             </div>

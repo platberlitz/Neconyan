@@ -91,6 +91,7 @@ import { structuredPrefillSettings, structuredPrefillStatus } from './structured
 import { persona_description_positions as _persona_description_positions } from './personas.js';
 import { populateConnectionProfileSelect } from './extensions/in-chat-agents/profile-utils.js';
 import { resolveMovingUIViewportState, matchesMovingUIViewport, readMovingUIDevice } from './moving-ui-viewport.js';
+import { dockStorage, hasFreePositions, keepDockState } from './window-docks.js';
 import { ANDROID_STREAMING_SETTING_DEFAULTS, ANDROID_STREAMING_SETTINGS_INITIALIZED_KEY, initializeAndroidStreamingSettings } from './mobile-streaming.js';
 import {
     createDefaultLowMemoryPreferences,
@@ -545,6 +546,7 @@ export const power_user = {
     movingUI: true,
     movingUIState: {},
     movingUIPreset: '',
+    phone_sidebar_side: 'left',
     noShadows: false,
     theme: NECONYAN_DARK_THEME_NAME,
     neconyan_shell_style: null,
@@ -1695,6 +1697,12 @@ function peekSpoilerMode() {
     setCharacterSpoilerFreeFieldsHidden(!isHidden);
 }
 
+function applyPhoneSidebarSide() {
+    const right = power_user.phone_sidebar_side === 'right';
+    document.documentElement.toggleAttribute('data-neconyan-phone-sidebar-right', right);
+    $('#phone_sidebar_side').val(right ? 'right' : 'left');
+}
+
 function switchMovingUI() {
     $('.drawer-content.maximized').each(function () {
         $(this).find('.inline-drawer-maximize').trigger('click');
@@ -1706,11 +1714,12 @@ function switchMovingUI() {
             loadMovingUIState();
         }
     } else {
-        if (Object.keys(power_user.movingUIState).length !== 0) {
-            power_user.movingUIState = {};
-            resetMovablePanels();
+        if (hasFreePositions(power_user.movingUIState)) {
+            power_user.movingUIState = keepDockState(power_user.movingUIState);
+            resetMovablePanels('off');
             saveSettingsDebounced();
         }
+        dockStorage.sync();
     }
 }
 
@@ -3001,6 +3010,7 @@ async function applyMovingUIPreset(name) {
     const movingUIPreset = movingUIPresets.find(x => x.name == name);
 
     if (!movingUIPreset) {
+        dockStorage.sync();
         return;
     }
 
@@ -3041,6 +3051,7 @@ export function applyPowerUserSettings() {
     applyShadowWidth();
     applyCustomCSS();
     applyGoogleFonts();
+    applyPhoneSidebarSide();
     switchMovingUI();
     applyNoShadows();
     syncNeconyanPaletteAttribute();
@@ -3710,10 +3721,30 @@ export function canUseMovingUI() {
 export function rememberMovingUIEdit() {
     const viewport = getMovingUIViewport();
     if (!matchesMovingUIViewport(power_user.movingUIViewport, viewport)) {
-        power_user.movingUIState = {};
+        power_user.movingUIState = keepDockState(power_user.movingUIState);
     }
     power_user.movingUIViewport = viewport;
 }
+
+Object.assign(dockStorage, {
+    read: () => power_user.movingUIState ?? {},
+    write: state => {
+        power_user.movingUIState = state;
+        saveSettingsDebounced();
+    },
+    canFloat: () => canUseMovingUI() && !document.documentElement.classList.contains('neconyan-simple-mode'),
+    reset: async () => {
+        const { movingUIState, movingUIViewport, movingUIPreset } = power_user;
+        const saved = structuredClone({ movingUIState, movingUIViewport, movingUIPreset });
+        await resetMovablePanels('layout');
+        return () => {
+            Object.assign(power_user, saved);
+            $('#movingUIPresets').val(saved.movingUIPreset);
+            loadMovingUIState();
+            saveSettingsDebounced();
+        };
+    },
+});
 
 function normalizeMovingUIStateStyle(property, value) {
     if (value === null || value === undefined || value === '') {
@@ -3821,7 +3852,8 @@ function syncMovingUIOffscreenWarning(showWarning) {
 }
 
 export function loadMovingUIState() {
-    const states = power_user.movingUIState ?? {};
+    dockStorage.sync();
+    const states = Object.fromEntries(Object.entries(power_user.movingUIState ?? {}).filter(([, state]) => !state?.dock));
     const targetIds = name => name === 'nav-panel-shared-size' ? ['left-nav-panel', 'right-nav-panel'] : [name];
     const targets = new Set([...appliedMovingUIElements, ...Object.keys(states).flatMap(targetIds)]);
     targets.forEach(id => resetMovableStyles(id));
@@ -3832,6 +3864,7 @@ export function loadMovingUIState() {
         console.debug('loading movingUI state');
         let hasOffscreenPanel = false;
         for (var elmntName of Object.keys(power_user.movingUIState)) {
+            if (power_user.movingUIState[elmntName]?.dock) continue;
             // Automatic containment is temporary, never written into the saved layout.
             var elmntState = { ...power_user.movingUIState[elmntName] };
             try {
@@ -4755,8 +4788,12 @@ async function resetMovablePanels(type) {
     $('[data-dragged="true"]').removeAttr('data-dragged');
     await delay(50);
 
-    power_user.movingUIState = {};
+    // Docked windows fit any browser size, so only a reset asked for by the user forgets them.
+    const keepsDocks = type === 'resize' || type === 'off';
+    power_user.movingUIState = keepsDocks ? keepDockState(power_user.movingUIState) : {};
     power_user.movingUIViewport = null;
+    // A layout being applied places the windows itself; syncing now would close the ones that are open.
+    if (type !== 'quiet') dockStorage.sync();
     syncMovingUIOffscreenWarning(false);
 
     //if user manually resets panels, deselect the current preset
@@ -4771,7 +4808,7 @@ async function resetMovablePanels(type) {
     eventSource.once(event_types.SETTINGS_UPDATED, () => {
         $('.resizing').removeClass('resizing');
         //if happening as part of preset application, do it quietly.
-        if (type === 'quiet') {
+        if (type === 'quiet' || type === 'layout') {
             return;
             //if happening due to resize, tell user.
         } else if (type === 'resize') {
@@ -5376,7 +5413,8 @@ jQuery(async () => {
         saveSettingsDebounced();
     });
 
-    $('#movingUIreset, #movingUIOffscreenReset').on('click', () => resetMovablePanels());
+    $('#movingUIreset, #movingUIOffscreenReset').on('click', () => void import('./window-docks-arrange.js').then(module => module.resetLayout()));
+    $('#movingUIArrange').on('click', () => void import('./window-docks-arrange.js').then(module => module.openArrangeWindows()));
 
     $('#avatar_style').on('change', function () {
         const value = $(this).find(':selected').val();
@@ -5718,6 +5756,12 @@ jQuery(async () => {
     $('#ui-preset-update-button').on('click', () => updateTheme());
     $('#ui-preset-delete-button').on('click', () => deleteTheme());
     $('#movingui-preset-save-button').on('click', saveMovingUI);
+
+    $('#phone_sidebar_side').on('change', function () {
+        power_user.phone_sidebar_side = String($(this).val());
+        applyPhoneSidebarSide();
+        saveSettingsDebounced();
+    });
 
     $('#never_resize_avatars').on('input', function () {
         power_user.never_resize_avatars = !!$(this).prop('checked');

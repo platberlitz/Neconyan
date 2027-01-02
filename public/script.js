@@ -22939,8 +22939,8 @@ export async function doNavbarIconClick() {
     const drawerElement = drawer.get(0);
 
     if (!drawerWasOpenAlready) {
-        const $openDrawers = $('.openDrawer:not(.pinnedOpen)');
-        const $openIcons = $('.openIcon:not(.drawerPinnedOpen)');
+        const $openDrawers = $('.openDrawer:not(.pinnedOpen, [data-neco-dock])');
+        const $openIcons = $('.openIcon:not(.drawerPinnedOpen)').not($('.openDrawer[data-neco-dock]').closest('.drawer').find('.openIcon'));
         for (const iconEl of $openIcons) {
             $(iconEl).toggleClass('closedIcon openIcon');
         }
@@ -24684,6 +24684,12 @@ jQuery(async function () {
             '#neconyan-chat-widgets',
             // Neconyan: resizing the sidebar must keep the current workspace open.
             '#neconyan-sidebar-toggle',
+            '.neco-window-menu-button',
+            '.neco-window-menu',
+            '.neco-window-resizer',
+            '.neco-dock-part',
+            '.neco-arrange',
+            '.neco-layout-notice',
             // The phone menu drawer opens over the current workspace; its routes decide what replaces it.
             'body.neconyan-rail-drawer-open #neconyan-workspace-rail',
             // Gallery opens over the current page and returns to it when dismissed.
@@ -24735,7 +24741,7 @@ jQuery(async function () {
         // This autocloses open drawers that are not pinned if a click happens inside the app which does not target them.
         const targetParentHasOpenDrawer = clickTarget.parents('.openDrawer').length;
         if (!clickTarget.hasClass('drawer-icon') && !clickTarget.hasClass('openDrawer')) {
-            const $openDrawers = $('.openDrawer').not('.pinnedOpen');
+            const $openDrawers = $('.openDrawer').not('.pinnedOpen, [data-neco-dock]');
             if ($openDrawers.length && targetParentHasOpenDrawer === 0) {
                 // Toggle icon and drawer classes
                 $('.openIcon').not('.drawerPinnedOpen').toggleClass('closedIcon openIcon');

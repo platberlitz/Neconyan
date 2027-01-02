@@ -1,0 +1,904 @@
+/* Movable windows: the window menu, width handles and the sidebar on the right. */
+
+.neco-window-menu {
+    position: fixed;
+    z-index: calc(var(--sb-z-popout, 4000) + 20);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 250px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid var(--neco-border);
+    border-radius: 10px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--neco-canvas) 70%, transparent);
+}
+
+.neco-window-menu-title {
+    padding: 6px 10px 4px;
+    color: var(--neco-muted);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.neco-window-menu-line {
+    height: 1px;
+    margin: 6px 4px;
+    background: var(--neco-border);
+}
+
+.neco-window-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 40px;
+    margin: 0;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.neco-window-menu-item i {
+    color: var(--neco-muted);
+}
+
+.neco-window-menu-item span {
+    flex: 1;
+    min-width: 0;
+}
+
+.neco-window-menu-item small {
+    color: var(--neco-muted);
+}
+
+.neco-window-menu-item:hover,
+.neco-window-menu-item:focus-visible {
+    background: color-mix(in srgb, var(--neco-ginger) 16%, transparent);
+}
+
+.neco-window-menu-item:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: -2px;
+}
+
+.neco-window-resizer {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    cursor: ew-resize;
+    touch-action: none;
+}
+
+.neco-window-resizer::after {
+    content: '';
+    position: absolute;
+    inset: 0 1px;
+    background: var(--neco-ginger);
+    opacity: 0;
+}
+
+.neco-window-resizer:is(:hover, :focus-visible, .is-dragging)::after {
+    opacity: 1;
+}
+
+.neco-window-resizer:focus-visible {
+    outline: none;
+}
+
+.neco-window-width {
+    position: fixed;
+    z-index: calc(var(--sb-z-popout, 4000) + 20);
+    padding: 4px 9px;
+    border-radius: 8px;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-size: 0.85rem;
+    font-weight: 700;
+    pointer-events: none;
+}
+
+body.neco-window-resizing {
+    cursor: ew-resize;
+    user-select: none;
+}
+
+/* The header's other buttons share the row in equal columns; this one stays a square. */
+.scratchpad-app .scratchpad-header-actions > .scratchpad-window-menu {
+    flex: 0 0 38px;
+    padding-inline: 0;
+}
+
+.notes-header .notes-window-menu {
+    flex: 0 0 auto;
+}
+
+.neco-popout-menu {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--neco-muted);
+    font: inherit;
+    cursor: pointer;
+}
+
+.neco-popout-menu:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--neco-ginger) 16%, transparent);
+    color: var(--neco-ink);
+}
+
+.neco-popout-menu:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+}
+
+@media (max-width: 768px) {
+    .neco-popout-menu {
+        display: none;
+    }
+}
+
+/* Side windows the user has placed. Boxes come from window-docks.js. `:not(#neco#dock)` matches
+   everything and only outweighs the windows' own id rules. */
+body.neconyan.neco-docks-on #sheld {
+    left: calc(var(--neco-sidebar-offset, 0px) + var(--neco-dock-left, 0px)) !important;
+    right: calc(var(--neco-sidebar-offset-right, 0px) + var(--neco-dock-right, 0px)) !important;
+}
+
+body.neconyan.neco-docks-on :is([data-neco-dock], .neco-dock-part):not(#neco#dock) {
+    position: fixed !important;
+    z-index: 60 !important;
+    top: calc(var(--sb-topbar-layout-offset, 0px) + var(--dock-y)) !important;
+    bottom: auto !important;
+    box-sizing: border-box !important;
+    width: var(--dock-width) !important;
+    max-width: none !important;
+    height: var(--dock-height) !important;
+    min-width: 0 !important;
+    max-height: none !important;
+    margin: 0 !important;
+    resize: none !important;
+}
+
+body.neconyan.neco-docks-on :is([data-neco-dock='left'], .neco-dock-part[data-side='left']):not(#neco#dock) {
+    left: calc(var(--neco-sidebar-offset, 0px) + var(--dock-inset)) !important;
+    right: auto !important;
+}
+
+body.neconyan.neco-docks-on :is([data-neco-dock='right'], .neco-dock-part[data-side='right']):not(#neco#dock) {
+    left: auto !important;
+    right: calc(var(--neco-sidebar-offset-right, 0px) + var(--dock-inset)) !important;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock='left']:not(#neco#dock) {
+    border-right: 1px solid var(--neco-border);
+    border-left: 0;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock='right']:not(#neco#dock) {
+    border-right: 0;
+    border-left: 1px solid var(--neco-border);
+}
+
+/* At full size these cover the docked windows. */
+body.neconyan.neco-docks-on :is(.scratchpad-app, .notes-app):not([data-neco-dock], [data-layout='beside'], [data-fullscreen='true']) {
+    z-index: 62;
+}
+
+/* Kept rendered, so its scroll position and unsent text survive. */
+body.neconyan.neco-docks-on [data-neco-dock-hidden] {
+    visibility: hidden !important;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock] > :is(.scratchpad-resizer, .notes-resizer, .ica--tpanel-resizer) {
+    display: none;
+}
+
+body.neconyan.neco-docks-on .neco-dock-resizer:not(#neco#dock) {
+    z-index: 61 !important;
+}
+
+.neco-dock-strip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    margin: 0;
+    padding: 12px 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    font: inherit;
+    cursor: pointer;
+}
+
+.neco-dock-strip[data-side='left'] {
+    border-right: 1px solid var(--neco-border);
+}
+
+.neco-dock-strip[data-side='right'] {
+    border-left: 1px solid var(--neco-border);
+}
+
+.neco-dock-strip-arrow {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+}
+
+.neco-dock-strip-name {
+    overflow: hidden;
+    font-family: var(--sb-font-display, inherit);
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+}
+
+.neco-dock-strip:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 16%, var(--neco-surface));
+}
+
+.neco-dock-strip:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: -2px;
+}
+
+.neco-dock-divider {
+    cursor: ns-resize;
+    touch-action: none;
+    background: var(--neco-surface);
+}
+
+.neco-dock-divider::before,
+.neco-dock-divider::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+}
+
+.neco-dock-divider::before {
+    width: 100%;
+    height: 1px;
+    background: var(--neco-border);
+}
+
+.neco-dock-divider::after {
+    width: 44px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--neco-ginger);
+}
+
+.neco-dock-divider:is(:hover, :focus-visible, .is-dragging)::before {
+    height: 4px;
+    background: var(--neco-ginger);
+}
+
+.neco-dock-divider:focus-visible {
+    outline: none;
+}
+
+.neco-dock-tabs {
+    display: flex;
+    background: var(--neco-surface);
+    border-bottom: 1px solid var(--neco-border);
+}
+
+.neco-dock-tabs > button {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    padding: 0 10px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: var(--neco-muted);
+    font: inherit;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.neco-dock-tabs > button[aria-selected='true'] {
+    border-bottom-color: var(--neco-ginger);
+    color: var(--neco-ink);
+}
+
+.neco-dock-tabs > button:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: -2px;
+}
+
+/* Full pages beside the chat. */
+body.neconyan.neco-docks-on.neco-page-docked #sheld:not(#neco#dock) {
+    clip-path: none;
+    content-visibility: visible !important;
+    pointer-events: auto !important;
+    visibility: visible !important;
+}
+
+/* The page title fills the header and would take the button's clicks. */
+body.neconyan .sb-shell-header > .neco-page-menu:not(#neco) {
+    z-index: 2;
+}
+
+body.neconyan .sb-shell-header > .neco-page-menu {
+    position: absolute;
+    top: 50%;
+    right: 58px;
+    translate: 0 -50%;
+}
+
+body.neconyan #right-nav-panel .sb-shell-header > .neco-page-menu {
+    right: 120px;
+}
+
+/* A docked page is as narrow as a phone, so its lists become rows above the content. */
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-frame {
+    display: flex !important;
+    flex-direction: column;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-nav-wrapper {
+    flex: 0 0 auto;
+    width: 100%;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--neco-border);
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-nav {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    height: auto;
+    padding: 6px 8px;
+    border: 0;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-tab {
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 6px;
+    width: auto;
+    padding: 0 12px;
+    white-space: nowrap;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-main {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-nav-column {
+    position: static;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-nav-column > .sb-settings-tabs-nav {
+    position: static;
+    flex-flow: row wrap;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-tab-btn {
+    width: auto;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) :is(.ica--manage-layout, .ica--library-layout) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) :is(.ica--workspace-tabs, .ica--agent-tabs) {
+    display: flex;
+    flex-flow: row wrap;
+    gap: 6px;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .ica--agent-tab-kinds {
+    display: contents;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .ica--agent-tab-heading {
+    display: none;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .ica--agent-tab {
+    flex: 0 0 auto;
+    width: auto;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .ica--card-header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-header {
+    padding-right: 104px !important;
+}
+
+.neco-window-menu-button[hidden] {
+    display: none !important;
+}
+
+.neco-phone-sidebar-side {
+    margin-bottom: 12px;
+}
+
+.neco-phone-sidebar-side label,
+.neco-phone-sidebar-side p {
+    margin: 0;
+}
+
+/* Floating over the chat. */
+body.neconyan.neco-docks-on :is([data-neco-dock='float'], .neco-dock-corner):not(#neco#dock) {
+    top: var(--dock-top) !important;
+    right: auto !important;
+    left: var(--dock-left) !important;
+    z-index: var(--dock-layer) !important;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock='float']:not(#neco#dock) {
+    overflow: hidden;
+    border: 1px solid var(--neco-border);
+    border-radius: 14px;
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--neco-canvas) 70%, transparent);
+}
+
+body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :not(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header, .sb-shell-header),
+body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :is(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header, .sb-shell-header) ~ * {
+    visibility: hidden;
+}
+
+body.neconyan.neco-docks-on .neco-dock-corner:not(#neco#dock) {
+    width: 16px !important;
+    height: 16px !important;
+    cursor: nwse-resize;
+    touch-action: none;
+}
+
+.neco-dock-corner::after {
+    content: '';
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 7px;
+    height: 7px;
+    border: solid var(--neco-muted);
+    border-width: 0 2px 2px 0;
+}
+
+.neco-dock-corner:is(:hover, :focus-visible, .is-dragging)::after {
+    border-color: var(--neco-ginger);
+}
+
+.neco-dock-corner:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+}
+
+/* While a window is being dragged. */
+body.neco-window-dragging {
+    cursor: grabbing;
+    user-select: none;
+}
+
+body.neco-window-dragging #sheld {
+    opacity: 0.35;
+}
+
+/* Outranks the docked and floating positions above. */
+body.neconyan.neco-window-dragging .neco-window-dragged:not(#neco#dock#drag) {
+    position: fixed !important;
+    inset: var(--drag-top) auto auto var(--drag-left) !important;
+    z-index: calc(var(--sb-z-popout, 4000) + 10) !important;
+    overflow: hidden;
+    width: var(--drag-width) !important;
+    max-width: none !important;
+    height: var(--drag-height) !important;
+    border: 1px solid var(--neco-ginger);
+    border-radius: 14px;
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--neco-canvas) 80%, transparent);
+}
+
+.neco-dock-zones > * {
+    position: fixed;
+    z-index: calc(var(--sb-z-popout, 4000) + 5);
+    box-sizing: border-box;
+    margin: 0;
+    pointer-events: none;
+}
+
+.neco-dock-zones > div {
+    display: flex;
+    align-items: flex-start;
+    padding: 44px 11px;
+    border: 2px dashed var(--neco-border);
+    border-radius: 10px;
+}
+
+.neco-dock-zones > div[data-side='right'] {
+    justify-content: flex-end;
+}
+
+.neco-dock-zones :is(span, p) {
+    padding: 8px 14px;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    font-weight: 700;
+}
+
+.neco-dock-zones > p {
+    width: max-content;
+    translate: -50% 0;
+    text-align: center;
+    font-size: 0.85rem;
+}
+
+.neco-dock-zones > div.is-active {
+    border: 2px solid var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 34%, transparent);
+}
+
+.neco-dock-zones > div.is-active span {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+/* Arrange windows, and the notice after a reset. */
+.neco-arrange {
+    box-sizing: border-box;
+    width: min(520px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    padding: 18px;
+    border: 1px solid var(--neco-border);
+    border-radius: 14px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--neco-canvas) 80%, transparent);
+}
+
+.neco-arrange::backdrop {
+    background: color-mix(in srgb, var(--neco-canvas, #000) 30%, transparent);
+}
+
+.neco-arrange-head,
+.neco-arrange-row,
+.neco-arrange-saved,
+.neco-arrange-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.neco-arrange-saved[hidden] {
+    display: none;
+}
+
+.neco-arrange-title {
+    flex: 1;
+    font-family: var(--sb-font-display, inherit);
+    font-size: 1.25rem;
+}
+
+.neco-arrange-preview {
+    display: flex;
+    gap: 6px;
+    height: 104px;
+    margin: 12px 0;
+    padding: 6px;
+    box-sizing: border-box;
+    border: 1px solid var(--neco-border);
+    border-radius: 10px;
+}
+
+.neco-arrange-preview > span {
+    display: grid;
+    flex: 2;
+    place-items: center;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--neco-border);
+    border-radius: 6px;
+    background: var(--neco-raised);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.neco-arrange-preview > span.is-placed {
+    flex: 1;
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 28%, var(--neco-surface));
+}
+
+.neco-arrange-row {
+    min-height: 47px;
+    border-top: 1px solid var(--neco-border);
+}
+
+.neco-arrange-rows {
+    border-bottom: 1px solid var(--neco-border);
+}
+
+.neco-arrange-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.neco-arrange-sides {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+}
+
+.neco-arrange :is(button, .neco-arrange-button),
+.neco-layout-notice button {
+    min-height: 34px;
+    margin: 0;
+    padding: 4px 12px;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--neco-ink);
+    font: inherit;
+    cursor: pointer;
+}
+
+.neco-arrange .neco-arrange-sides > button {
+    min-height: 32px;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+}
+
+.neco-arrange .neco-arrange-sides > button:first-child {
+    border-left-width: 0;
+}
+
+/* The id outranks Calico's tint for pressed buttons. */
+.neco-arrange .neco-arrange-sides > button[aria-pressed='true']:not(#neco),
+.neco-arrange .neco-arrange-button.is-accent {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+.neco-arrange .neco-arrange-icon {
+    width: 34px;
+    padding: 0;
+}
+
+.neco-arrange-saved {
+    padding: 10px 0;
+}
+
+.neco-arrange-saved select {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.neco-arrange-foot > button {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.neco-arrange button:focus-visible,
+.neco-layout-notice button:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+
+.neco-layout-notice {
+    position: fixed;
+    z-index: calc(var(--sb-z-popout, 4000) + 20);
+    top: calc(var(--sb-topbar-layout-offset, 0px) + 12px);
+    right: calc(var(--neco-sidebar-offset-right, 0px) + 12px);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-sizing: border-box;
+    max-width: min(480px, calc(100vw - 24px));
+    padding: 10px 12px 10px 16px;
+    border: 1px solid var(--neco-border);
+    border-radius: 12px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--neco-canvas) 70%, transparent);
+}
+
+.neco-layout-notice button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+}
+
+/* The sidebar clips its contents, so its handle sits just inside the edge. */
+#neconyan-sidebar-resizer {
+    right: 0;
+    width: 6px;
+}
+
+#neconyan-sidebar-resizer::after {
+    inset: 0;
+}
+
+#neconyan-sidebar-menu + #neconyan-sidebar-toggle {
+    margin-left: -7px;
+}
+
+:root[data-neconyan-sidebar='closed'] :is(#neconyan-sidebar-menu, #neconyan-sidebar-resizer) {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    body.neconyan #neconyan-workspace-rail :is(#neconyan-sidebar-menu, #neconyan-sidebar-resizer) {
+        display: none;
+    }
+
+    /* Sidebar side: Right. The groups swap ends; the sidebar's contents are not mirrored. */
+    :root[data-neconyan-phone-sidebar-right] body.neconyan #sb-topbar-inner > .sb-topbar-group-right {
+        order: 0;
+    }
+
+    :root[data-neconyan-phone-sidebar-right] body.neconyan #sb-topbar-inner > .sb-topbar-brand {
+        order: 1;
+    }
+
+    :root[data-neconyan-phone-sidebar-right] body.neconyan #sb-topbar-inner > .sb-topbar-group-left {
+        order: 2;
+    }
+
+    :root[data-neconyan-phone-sidebar-right] body.neconyan #neconyan-workspace-rail {
+        right: 0;
+        left: auto;
+        border-right: 0;
+        border-left: 1px solid var(--neco-border);
+    }
+}
+
+@media (min-width: 769px) {
+    /* A finger on a header moves the window instead of the page. */
+    body.neconyan.movingUI :is(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header, .neconyan-rail-brand) {
+        touch-action: none;
+    }
+
+    :root[data-neconyan-sidebar-side='right'] body.neconyan.neconyan-rail-ready {
+        --neco-sidebar-offset: 0px;
+        --neco-sidebar-offset-right: var(--neco-sidebar-width);
+    }
+
+    /* Boxes & Kitties hides the sidebar at the table on a short landscape touch screen. */
+    @media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+        :root[data-neconyan-sidebar-side='right'] body.neconyan.neconyan-rail-ready.bk-at-table {
+            --neco-sidebar-offset-right: 0px;
+        }
+    }
+
+    /* Shell Styles load later and draw their own right-hand line, so this needs one more class. */
+    :root[data-neconyan-sidebar-side='right'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail.neconyan-workspace-rail {
+        inset: 0 0 0 auto;
+        border-right-width: 0;
+        border-left: 1px solid var(--neco-sidebar-line, var(--neco-border));
+    }
+
+    :root[data-sb-theme='clean-minimal'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--clean-line);
+    }
+
+    :root[data-sb-theme='cozy-warm'] #neconyan-workspace-rail {
+        --neco-sidebar-line: color-mix(in srgb, var(--cozy-amber) 30%, var(--neco-border));
+    }
+
+    :root[data-sb-theme='slate-flat'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--slate-border);
+    }
+
+    :root[data-sb-theme='sunken-reef'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--reef-filigree);
+    }
+
+    :root[data-sb-theme='windows-xp'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--xp-frame);
+    }
+
+    :root[data-sb-theme='starlight-conservatory'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--starlight-filigree);
+    }
+
+    :root[data-sb-theme='windows-aero'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--aero-edge);
+    }
+
+    :root[data-sb-theme='macos-minimal'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--mac-hairline);
+    }
+
+    :root[data-sb-theme='kittyless'] #neconyan-workspace-rail {
+        --neco-sidebar-line: var(--kittyless-line);
+    }
+
+    :root[data-neconyan-sidebar-side='right'][data-sb-theme='windows-98'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail.neconyan-workspace-rail {
+        border-left: 0;
+    }
+
+    :root[data-neconyan-sidebar-side='right'][data-sb-theme='windows-aero'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail {
+        box-shadow: inset 1px 0 0 rgb(0 0 0 / 0.2);
+    }
+
+    :root[data-neconyan-sidebar-side='right'] #neconyan-sidebar-resizer {
+        right: auto;
+        left: 0;
+    }
+
+    :root[data-neconyan-sidebar-side='right'][data-sb-theme='hypr-glow'] body.neconyan:not(.sbterm) #neconyan-workspace-rail.neconyan-workspace-rail {
+        inset: 8px 8px 8px auto;
+        border: 2px solid transparent;
+    }
+
+    :root[data-neconyan-sidebar-side='right'][data-neconyan-sidebar='closed'][data-sb-theme='hypr-glow'] body.neconyan:not(.sbterm) #neconyan-workspace-rail.neconyan-workspace-rail {
+        right: 4px;
+        left: auto;
+    }
+}
+
+/* A narrow docked Notebooks keeps its header buttons as icons; the names stay for screen readers. */
+@container notes (max-width: 430px) {
+    .notes-app[data-layout='beside'] .notes-header > .notes-button:not(.notes-window-menu) > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
+@container notes (max-width: 520px) {
+    .notes-app[data-layout='beside'] .notes-header:has(> .notes-back:not([hidden])) > .notes-button:not(.notes-window-menu) > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}

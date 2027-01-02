@@ -10,6 +10,7 @@ import { setUiVisibility } from '../../../ui-motion.js';
 import { accountStorage } from '../../../util/AccountStorage.js';
 import { escapeHtml } from '../../../utils.js';
 import { foldSearchText } from '../../../util/fuzzy-search.js';
+import { dockStorage, isDockLayoutArranged, registerDockWindow, sideWindowGivesWay } from '../../../window-docks.js';
 import { captureMessageTargetState, isMessageTargetCurrent } from '../agent-runner.js';
 import { getAgentResultModelName } from '../model-label.js';
 import { patchCompanionView, runCompanionViewAction } from './view-state.js';
@@ -103,6 +104,7 @@ const PANEL_HANDLE_HIDDEN_STORAGE_KEY = 'ica--tracker-panel-handle-hidden';
 // Which control opens the panel: the floating side button or a top bar button, never both.
 const PANEL_LAUNCHER_STORAGE_KEY = 'ica--tracker-panel-launcher';
 const PANEL_WIDTH_STORAGE_KEY = 'ica--tracker-panel-width';
+const PANEL_ID = 'ica--tracker-panel';
 const DEFAULT_PANEL_WIDTH = 420;
 const MIN_PANEL_WIDTH = 320;
 const MIN_CHAT_WIDTH = 360;
@@ -424,7 +426,10 @@ export function setCompanionPanelLauncher(launcher) {
 
 // The top bar button sits at the right end of the bar, so the panel slides in beside it.
 function getPanelEdge() {
+    const placed = dockStorage.read()?.[PANEL_ID]?.dock;
+    if (placed === 'left' || placed === 'right') return placed;
     const { edge } = (panelLauncher === 'handle' ? getStoredHandlePosition() : null) ?? { edge: 'right' };
+    if (placed === 'float') return edge === 'left' ? 'left' : 'right';
     return edge;
 }
 
@@ -442,9 +447,9 @@ function getLayoutViewportWidth() {
 
 function getCompanionReservedWidth() {
     const body = globalThis.document?.body;
-    const sidebar = body && typeof globalThis.getComputedStyle === 'function'
-        ? Number.parseFloat(globalThis.getComputedStyle(body).getPropertyValue('--neco-sidebar-offset')) || 0
-        : 0;
+    const style = body && typeof globalThis.getComputedStyle === 'function' ? globalThis.getComputedStyle(body) : null;
+    const sidebar = ['--neco-sidebar-offset', '--neco-sidebar-offset-right']
+        .reduce((total, name) => total + (Number.parseFloat(style?.getPropertyValue(name)) || 0), 0);
     const pinned = globalThis.document?.querySelector?.('#right-nav-panel.openDrawer.pinnedOpen:not(.sb-character-editor-fullscreen)');
     const pinnedWidth = pinned && typeof pinned.getBoundingClientRect === 'function'
         ? (pinned.getBoundingClientRect().width || 0)
@@ -508,6 +513,7 @@ export function syncCompanionPanelDock({ open = panelOpen, edge = getPanelEdge()
     if (!beside) {
         classList.toggle(COMPANION_RESIZING_CLASS, false);
     }
+    dockStorage.sync();
 
     const resizer = globalThis.document?.querySelector?.('#ica--tracker-panel .ica--tpanel-resizer');
     if (resizer && typeof resizer.setAttribute === 'function') {
@@ -651,8 +657,8 @@ function handleSideWorkspaceVisibilityChange() {
         return;
     }
     const classList = globalThis.document?.body?.classList;
-    const workspaceOpen = classList?.contains?.('neconyan-scratchpad-open')
-        || classList?.contains?.('neconyan-notes-open');
+    const workspaceOpen = [['neconyan-scratchpad-open', 'neconyan-scratchpad'], ['neconyan-notes-open', 'neconyan-notes']]
+        .some(([name, id]) => classList?.contains?.(name) && sideWindowGivesWay(PANEL_ID));
     if (workspaceOpen) {
         closeCompanionPanel();
     }
@@ -1439,6 +1445,7 @@ export function buildPanelHtml() {
                 <button type="button" class="ica--cdash-action${panelLocked ? ' is-active' : ''}" data-action="panel-lock" title="${panelLocked ? 'Unlock panel auto-close' : 'Keep panel open until unlocked'}" aria-label="${panelLocked ? 'Unlock panel' : 'Lock panel'}" aria-pressed="${panelLocked}"><i class="fa-solid ${panelLocked ? 'fa-lock' : 'fa-lock-open'}"></i></button>
                 ${panelLauncher === 'handle' ? '<button type="button" class="ica--cdash-action" data-action="panel-hide-handle" title="Hide the floating button" aria-label="Hide the floating button"><i class="fa-solid fa-eye-slash"></i></button>' : ''}
                 <button type="button" class="ica--cdash-action" data-action="panel-close" title="Close panel" aria-label="Close panel"><i class="fa-solid fa-xmark"></i></button>
+                <button type="button" class="ica--cdash-action neco-window-menu-button" data-action="panel-window-menu" title="${escapeHtml(t`Window options for ${t`Companions`}`)}" aria-label="${escapeHtml(t`Window options for ${t`Companions`}`)}" aria-haspopup="menu" aria-expanded="false"><i class="fa-solid fa-ellipsis-vertical"></i></button>
             </span>
         </div>
         <div class="ica--tpanel-tabs" role="tablist" aria-label="${escapeHtml(t`Companion panel views`)}">
@@ -3090,8 +3097,8 @@ export function openCompanionPanel() {
 
     // One side workspace shares the chat width. The panel opened last takes that space.
     if (!isPhonePanelLayout()) {
-        globalThis.NeconyanScratchpad?.hide?.();
-        globalThis.NeconyanNotes?.hide?.();
+        if (sideWindowGivesWay('neconyan-scratchpad')) globalThis.NeconyanScratchpad?.hide?.();
+        if (sideWindowGivesWay('neconyan-notes')) globalThis.NeconyanNotes?.hide?.();
     }
 
     const wasOpen = panelOpen;
@@ -3280,6 +3287,11 @@ async function handlePanelAction(event) {
 
     if (action === 'panel-lock') {
         setCompanionPanelLocked(!panelLocked);
+        return;
+    }
+
+    if (action === 'panel-window-menu') {
+        dockStorage.openMenu(PANEL_ID, button[0]);
         return;
     }
 
@@ -3882,7 +3894,7 @@ export function initCompanionPanel() {
     // or when the clicked control belonged to a popup or was detached by its own handler.
     // Clicks fired by code, such as the composer focus after a chat loads, are not taps.
     $(document).on('click', event => {
-        if (!panelOpen || panelLocked || panelResizeActive || Date.now() < suppressOutsideClickUntil || Date.now() - panelOpenedAt < 250) {
+        if (!panelOpen || panelLocked || panelResizeActive || isDockLayoutArranged() || Date.now() < suppressOutsideClickUntil || Date.now() - panelOpenedAt < 250) {
             return;
         }
         if (event.originalEvent?.isTrusted !== true) {
@@ -3894,7 +3906,7 @@ export function initCompanionPanel() {
         if (event.target?.isConnected === false) {
             return;
         }
-        if (event.target?.closest?.(`#ica--tracker-panel, #ica--tracker-panel-handle, #ica--cwin-layer, .ica--cwin, dialog.popup, .popup, .ica--textarea-fullscreen-overlay, #${TOPBAR_LAUNCHER_ID}`)) {
+        if (event.target?.closest?.(`#ica--tracker-panel, #ica--tracker-panel-handle, #ica--cwin-layer, .ica--cwin, dialog.popup, .popup, .neco-window-menu, .ica--textarea-fullscreen-overlay, #${TOPBAR_LAUNCHER_ID}`)) {
             return;
         }
         closeCompanionPanel();
@@ -3941,6 +3953,25 @@ export function initCompanionPanel() {
         }
     });
 
+    registerDockWindow({
+        id: PANEL_ID,
+        title: () => t`Companions`,
+        icon: 'fa-cat',
+        normalWidth: DEFAULT_PANEL_WIDTH,
+        defaultSide: () => (getPanelEdge() === 'left' ? 'left' : 'right'),
+        getElement: getCompanionPanelNode,
+        getWidth: () => panelWidth,
+        setWidth: width => {
+            panelWidth = width;
+            storePanelWidth(width);
+            syncCompanionPanelDock();
+        },
+        isOpen: () => panelOpen,
+        isBeside: () => !isPhonePanelLayout() && ['left', 'right'].includes(getPanelEdge()),
+        showBeside: () => {},
+        open: openCompanionPanel,
+        close: closeCompanionPanel,
+    });
     observeConversationModeState();
     // The story's handle must not cover Scratchpad messages, and one side workspace owns the width.
     document.addEventListener('neconyan:scratchpad-visibility', handleSideWorkspaceVisibilityChange);

@@ -48,6 +48,7 @@ import { accountStorage } from './util/AccountStorage.js';
 import { getCurrentUserHandle } from './user.js';
 import { kai_settings } from './kai-settings.js';
 import { matchGroupBarHotkey } from './group-chat-hotkeys.js';
+import { dockStorage, dockWindows } from './window-docks.js';
 
 const MOVING_UI_SHARED_KEYS = Object.freeze({
     'left-nav-panel': 'nav-panel-shared-size',
@@ -756,6 +757,8 @@ export function dragElement($elmnt) {
     // Event delegation keeps dynamically created header elements draggable.
     $(document).off('mousedown', headerSelector).on('mousedown', headerSelector, (e) => {
         if (!canUseMovingUI() || $elmnt.is('#right-nav-panel.pinnedOpen, #right-nav-panel.sb-character-editor-fullscreen')) return;
+        // window-docks-drag.js moves these, so they can also land on a side.
+        if (dockWindows.has(elmntName) && dockStorage.canFloat()) return;
         if ($(e.target).hasClass('drag-grabber')) {
             actionType = 'drag';
             isMouseDown = true;
@@ -767,6 +770,7 @@ export function dragElement($elmnt) {
 
     $elmnt.off('mousedown').on('mousedown', (e) => {
         if (!canUseMovingUI() || $elmnt.is('#right-nav-panel.pinnedOpen, #right-nav-panel.sb-character-editor-fullscreen')) return;
+        if (power_user.movingUIState[stateKey]?.dock) return;
         const rect = $elmnt[0].getBoundingClientRect();
         const resizeMargin = 16;
         const isNearRight = e.clientX > rect.right - resizeMargin;

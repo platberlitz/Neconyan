@@ -80,8 +80,9 @@ body.neconyan {
     /* The later stops take a lighter wash of the accent (set by power-user.js) when the picked colour would drown the charcoal label. */
     --neco-accent-gradient: linear-gradient(105deg, color-mix(in srgb, var(--neco-ginger) 14%, var(--neco-cream)), color-mix(in srgb, var(--neco-accent-pastel, var(--neco-ginger)) 40%, var(--neco-cream)) 55%, color-mix(in srgb, var(--neco-accent-secondary-pastel, var(--neco-accent-secondary)) 72%, var(--neco-cream)));
     --neco-action-gradient: var(--neco-accent-gradient);
-    --neco-sidebar-width: 244px;
+    --neco-sidebar-width: var(--neco-sidebar-open-width, 244px);
     --neco-sidebar-offset: 0px;
+    --neco-sidebar-offset-right: 0px;
     --neco-workspace-nav-width: 208px;
     --sb-radius-button: 6px;
     --sb-radius-sm: 4px;
@@ -356,7 +357,7 @@ body.neconyan .neconyan-rail-footer kbd {
 
 body.neconyan :is(.sb-shell-root, #right-nav-panel).openDrawer {
     position: fixed !important; top: var(--sb-topbar-layout-offset) !important; bottom: 0 !important;
-    left: var(--neco-sidebar-offset) !important; right: 0 !important;
+    left: var(--neco-sidebar-offset) !important; right: var(--neco-sidebar-offset-right) !important;
     width: auto !important; max-width: none !important; min-width: 0 !important;
     height: calc(100dvh - var(--sb-topbar-layout-offset)) !important;
     max-height: calc(100dvh - var(--sb-topbar-layout-offset)) !important;
@@ -806,10 +807,10 @@ body.neconyan #neconyan-tour-coachmark button:focus-visible { outline: 2px solid
     :root[data-neconyan-sidebar='closed'] #neconyan-workspace-rail :is(.neconyan-rail-advanced:has(> [id^='neconyan-rail-section-']:not([hidden]) > button:not([hidden])), [data-neconyan-mode-nav]:not([hidden]):has(> button:not([hidden])), .neconyan-rail-recent:has([data-neconyan-recent-list]:not([hidden]) > button)) { margin-top: 8px; }
     :root[data-neconyan-sidebar='closed'] #neconyan-workspace-rail .neconyan-rail-footer { margin-top: 8px; padding-top: 0; border-top: 0; }
     :root[data-neconyan-sidebar='closed'][data-sb-theme='hypr-glow'] body.neconyan:not(.sbterm) #neconyan-workspace-rail { --neco-rail-button: 32px; --neco-rail-lane: 36px; left: 4px; width: 44px; }
-    body.neconyan #top-bar { left: var(--neco-sidebar-offset) !important; right: 0 !important; width: calc(100% - var(--neco-sidebar-offset)) !important; max-width: none !important; padding-inline: 0; }
+    body.neconyan #top-bar { left: var(--neco-sidebar-offset) !important; right: var(--neco-sidebar-offset-right) !important; width: calc(100% - var(--neco-sidebar-offset) - var(--neco-sidebar-offset-right)) !important; max-width: none !important; padding-inline: 0; }
     body.neconyan #sb-topbar-stack { width: 100%; }
     body.neconyan #sheld {
-        position: fixed; inset: var(--sb-topbar-layout-offset) 0 0 var(--neco-sidebar-offset);
+        position: fixed; inset: var(--sb-topbar-layout-offset) var(--neco-sidebar-offset-right) 0 var(--neco-sidebar-offset);
         width: auto !important; max-width: none !important; height: auto !important; max-height: none !important;
         margin: 0 !important; transform: none !important;
     }
@@ -2024,7 +2025,7 @@ body.neconyan #right-nav-panel .sb-character-library-primary-actions > #characte
         border-left: 1px solid var(--neco-border) !important;
     }
     body.neconyan :where(#top-settings-holder):has(> * > #right-nav-panel.openDrawer.pinnedOpen:not(.sb-character-editor-fullscreen)) ~ #sheld {
-        right: min(400px, 38vw);
+        right: calc(min(400px, 38vw) + var(--neco-sidebar-offset-right));
         content-visibility: visible !important;
         clip-path: none;
         visibility: visible !important;

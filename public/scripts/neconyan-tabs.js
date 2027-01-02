@@ -20203,9 +20203,11 @@ function closeShell(shellKey) {
 }
 
 function closeWorkspace() {
-    closeShell('left');
-    closeShell('right');
-    closeCharacterPanelUnlessPinned();
+    // A page docked beside the chat stays, as the pinned Characters page does.
+    const docked = id => document.getElementById(id)?.hasAttribute('data-neco-dock');
+    if (!docked(getShellConfig('left').rootPanelId)) closeShell('left');
+    if (!docked(getShellConfig('right').rootPanelId)) closeShell('right');
+    if (!docked('right-nav-panel')) closeCharacterPanelUnlessPinned();
 }
 
 function buildShell(shellKey) {
@@ -21609,7 +21611,7 @@ function setNeconyanRailDrawerOpen(open, { restoreFocus = false } = {}) {
         setUiVisibility(rail, shouldOpen, visible => {
             document.body.classList.toggle('neconyan-rail-drawer-open', visible);
             rail.inert = mobile && !visible;
-        }, { animate: mobile, edge: 'left' });
+        }, { animate: mobile, edge: document.documentElement.hasAttribute('data-neconyan-phone-sidebar-right') ? 'right' : 'left' });
         if (mobile) {
             rail.setAttribute('aria-hidden', String(!shouldOpen));
         } else {

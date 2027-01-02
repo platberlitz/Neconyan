@@ -16,7 +16,7 @@ function runtime(overrides = {}, functions = ['loadNotebooks', 'selectNotebook',
     const app = { state: { open: true, account: 'owner', notebookId: 'old', notebookSelectionVersion: 0, treeRequestVersion: 0,
         notebookListVersion: 0, notebookListAppliedVersion: 0,
         notebooks, dirty: false, note: null, folder: null, list: { offset: 0 }, search: null, searchQuery: '' } };
-    const context = vm.createContext({ app, request: jest.fn(), failed: () => false, flushSave: async () => {}, forgetNotebook: () => {},
+    const context = vm.createContext({ app, sideWindowGivesWay: () => true, request: jest.fn(), failed: () => false, flushSave: async () => {}, forgetNotebook: () => {},
         writePrefs: jest.fn(), renderEditor: jest.fn(), renderNav: jest.fn(), refreshTree: async () => {},
         refreshTreeSoon: () => {}, ...overrides });
     vm.runInContext(functionSource('notebookCanvasCanLeave') + '\n' + functions.map(functionSource).join('\n'), context);

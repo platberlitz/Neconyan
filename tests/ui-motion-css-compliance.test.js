@@ -24,6 +24,10 @@ const stylesheets = [
         url: new URL('../public/css/neconyan-menus.css', import.meta.url),
     },
     {
+        name: 'window docks',
+        url: new URL('../public/css/neconyan-window-docks.css', import.meta.url),
+    },
+    {
         name: 'help guide',
         url: new URL('../public/css/neconyan-help.css', import.meta.url),
     },

@@ -1,0 +1,1 @@
+Every window can now be collapsed, resized and moved: use its three-dot menu or drag its header to put the sidebar, **Scratchpad**, **Notebooks**, **Companions**, pop-outs and full pages on the left or right or let them float, and use **Arrange windows** to see or reset the lot; phones get a **Sidebar side** setting.

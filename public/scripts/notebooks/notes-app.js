@@ -5,6 +5,8 @@ import { formatInterfaceCount } from '../localization-format.js';
 import { getCurrentUserHandle } from '../user.js';
 import { accountStorage } from '../util/AccountStorage.js';
 import { loadStylesheetAsync } from '../dynamic-styles.js';
+import { registerDockWindow, sideWindowGivesWay } from '../window-docks.js';
+import { createWindowMenuButton, describeDockWindow } from '../window-docks-ui.js';
 import { getAssistantGender, getAssistantIconSrc } from '../neconyan-assistant-art.js';
 import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 import { attachmentUrl, newOperationId, notesRequest, subscribeNotes } from './api.js';
@@ -34,6 +36,7 @@ const STATUS_TEXT = Object.freeze({
 });
 
 const lf = text => String(text ?? '').replace(/\r\n?/g, '\n');
+const DEFAULT_WIDTH = 440;
 const isPhone = () => globalThis.matchMedia?.(PHONE_QUERY).matches === true;
 const toast = (kind, message) => globalThis.toastr?.[kind]?.(message);
 
@@ -249,15 +252,20 @@ function buildRoot() {
     elements.back = button('Back', () => void goBack(), { icon: 'fa-arrow-left', className: 'notes-back', title: 'Back to the previous note' });
     elements.back.setAttribute('aria-label', 'Back');
     elements.layoutButton = button('Beside chat', () => setLayout(state.layout === 'beside' ? 'full' : 'beside'), { icon: 'fa-table-columns', className: 'notes-layout-toggle' });
-    elements.close = button('Back to chat', () => hide(), { icon: 'fa-comments', className: 'notes-close' });
+    elements.close = button('Back to chat', () => hide(), { icon: 'fa-comments', className: 'notes-close', title: 'Back to chat' });
     elements.resizer = h('div', { class: 'notes-resizer', role: 'separator', 'aria-orientation': 'vertical', tabindex: '0',
-        'aria-label': 'Resize notes panel', onpointerdown: startResize, onkeydown: resizeByKey });
+        'aria-label': 'Resize notes panel', onpointerdown: startResize, onkeydown: resizeByKey, ondblclick: () => setWidth(DEFAULT_WIDTH) });
+    elements.windowMenu = createWindowMenuButton({
+        className: 'menu_button notes-button notes-window-menu',
+        name: t`Notebooks`,
+        describe: () => describeDockWindow('neconyan-notes'),
+    });
     elements.intro = h('div', { id: 'notes-mobile-help', class: 'notes-intro', hidden: true });
     elements.help = mobileDisclosure('Help', elements.intro, '');
     elements.header = h('header', { class: 'notes-header' },
         h('h2', { class: 'notes-heading' }, h('i', { class: 'fa-solid fa-book-open', 'aria-hidden': 'true' }), h('span', { text: 'Notebooks' })),
         elements.back, h('span', { class: 'notes-spacer' }),
-        elements.layoutButton, elements.help, elements.close);
+        elements.layoutButton, elements.help, elements.close, elements.windowMenu);
     elements.root = h('section', { id: 'neconyan-notes', class: 'notes-app', 'aria-label': 'Notebooks', 'data-layout': '', hidden: true, onkeydown: onNotesKeydown },
         elements.resizer, elements.header, elements.intro, elements.paneTabs,
         h('div', { class: 'notes-columns' }, elements.nav, elements.editorPane, elements.details));
@@ -267,6 +275,24 @@ function buildRoot() {
         if (state.open) renderNav();
     });
     state.built = true;
+    registerDockWindow({
+        id: 'neconyan-notes',
+        title: () => t`Notebooks`,
+        icon: 'fa-note-sticky',
+        normalWidth: DEFAULT_WIDTH,
+        defaultSide: () => 'right',
+        getElement: () => elements.root,
+        getWidth: () => Number(readPrefs().width) || DEFAULT_WIDTH,
+        setWidth,
+        isOpen: () => state.open,
+        isBeside: () => !isPhone() && state.layout === 'beside' && !state.writingFullscreen,
+        showBeside: () => {
+            setWritingFullscreen(false);
+            setLayout('beside');
+        },
+        open: () => openNotes(),
+        close: hideNotes,
+    });
 }
 
 /** Miso's guided tour lives in the shared tool-tour module; Notes only hosts its introduction strip. */
@@ -323,14 +349,16 @@ function applyLayout() {
     document.body.classList.toggle('neconyan-notes-beside', state.open && beside);
     document.body.classList.toggle('neconyan-notes-open', state.open);
     elements.layoutButton.hidden = phone;
+    elements.windowMenu.hidden = phone;
     const label = elements.layoutButton.querySelector('span');
     if (label) label.textContent = state.layout === 'beside' ? 'Full width' : 'Beside chat';
     elements.layoutButton.setAttribute('aria-label', state.layout === 'beside' ? translate('Show notes at full width') : translate('Show notes beside the chat'));
+    elements.layoutButton.title = elements.layoutButton.getAttribute('aria-label');
     elements.resizer.hidden = !beside;
     elements.paneTabs.hidden = !(phone || beside);
     elements.back.hidden = state.back.length === 0;
     renderPaneTabs();
-    const width = Number(readPrefs().width) || 440;
+    const width = Number(readPrefs().width) || DEFAULT_WIDTH;
     document.body.style.setProperty('--neco-notes-beside-width', `${clampWidth(width)}px`);
     document.dispatchEvent(new Event('neconyan:notes-visibility'));
 }
@@ -467,6 +495,11 @@ async function discussInScratchpad() {
     }
 }
 
+function setWidth(width) {
+    writePrefs({ width });
+    applyLayout();
+}
+
 function clampWidth(width) {
     return Math.max(320, Math.min(width, Math.max(320, (globalThis.innerWidth || 1280) - 360)));
 }
@@ -482,15 +515,16 @@ function startResize(event) {
     event.preventDefault();
     const target = event.currentTarget;
     target.setPointerCapture?.(event.pointerId);
+    const rightEdge = app.elements.root.getBoundingClientRect().right;
     const move = moveEvent => {
-        const width = clampWidth((globalThis.innerWidth || 1280) - moveEvent.clientX);
+        const width = clampWidth(rightEdge - moveEvent.clientX);
         document.body.style.setProperty('--neco-notes-beside-width', `${width}px`);
     };
     const end = endEvent => {
         target.removeEventListener('pointermove', move);
         target.removeEventListener('pointerup', end);
         target.removeEventListener('pointercancel', end);
-        writePrefs({ width: clampWidth((globalThis.innerWidth || 1280) - endEvent.clientX) });
+        writePrefs({ width: clampWidth(rightEdge - endEvent.clientX) });
     };
     target.addEventListener('pointermove', move);
     target.addEventListener('pointerup', end);
@@ -500,7 +534,7 @@ function startResize(event) {
 function resizeByKey(event) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    const width = clampWidth((Number(readPrefs().width) || 440) + (event.key === 'ArrowLeft' ? 32 : -32));
+    const width = clampWidth((Number(readPrefs().width) || DEFAULT_WIDTH) + (event.key === 'ArrowLeft' ? 32 : -32));
     writePrefs({ width });
     document.body.style.setProperty('--neco-notes-beside-width', `${width}px`);
 }
@@ -524,7 +558,7 @@ export async function openNotes(options = {}) {
     if (!state.open) state.layout = options.layout ?? (prefs.layout === 'beside' ? 'beside' : 'full');
     if (options.layout) state.layout = options.layout;
     state.open = true;
-    globalThis.NeconyanScratchpad?.hide?.();
+    if (sideWindowGivesWay('neconyan-scratchpad')) globalThis.NeconyanScratchpad?.hide?.();
     app.elements.root.hidden = false;
     if (isPhone()) globalThis.NeconyanShell?.closeWorkspace?.();
     if (!state.unsubscribe) state.unsubscribe = subscribeNotes(onRemoteChange);

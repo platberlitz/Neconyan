@@ -16,7 +16,7 @@ describe('Neconyan workspace frame', () => {
         expect(cssSource).toContain('--neco-workspace-nav-width: 208px;');
         // The old fixed inspector width, not the unrelated 520px tour coachmark cap.
         expect(cssSource).not.toContain('width: 520px');
-        expect(cssSource).toContain('left: var(--neco-sidebar-offset) !important; right: 0 !important;');
+        expect(cssSource).toContain('left: var(--neco-sidebar-offset) !important; right: var(--neco-sidebar-offset-right) !important;');
         expect(cssSource).toContain('width: auto !important; max-width: none !important;');
         expect(cssSource).toContain('body.neconyan :where(#top-settings-holder):has(> * > :is(.sb-shell-root, #right-nav-panel).openDrawer:where(:not([data-ui-closing]))) ~ #sheld');
         expect(cssSource).toContain('content-visibility: hidden !important; clip-path: inset(100%);');
