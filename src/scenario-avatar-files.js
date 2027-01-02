@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
+import { writeFileAtomicSync } from './atomic-file.js';
 import { clientRelativePath, ensureDirectory, isPathUnderParent } from './util.js';
 import { readRoleplayFile } from './roleplay-store.js';
 import {

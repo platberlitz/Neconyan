@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import storage from 'node-persist';
 
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { getConfigValue } from '../util.js';
 import { toKey, isAcceptablePasswordInput, verifyPasswordHash } from '../users.js';
 

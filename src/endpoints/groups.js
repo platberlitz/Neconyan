@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { getGroupActivationStrategy, getGroupDirectorTimeoutSeconds } from '../../public/scripts/group-chat-scene.js';
 import { sanitizeGroupOpening, sanitizeMemberChattiness } from '../../public/scripts/group-chat-options.js';
 

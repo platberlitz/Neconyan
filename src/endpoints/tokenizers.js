@@ -8,12 +8,12 @@ import { promisify } from 'node:util';
 
 import express from 'express';
 import fetch from 'node-fetch';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
 import { Tokenizer } from '@agnai/web-tokenizers';
 import { SentencePieceProcessor } from '@agnai/sentencepiece-js';
 import tiktoken from 'tiktoken';
 
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { convertClaudePrompt } from '../prompt-converters.js';
 import { createTextTokenCache } from '../generation/token-count-cache.js';
 import { TEXTGEN_TYPES } from '../constants.js';

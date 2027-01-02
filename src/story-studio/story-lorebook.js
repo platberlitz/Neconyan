@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { deleteAuthoringFileLocked, readAuthoringFileLocked, writeAuthoringFileLocked } from '../authoring-store.js';
 import { StoryStudioError } from './errors.js';
 import { isOwnLorebook } from './manuscripts.js';

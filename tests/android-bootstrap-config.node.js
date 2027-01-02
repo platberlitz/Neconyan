@@ -131,7 +131,7 @@ test('real Android bootstrap keeps explicit wildcard and preferences across ordi
         for (const file of ['android/server-bootstrap.mjs', 'android/bootstrap-config.mjs', 'android/file-stats.mjs']) {
             fs.copyFileSync(path.join(root, file), path.join(directory, path.basename(file)));
         }
-        for (const file of ['android-config-policy.js', 'server-events.js', 'android-wake.js', 'startup-note.js']) {
+        for (const file of ['atomic-file.js', 'android-config-policy.js', 'server-events.js', 'android-wake.js', 'startup-note.js']) {
             fs.copyFileSync(path.join(root, 'src', file), path.join(directory, 'src', file));
         }
         // The policy's refusal sentences use the two caption helpers the packaged payload ships under public/.

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express from 'express';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { isPathUnderParent } from '../util.js';
 import { StoryStudioError } from '../story-studio/errors.js';
 import { assertIdeasFit, emptyIdeas, IDEA_LIMITS, ideasAreValid } from '../story-studio/idea-limits.js';

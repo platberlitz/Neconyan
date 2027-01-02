@@ -4,8 +4,8 @@ import fs from 'node:fs';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
-import { sync as writeFileSyncAtomic } from 'write-file-atomic';
 
+import { writeFileAtomicSync as writeFileSyncAtomic } from '../atomic-file.js';
 import { validateAssetFileName } from './assets.js';
 import { clientRelativePath, isPathUnderParent } from '../util.js';
 import { uiText } from '../../public/scripts/ui-text.js';

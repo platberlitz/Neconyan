@@ -1,10 +1,10 @@
 import fs from 'node:fs';
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { registerMemoryReclaimer } from '../memory-pressure.js';
 import { isConstrainedMobileRuntime } from '../runtime.js';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import sanitize from 'sanitize-filename';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { acquireChatFileLock, withChatFileLocks } from '../chat-file-lock.js';
 import { readChatJsonlStrict } from '../chat-recovery.js';
 import { readAllItems } from '../litterbox/store.js';

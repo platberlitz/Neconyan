@@ -11,10 +11,10 @@ import storage from 'node-persist';
 import express from 'express';
 import mime from 'mime-types';
 import _ from 'lodash';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import sanitize from 'sanitize-filename';
 import ipMatching from 'ip-matching';
 
+import { writeFileAtomicSync } from './atomic-file.js';
 import { USER_DIRECTORY_TEMPLATE, DEFAULT_USER, PUBLIC_DIRECTORIES, SETTINGS_FILE, UPLOADS_DIRECTORY } from './constants.js';
 import { getConfigValue, color, delay, invalidateFirefoxCache, isPathUnderParent, recoverFileWriteSync, setPermissionsSync } from './util.js';
 import { getContentOfType } from './endpoints/content-manager.js';
@@ -458,6 +458,7 @@ export async function migrateSystemPrompts() {
             const defaultPrompts = await getDefaultSystemPrompts();
             const instucts = fs.readdirSync(directory.instruct);
             let migratedPrompts = [];
+            const migratedInstructs = [];
             for (const instruct of instucts) {
                 const instructPath = path.join(directory.instruct, instruct);
                 const sysPromptPath = path.join(directory.sysprompt, instruct);
@@ -469,7 +470,7 @@ export async function migrateSystemPrompts() {
                         const syspromptData = { name: instructData.name, content: instructData.system_prompt };
                         migratedPrompts.push(syspromptData);
                         delete instructData.system_prompt;
-                        writeFileAtomicSync(instructPath, JSON.stringify(instructData, null, 4));
+                        migratedInstructs.push({ instructPath, instructData });
                     }
                 }
             }
@@ -482,6 +483,10 @@ export async function migrateSystemPrompts() {
                 const syspromptPath = path.join(directory.sysprompt, `${sysPromptData.name}.json`);
                 writeFileAtomicSync(syspromptPath, JSON.stringify(sysPromptData, null, 4));
                 console.log(`Migrated system prompt ${sysPromptData.name} for ${directory.root.split(path.sep).pop()}`);
+            }
+            // Prompts leave the instruct files only after they are saved, so a migration that stops halfway can run again.
+            for (const { instructPath, instructData } of migratedInstructs) {
+                writeFileAtomicSync(instructPath, JSON.stringify(instructData, null, 4));
             }
             writeFileAtomicSync(migrateMarker, '');
         } catch (error) {

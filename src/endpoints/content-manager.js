@@ -7,8 +7,8 @@ import { createHash } from 'node:crypto';
 
 import express from 'express';
 import sanitize from 'sanitize-filename';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
+import { writeFileAtomicSync } from '../atomic-file.js';
 import { getConfigValue, color, recoverFileWriteSync, setPermissionsSync, isValidUrl } from '../util.js';
 import { read as readCharacterCard, write } from '../character-card-parser.js';
 import { serverDirectory } from '../server-directory.js';

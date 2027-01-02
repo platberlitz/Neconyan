@@ -265,6 +265,7 @@ test('H10 Android: a 1.5.7 saved config passes through the real bootstrap untouc
         ['src/server-events.js', 'src/server-events.js'],
         ['src/android-wake.js', 'src/android-wake.js'],
         ['src/startup-note.js', 'src/startup-note.js'],
+        ['src/atomic-file.js', 'src/atomic-file.js'],
     ]);
     fs.writeFileSync(path.join(directory, 'src/crash-diagnostics.js'), 'export function initialiseCrashDiagnostics() {} export function installCrashHandlers() {}');
     const configPath = path.join(state, 'android-config.yaml');
@@ -288,6 +289,7 @@ test('H11 iPhone: a 1.5.7 saved config passes through the real bootstrap untouch
         ['android/bootstrap-config.mjs', 'bootstrap-config.mjs'],
         ['src/android-wake.js', 'src/android-wake.js'],
         ['src/startup-note.js', 'src/startup-note.js'],
+        ['src/atomic-file.js', 'src/atomic-file.js'],
         ['src/server-events.js', 'src/server-events.js'],
     ]);
     const configPath = path.join(state, 'ios-config.yaml');

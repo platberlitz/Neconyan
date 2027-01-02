@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import Handlebars from 'handlebars';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 
+import { writeFileAtomicSync } from './atomic-file.js';
 import { serverDirectory } from './server-directory.js';
 import { setPermissionsSync } from './util.js';
 import { chooseRequestLocale, getPageTranslations, renderPageTemplate } from './page-translations.js';

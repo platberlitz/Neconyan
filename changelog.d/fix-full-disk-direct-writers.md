@@ -1,0 +1,1 @@
+Your **Meownuscript** stories and **Mewmory** memories no longer get cut off when the disk is nearly full. If a save doesn't fit, it fails and the copy you already had stays as it was. The same goes for uploads, character card pictures and sign-ins.
