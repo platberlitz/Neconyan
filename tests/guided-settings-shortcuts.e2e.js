@@ -40,7 +40,7 @@ for (const phone of [true, false]) {
         test('the wand menu opens the settings and keeps the draft', async ({ page }) => {
             await page.locator('#send_textarea').fill('An unsent line');
             await press(page.locator('#extensionsMenuButton'));
-            await press(page.locator('#extensionsMenu').getByRole('button', { name: 'Guided Generations settings' }));
+            await press(page.locator('#extensionsMenu > div').filter({ hasText: 'Guided Generations settings' }));
             await expectSettingsOpen(page);
             await expect(page.locator('#extensionsMenu')).toBeHidden();
             await expect(page.locator('#send_textarea')).toHaveValue('An unsent line');
@@ -68,13 +68,13 @@ for (const phone of [true, false]) {
                 await expect(gear).toBeVisible();
                 expect(await gear.evaluate(element => element.nextElementSibling)).toBeNull();
                 const row = page.locator('#gg-action-button-container');
-                const height = await row.evaluate(element => element.offsetHeight);
                 await row.evaluate(element => {
+                    const first = document.querySelector('.gg-regular-buttons-container').firstElementChild.getBoundingClientRect();
                     const last = document.getElementById('gg_response_button').getBoundingClientRect();
-                    element.style.width = `${Math.ceil(last.right - element.getBoundingClientRect().left) + 4}px`;
+                    element.style.width = `${Math.ceil(last.right - first.left) + 12}px`;
                 });
                 await expect(gear).toBeHidden();
-                expect(await row.evaluate(element => element.offsetHeight)).toBe(height);
+                expect(await page.locator('.gg-regular-buttons-container > :not([hidden])').evaluateAll(buttons => new Set(buttons.map(button => button.offsetTop)).size)).toBe(1);
                 await row.evaluate(element => { element.style.width = ''; });
                 await expect(gear).toBeVisible();
 
