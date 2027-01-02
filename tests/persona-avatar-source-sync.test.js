@@ -101,6 +101,7 @@ function loadPersonaAvatarHelpers({ mobile, messages, fetchMock = jest.fn(async 
         'initialUserAvatar',
         'forgetThumbnailVersion',
         'withThumbnailVersion',
+        'withoutThumbnailVersion',
         `let user_avatar = initialUserAvatar;\n${body}`,
     );
 
@@ -126,6 +127,7 @@ function loadPersonaAvatarHelpers({ mobile, messages, fetchMock = jest.fn(async 
         'First.png',
         thumbnailVersions.forgetThumbnailVersion,
         thumbnailVersions.withThumbnailVersion,
+        thumbnailVersions.withoutThumbnailVersion,
     );
 }
 

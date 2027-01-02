@@ -51,17 +51,20 @@ export function hasThumbnailVersion(type, file) {
  * Adds the label to an address that is only drawn. An address that is saved, such as `force_avatar`, must stay without one.
  * @param {'avatar'|'persona'|'bg'} type Kind of picture
  * @param {string} file File name
- * @param {string} url Thumbnail address
+ * @param {string} url Address of the thumbnail or of the full picture
  * @returns {string} Address to draw
  */
 export function withThumbnailVersion(type, file, url) {
-    const version = versions.get(keyOf(type, file));
-    return version ? `${url}&v=${encodeURIComponent(version)}` : url;
+    const key = keyOf(type, file);
+    // An open page draws an address it already holds without asking again, so a replaced picture needs a new address
+    // even before its label arrives. The server never issues this stand-in and has it checked every time.
+    const version = versions.get(key) ?? (forgotten.has(key) ? `r${forgotten.get(key)}` : null);
+    return version ? `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(version)}` : url;
 }
 
 /** Removes the label again, for addresses handed to extensions that may save them. */
 export function withoutThumbnailVersion(url) {
-    return url.replace(/&v=[^&]*$/, '');
+    return url.replace(/[?&]v=[^&]*$/, '');
 }
 
 /**

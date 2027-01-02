@@ -7652,7 +7652,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
     let avatarImg = withThumbnailVersion('persona', user_avatar, getThumbnailUrl('persona', user_avatar));
     // Neconyan: Add mobile thumbnail tracking for viewport-aware avatar rendering (mobile performance).
     let mobileAvatarImg = withThumbnailVersion('persona', user_avatar, getMobileThumbnailUrl('persona', user_avatar));
-    let originalAvatarImg = getFullAvatarUrl('persona', user_avatar);
+    let originalAvatarImg = withThumbnailVersion('persona', user_avatar, getFullAvatarUrl('persona', user_avatar));
 
     //for non-user messages
     if (!mes.is_user) {
@@ -7667,7 +7667,7 @@ export function updateMessageElement(mes, { messageId = chat.length - 1, message
             avatarImg = withThumbnailVersion('avatar', characters[this_chid].avatar, getThumbnailUrl('avatar', characters[this_chid].avatar));
             // Neconyan: Mobile thumbnail for character avatars reduces payload on mobile devices.
             mobileAvatarImg = withThumbnailVersion('avatar', characters[this_chid].avatar, getMobileThumbnailUrl('avatar', characters[this_chid].avatar));
-            originalAvatarImg = getFullAvatarUrl('avatar', characters[this_chid].avatar);
+            originalAvatarImg = withThumbnailVersion('avatar', characters[this_chid].avatar, getFullAvatarUrl('avatar', characters[this_chid].avatar));
         } else {
             avatarImg = default_avatar;
             mobileAvatarImg = default_avatar;
@@ -15620,7 +15620,7 @@ function getAvatarRenderSources(rawSrc) {
         return {
             desktop: withThumbnailVersion(avatar.type, avatar.file, getThumbnailUrl(avatar.type, avatar.file)),
             mobile: withThumbnailVersion(avatar.type, avatar.file, getMobileThumbnailUrl(avatar.type, avatar.file)),
-            original: avatar.original,
+            original: withThumbnailVersion(avatar.type, avatar.file, avatar.original),
         };
     }
 

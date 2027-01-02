@@ -21,6 +21,24 @@ describe('thumbnail labels', () => {
         expect(() => labels.rememberThumbnailVersions('avatar', undefined, 0)).not.toThrow();
     });
 
+    test('labels the full picture too, which a desktop chat draws', () => {
+        labels.rememberThumbnailVersions('avatar', { 'a.png': 'one' }, labels.beginThumbnailVersions());
+        expect(labels.withThumbnailVersion('avatar', 'a.png', '/characters/a.png')).toBe('/characters/a.png?v=one');
+        expect(labels.withoutThumbnailVersion('/characters/a.png?v=one')).toBe('/characters/a.png');
+    });
+
+    test('a replaced picture gets a new address before its label is known', () => {
+        labels.rememberThumbnailVersions('avatar', { 'a.png': 'one' }, labels.beginThumbnailVersions());
+        const drawn = ['/characters/a.png', labels.withThumbnailVersion('avatar', 'a.png', '/characters/a.png')];
+        for (let replaced = 0; replaced < 2; replaced++) {
+            labels.forgetThumbnailVersion('avatar', 'a.png');
+            const address = labels.withThumbnailVersion('avatar', 'a.png', '/characters/a.png');
+            expect(drawn).not.toContain(address);
+            expect(labels.hasThumbnailVersion('avatar', 'a.png')).toBe(false);
+            drawn.push(address);
+        }
+    });
+
     test('a list asked for before a replacement cannot bring the old picture back', () => {
         const before = labels.beginThumbnailVersions();
         labels.forgetThumbnailVersion('avatar', 'a.png');

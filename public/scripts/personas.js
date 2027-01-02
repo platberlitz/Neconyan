@@ -28,7 +28,7 @@ import {
     setUserName,
     this_chid,
 } from '../script.js';
-import { beginThumbnailVersions, forgetThumbnailVersion, hasThumbnailVersion, rememberThumbnailVersions, withThumbnailVersion } from './thumbnail-versions.js';
+import { beginThumbnailVersions, forgetThumbnailVersion, hasThumbnailVersion, rememberThumbnailVersions, withThumbnailVersion, withoutThumbnailVersion } from './thumbnail-versions.js';
 import { power_user } from './power-user.js';
 import { getTokenCountAsync } from './tokenizers.js';
 import {
@@ -175,7 +175,7 @@ function getPersonaAvatarSources(avatarId, cacheBust = false) {
     const desktopThumbnail = label(getThumbnailUrl('persona', avatarId, cacheBust));
     const mobileThumbnail = label(getMobileThumbnailUrl('persona', avatarId, cacheBust));
     const originalAvatar = getUserAvatar(avatarId);
-    const original = cacheBust ? `${originalAvatar}?t=${Date.now()}` : originalAvatar;
+    const original = cacheBust ? `${originalAvatar}?t=${Date.now()}` : label(originalAvatar);
     const mobile = isMobile();
 
     return {
@@ -487,11 +487,9 @@ function reloadPersonaAvatar(avatarId, cacheBust = false) {
 export async function refreshPersonaAvatar(avatarId) {
     forgetThumbnailVersion('persona', avatarId);
     const sources = getPersonaAvatarSources(avatarId);
-    await Promise.all([
-        fetch(sources.desktopThumbnail, { method: 'GET', cache: 'reload' }),
-        fetch(sources.mobileThumbnail, { method: 'GET', cache: 'reload' }),
-        fetch(sources.original, { method: 'GET', cache: 'reload' }),
-    ]);
+    // Extensions and saved chats use the plain addresses, so those are the copies to renew.
+    await Promise.all([sources.desktopThumbnail, sources.mobileThumbnail, sources.original]
+        .map(url => fetch(withoutThumbnailVersion(url), { method: 'GET', cache: 'reload' })));
 
     reloadPersonaAvatar(avatarId, true);
     if (avatarId === user_avatar) {

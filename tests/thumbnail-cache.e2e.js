@@ -2,7 +2,7 @@
 // Replacing a picture shows the new one at once, after a reload and in a second browser,
 // while pictures that did not change come from the browser's own copy.
 import zlib from 'node:zlib';
-import { expect } from '@playwright/test';
+import { devices, expect } from '@playwright/test';
 import { test, waitForAgentsFirstStart } from './neconyan-conversation-durable-fixture.js';
 
 const PERSONA = 'cache-persona.png';
@@ -99,15 +99,39 @@ async function openChat(page, avatar) {
 
 async function confirmCrop(page) {
     const popup = page.locator('dialog.popup[open]').filter({ has: page.locator('.cropper-container') });
+    const settings = settingsQuestion(page);
+    // The settings question can open above or below the crop window. Press whichever is on top, as a person would.
+    await page.removeLocatorHandler(settings);
     await expect(popup.locator('.cropper-crop-box')).toBeVisible();
-    await popup.locator('.popup-button-ok').click();
-    await expect(popup).toHaveCount(0);
+    await expect(async () => {
+        for (const button of [popup.locator('.popup-button-ok'), settings.getByText('Keep editing', { exact: true })]) {
+            if (await button.isVisible()) await button.click({ timeout: 1000 }).catch(() => {});
+        }
+        await expect(popup).toHaveCount(0, { timeout: 1000 });
+    }).toPass({ timeout: 20000 });
+    await keepEditing(page);
 }
+
+const settingsQuestion = page => page.locator('dialog.popup[open]').filter({ hasText: 'Settings changed on another device' });
+
+// Two open browsers both save settings, so the app rightly asks; keep working as a person would.
+const keepEditing = page => page.addLocatorHandler(settingsQuestion(page),
+    question => question.getByText('Keep editing', { exact: true }).click());
+
+// What the chat draws: its address, the label in it and whether the server was asked.
+const chatPicture = (page, avatar) => page.evaluate(avatar => {
+    const image = [...document.querySelectorAll('#chat .mes .avatar img')]
+        .find(({ src }) => decodeURIComponent(src).includes(avatar));
+    const entry = image && window.performance.getEntriesByName(image.src).at(-1);
+    return { address: image?.src ?? null, label: image ? new window.URL(image.src).searchParams.get('v') : null,
+        from: !entry ? 'the open page' : entry.transferSize ? 'the server' : 'the browser cache' };
+}, avatar);
 
 for (const phone of [true, false]) {
     test(`replaced pictures show at once, after a reload and in a second browser on ${phone ? 'phone' : 'desktop'}`, async ({ app, browser }) => {
         test.setTimeout(240000);
-        const account = await app.account({ phone, seedConversation: false });
+        const userAgent = devices[phone ? 'Pixel 7' : 'Desktop Chrome'].userAgent;
+        const account = await app.account({ phone, seedConversation: false, contextOptions: { userAgent } });
         const upload = async (route, multipart) => {
             const response = await account.context.request.post(route, { headers: account.headers, multipart });
             expect(response.ok(), `${route}: ${await response.text()}`).toBe(true);
@@ -122,9 +146,7 @@ for (const phone of [true, false]) {
             const page = await context.newPage();
             page.setDefaultTimeout(20000);
             page.on('pageerror', error => errors.push(error.message));
-            // Two open browsers both save settings, so the app rightly asks; keep working as a person would.
-            await page.addLocatorHandler(page.locator('dialog.popup[open]').filter({ hasText: 'Settings changed on another device' }),
-                question => question.getByText('Keep editing', { exact: true }).click());
+            await keepEditing(page);
             await page.addInitScript(() => {
                 window.addEventListener('neconyan:ready', () => { window.thumbnailCacheReady = true; }, { once: true });
                 window.performance.setResourceTimingBufferSize(5000);
@@ -136,7 +158,7 @@ for (const phone of [true, false]) {
         const first = await visit(account.context);
         await waitForAgentsFirstStart(first);
         const other = await browser.newContext({ baseURL: app.url, serviceWorkers: 'block', reducedMotion: 'reduce',
-            viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 }, hasTouch: phone, isMobile: phone });
+            viewport: phone ? { width: 393, height: 852 } : { width: 1280, height: 900 }, hasTouch: phone, isMobile: phone, userAgent });
         try {
             const { token } = await (await other.request.get('/csrf-token')).json();
             const login = await other.request.post('/api/users/login', { headers: { 'X-CSRF-Token': token }, data: { handle: 'default-user', password: '' } });
@@ -155,6 +177,8 @@ for (const phone of [true, false]) {
                 await shows(first, account.avatar, 'red', 'The editor shows the new picture at once');
                 await first.evaluate(() => window.NeconyanShell.closeCharacters());
                 await shows(first, account.avatar, 'red', 'The chat shows the new picture at once', '#chat');
+                await first.evaluate(() => window.SillyTavern.getContext().reloadCurrentChat());
+                await shows(first, account.avatar, 'red', 'The chat keeps the new picture when it is drawn again', '#chat');
 
                 // Coming back to a page that stayed open asks for the current versions; the next drawing uses them.
                 // An open page asks for new labels at most every 30 seconds, so the person comes back a little later than that.
@@ -164,11 +188,15 @@ for (const phone of [true, false]) {
                 });
                 const versions = second.waitForResponse(response => response.url().endsWith('/thumbnail/versions'));
                 await second.evaluate(() => window.dispatchEvent(new window.Event('focus')));
-                expect((await versions).ok()).toBe(true);
+                const answer = await versions;
+                expect(answer.ok()).toBe(true);
+                const label = (await answer.json()).avatar[account.avatar];
+                expect(label).toBeTruthy();
                 await expect.poll(async () => {
                     await second.evaluate(() => window.SillyTavern.getContext().reloadCurrentChat());
-                    return drawn(second, account.avatar, '#chat');
-                }, { timeout: 20000, message: 'The open second browser draws the new picture' }).toBe('red');
+                    return { colour: await drawn(second, account.avatar, '#chat'), ...await chatPicture(second, account.avatar) };
+                }, { timeout: 20000, message: `The open second browser draws the new picture, labelled ${label}` }).toMatchObject({ colour: 'red', label });
+                console.log('second browser', JSON.stringify({ label, ...await chatPicture(second, account.avatar) }));
 
                 for (const page of [second, first]) {
                     await reload(page);
