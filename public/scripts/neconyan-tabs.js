@@ -19979,7 +19979,7 @@ async function openExtensionSettings(id) {
     }[id];
     if (!selector) return false;
     // The Guided Generations drawer is taller than a screen, so its heading lands at the top.
-    const scroll = id === 'guided-generations' ? { block: 'start', offset: 72 } : undefined;
+    const scroll = id === 'guided-generations' ? { block: 'start', offset: 108 } : undefined;
     closeMobileNav();
     const extension = findExtension(id);
     const element = extension?.enabled && await waitForNeconyanNativeReady(selector, 4000);
