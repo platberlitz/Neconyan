@@ -90,6 +90,43 @@ test.describe('on a computer', () => {
         expect(await box(page, '#neconyan-workspace-rail')).toEqual([0, 0, 244, 900]);
     });
 
+    test('a docked window follows the pointer while it is dragged', async ({ page }) => {
+        await openApp(page);
+        await openScratchpad(page);
+        await choose(page, '.scratchpad-app', 'left');
+        const [left, top] = await box(page, '.scratchpad-app');
+        await page.mouse.move(left + 90, top + 14);
+        await page.mouse.down();
+        await page.mouse.move(left + 290, top + 114, { steps: 8 });
+        expect((await box(page, '.scratchpad-app')).slice(0, 2)).toEqual([left + 200, top + 100]);
+        await page.keyboard.press('Escape');
+        await page.mouse.up();
+        expect((await box(page, '.scratchpad-app')).slice(0, 2)).toEqual([left, top]);
+    });
+
+    test('the chosen side has the accent fill in Arrange windows', async ({ page }) => {
+        await openApp(page);
+        await choose(page, '#neconyan-workspace-rail', 'arrange');
+        const colours = await page.evaluate(() => {
+            const colour = selector => window.getComputedStyle(document.querySelector(selector)).backgroundColor;
+            return [colour('.neco-arrange-sides [aria-pressed="true"]'), colour('.neco-arrange-button.is-accent')];
+        });
+        expect(colours[0]).toBe(colours[1]);
+    });
+
+    test('a narrow docked Notebooks keeps its header buttons whole', async ({ page }) => {
+        await openApp(page);
+        await openScratchpad(page);
+        await choose(page, '.scratchpad-app', 'right');
+        await openNotes(page);
+        await choose(page, '#neconyan-notes', 'left');
+        const clipped = await page.evaluate(() => [...document.querySelectorAll('.notes-header > button')]
+            .filter(button => button.getClientRects().length && button.scrollWidth > button.clientWidth + 1)
+            .map(button => button.className));
+        expect(clipped).toEqual([]);
+        await expect(page.locator('.notes-header').getByRole('button', { name: 'Back to chat' })).toBeVisible();
+    });
+
     test('the game table stays clear of a sidebar on the right', async ({ page }) => {
         await openApp(page);
         await choose(page, '#neconyan-workspace-rail', 'right');

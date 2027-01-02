@@ -252,7 +252,7 @@ function buildRoot() {
     elements.back = button('Back', () => void goBack(), { icon: 'fa-arrow-left', className: 'notes-back', title: 'Back to the previous note' });
     elements.back.setAttribute('aria-label', 'Back');
     elements.layoutButton = button('Beside chat', () => setLayout(state.layout === 'beside' ? 'full' : 'beside'), { icon: 'fa-table-columns', className: 'notes-layout-toggle' });
-    elements.close = button('Back to chat', () => hide(), { icon: 'fa-comments', className: 'notes-close' });
+    elements.close = button('Back to chat', () => hide(), { icon: 'fa-comments', className: 'notes-close', title: 'Back to chat' });
     elements.resizer = h('div', { class: 'notes-resizer', role: 'separator', 'aria-orientation': 'vertical', tabindex: '0',
         'aria-label': 'Resize notes panel', onpointerdown: startResize, onkeydown: resizeByKey, ondblclick: () => setWidth(DEFAULT_WIDTH) });
     elements.windowMenu = createWindowMenuButton({
@@ -353,6 +353,7 @@ function applyLayout() {
     const label = elements.layoutButton.querySelector('span');
     if (label) label.textContent = state.layout === 'beside' ? 'Full width' : 'Beside chat';
     elements.layoutButton.setAttribute('aria-label', state.layout === 'beside' ? translate('Show notes at full width') : translate('Show notes beside the chat'));
+    elements.layoutButton.title = elements.layoutButton.getAttribute('aria-label');
     elements.resizer.hidden = !beside;
     elements.paneTabs.hidden = !(phone || beside);
     elements.back.hidden = state.back.length === 0;

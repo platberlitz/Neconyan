@@ -410,7 +410,8 @@ body.neco-window-dragging #sheld {
     opacity: 0.35;
 }
 
-body.neconyan.neco-window-dragging .neco-window-dragged.neco-window-dragged {
+/* Outranks the docked and floating positions above. */
+body.neconyan.neco-window-dragging .neco-window-dragged:not(#neco#dock#drag) {
     position: fixed !important;
     inset: var(--drag-top) auto auto var(--drag-left) !important;
     z-index: calc(var(--sb-z-popout, 4000) + 10) !important;
@@ -579,7 +580,8 @@ body.neconyan.neco-window-dragging .neco-window-dragged.neco-window-dragged {
     border-left-width: 0;
 }
 
-.neco-arrange .neco-arrange-sides > button[aria-pressed='true'],
+/* The id outranks Calico's tint for pressed buttons. */
+.neco-arrange .neco-arrange-sides > button[aria-pressed='true']:not(#neco),
 .neco-arrange .neco-arrange-button.is-accent {
     border-color: var(--neco-ginger);
     background: var(--neco-ginger);
@@ -766,5 +768,26 @@ body.neconyan.neco-window-dragging .neco-window-dragged.neco-window-dragged {
     :root[data-neconyan-sidebar-side='right'][data-neconyan-sidebar='closed'][data-sb-theme='hypr-glow'] body.neconyan:not(.sbterm) #neconyan-workspace-rail.neconyan-workspace-rail {
         right: 4px;
         left: auto;
+    }
+}
+
+/* A narrow docked Notebooks keeps its header buttons as icons; the names stay for screen readers. */
+@container notes (max-width: 430px) {
+    .notes-app[data-layout='beside'] .notes-header > .notes-button:not(.notes-window-menu) > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+    }
+}
+
+@container notes (max-width: 520px) {
+    .notes-app[data-layout='beside'] .notes-header:has(> .notes-back:not([hidden])) > .notes-button:not(.notes-window-menu) > span {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
     }
 }
