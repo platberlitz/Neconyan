@@ -479,10 +479,31 @@ function watchSettingsButtonFit(container) {
     settingsButtonObserver.observe(container.firstElementChild);
 }
 
+function ensureSettingsMenuItem() {
+    const menu = document.getElementById('extensionsMenu');
+    if (!menu || document.getElementById('gg_settings_wand_button')) return;
+
+    const item = document.createElement('div');
+    item.id = 'gg_settings_wand_button';
+    item.className = 'list-group-item flex-container flexGap5 interactable';
+    item.title = settingsTitle;
+    item.tabIndex = 0;
+    item.setAttribute('role', 'button');
+    const icon = document.createElement('span');
+    icon.className = 'fa-solid fa-gear extensionsMenuExtensionButton';
+    icon.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = settingsTitle;
+    item.append(icon, label);
+    item.addEventListener('click', openGuidedSettings);
+    menu.prepend(item);
+}
+
 function removeSettingsShortcuts() {
     settingsButtonObserver?.disconnect();
     settingsButtonObserver = null;
     document.getElementById('gg_settings_button')?.remove();
+    document.getElementById('gg_settings_wand_button')?.remove();
 }
 
 function updateSimpleModeButtons() {
@@ -600,6 +621,7 @@ export async function init() {
         updateSimpleModeButtons();
         removeSettingsShortcuts();
     });
+    ensureSettingsMenuItem();
     updateExtensionButtons();
     startFlushGuideButtonUpdates();
     startQrIntegration();

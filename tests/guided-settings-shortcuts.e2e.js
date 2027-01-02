@@ -37,6 +37,15 @@ for (const phone of [true, false]) {
             })).toBe(true);
         };
 
+        test('the wand menu opens the settings and keeps the draft', async ({ page }) => {
+            await page.locator('#send_textarea').fill('An unsent line');
+            await press(page.locator('#extensionsMenuButton'));
+            await press(page.locator('#extensionsMenu').getByRole('button', { name: 'Guided Generations settings' }));
+            await expectSettingsOpen(page);
+            await expect(page.locator('#extensionsMenu')).toBeHidden();
+            await expect(page.locator('#send_textarea')).toHaveValue('An unsent line');
+        });
+
         if (phone) {
             test('the Guided row has no gear and keeps its height', async ({ page }) => {
                 const row = page.locator('#gg-action-button-container');
