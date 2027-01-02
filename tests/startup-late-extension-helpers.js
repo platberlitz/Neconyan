@@ -6,6 +6,7 @@ import { expect } from '@playwright/test';
 export const IMAGE_EXTENSION = /\/quick-image-gen\/index\.js/;
 export const LATE_HOOK = /\/third-party\/late-hook\/index\.js/;
 export const DIALOGUE_COLORS = /\/sillytavern-character-colors\/index\.js/;
+export const AGENTS = /\/in-chat-agents\/index\.js/;
 export const AGENTS_PANEL = /\/in-chat-agents\/settings\.html/;
 export const isReady = page => page.evaluate(() => window.durableFixtureAppReady === true);
 export const currentChat = page => page.evaluate(async () => (await import('/script.js')).getCurrentChatId() ?? null);

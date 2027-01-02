@@ -18,6 +18,7 @@ function host(generating = false) {
         delayWithAbort, isTrueBoolean: value => String(value) === 'true', isFalseBoolean: value => String(value) === 'false',
         resolveVariable: value => value, setEphemeralStopStrings: jest.fn(), flushEphemeralStoppingStrings: jest.fn(),
         t: parts => parts.join(''), toastr: { warning: jest.fn(), error: jest.fn() },
+        mayAskModel: jest.fn(async () => true),
         $: () => input, is_send_press: generating, is_group_generating: false, selected_group: null,
         Generate: jest.fn(async () => 'reply'), generateQuietPrompt: jest.fn(async () => 'quiet'), generateRaw: jest.fn(async () => 'raw'),
         deactivateSendButtons: jest.fn(), activateSendButtons: jest.fn(),
@@ -53,6 +54,15 @@ test.each(['generateCallback', 'generateRawCallback'])('%s does not unlock a rep
     await context[name]({ lock: 'true' }, 'A separate prompt');
     expect(context.deactivateSendButtons).toHaveBeenCalledTimes(1);
     expect(context.activateSendButtons).not.toHaveBeenCalled();
+});
+
+test('/gen leaves everything alone when its request is given up while extensions load', async () => {
+    const { context } = host();
+    context.mayAskModel.mockResolvedValue(false);
+    await expect(context.generateCallback({ lock: 'true' }, 'A separate prompt')).resolves.toBe('');
+    expect(context.deactivateSendButtons).not.toHaveBeenCalled();
+    expect(context.setEphemeralStopStrings).not.toHaveBeenCalled();
+    expect(context.generateQuietPrompt).not.toHaveBeenCalled();
 });
 
 test('a delayed trigger neither clears nor sends a newer draft', async () => {

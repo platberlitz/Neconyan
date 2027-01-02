@@ -184,6 +184,12 @@ describe('taps made while extensions are still starting', () => {
         expect(sendButton.click).not.toHaveBeenCalled();
     });
 
+    test('a command that runs at startup does not wait, because startup may be waiting for it', () => {
+        gate.holdTapsUntilStarted();
+        gate.holdRepliesFor(new Promise(() => {}), 'Stuck');
+        expect(gate.mayStartReply(() => 'chat A')).toBe(true);
+    });
+
     describe('a reply asked for while an extension is still loading', () => {
         let arrive;
         let place;

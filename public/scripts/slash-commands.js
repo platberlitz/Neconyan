@@ -4621,6 +4621,11 @@ async function generateRawCallback(args, value) {
     return '';
 }
 
+/** Lets a command that uses the chat's extension prompts wait for extensions that are still loading. */
+async function mayAskModel(args) {
+    return await mayStartReply(() => `${this_chid}/${getCurrentChatId()}`, { requestedBy: args?._abortController });
+}
+
 /**
  * Callback for the /gen command
  * @param {object} args Named arguments
@@ -4628,6 +4633,7 @@ async function generateRawCallback(args, value) {
  * @returns {Promise<string>} The generated text
  */
 async function generateCallback(args, value) {
+    if (!await mayAskModel(args)) return '';
     // Quiet generation already skips command processing and leaves the draft alone.
     const lock = isTrueBoolean(args?.lock) && !isGenerating();
     const trim = isTrueBoolean(args?.trim?.toString());
@@ -4834,8 +4840,7 @@ async function askCharacter(args, text) {
     const chId = getCharIndex(character);
 
     // The message and the other character come first, so wait for extensions that are still loading before both.
-    const allowed = mayStartReply(() => `${this_chid}/${getCurrentChatId()}`, { requestedBy: args._abortController });
-    if (allowed !== true && !await allowed) return '';
+    if (!await mayAskModel(args)) return '';
 
     if (text) {
         const mesText = getRegexedString(text.trim(), regex_placement.SLASH_COMMAND);
@@ -5837,6 +5842,8 @@ export async function generateSystemMessage(args, prompt) {
         toastr.warning(t`You must provide a prompt for the system message`);
         return '';
     }
+
+    if (!await mayAskModel(args)) return '';
 
     const trim = isTrueBoolean(args?.trim?.toString());
 

@@ -13,6 +13,7 @@ import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { groups, selected_group } from './group-chats.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
 import { deleteMediaFromServer, hasExternalCssUrl, isExternalMediaAllowed, isExternalMediaUrl } from './chats.js';
+import { mayStartReply } from './startup-gate.js';
 
 const BG_METADATA_KEY = 'custom_background';
 const LIST_METADATA_KEY = 'chat_backgrounds';
@@ -784,7 +785,9 @@ async function onRestoreDefaultBackgrounds() {
 
 const autoBgPrompt = 'Ignore previous instructions and choose a location ONLY from the provided list that is the most suitable for the current scene. Do not output any other text:\n{0}';
 
-async function autoBackgroundCommand() {
+async function autoBackgroundCommand(args) {
+    const allowed = mayStartReply(() => `${selected_group ?? this_chid}/${getCurrentChatId()}`, { requestedBy: args?._abortController });
+    if (allowed !== true && !await allowed) return '';
     await ensureBackgroundLibrary();
     /** @type {HTMLElement[]} */
     const bgTitles = Array.from(document.querySelectorAll('#bg_menu_content .BGSampleTitle'));

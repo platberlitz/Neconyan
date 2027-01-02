@@ -1,7 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { AGENTS_PANEL, IMAGE_EXTENSION, DIALOGUE_COLORS, isReady, reloadWithSlowExtension, tapChatTwice, expectChatOpenedOnce, sendTwice, expectSentOnce } from './startup-late-extension-helpers.js';
+import { AGENTS, AGENTS_PANEL, IMAGE_EXTENSION, DIALOGUE_COLORS, isReady, reloadWithSlowExtension, tapChatTwice, expectChatOpenedOnce, sendTwice, expectSentOnce } from './startup-late-extension-helpers.js';
 
 test.setTimeout(180000);
 // eslint-disable-next-line playwright/no-skipped-test -- Uses an owned server, because a person's own extension has to be installed.
@@ -95,6 +95,27 @@ for (const phone of [true, false]) {
         }
         await expect(settings).toBeVisible({ timeout: 30000 });
         await expect(page.locator('#toast-container')).not.toContainText('is not available');
+        expect(app.navigationErrors).toEqual([]);
+    });
+
+    test(`Pawthfinder waits and offers Retry until Agents arrives on ${device}`, async ({ app }) => {
+        const { page, release } = await reloadWithSlowExtension(app, { phone, extension: AGENTS });
+        const tool = page.locator('.neconyan-included-tool-content');
+        const retry = tool.getByRole('button', { name: 'Retry', exact: true });
+        try {
+            await expect.poll(() => isReady(page), { timeout: 90000 }).toBe(true);
+            await page.locator('#neconyan-workspace-rail [data-neconyan-route="pathfinder"]').dispatchEvent('click');
+            await expect(retry).toBeVisible({ timeout: 15000 });
+            await expect(tool.locator('.pf--inline-mount')).toHaveCount(0);
+            expect(await page.evaluate(() => typeof window.NeconyanAgents)).toBe('undefined');
+        } finally {
+            release();
+        }
+        await expect.poll(() => page.evaluate(() => typeof window.NeconyanAgents)).toBe('object');
+        await expect(async () => {
+            if (await retry.isVisible()) await (phone ? retry.tap() : retry.click());
+            await expect(tool.locator('.pf--inline-mount')).toBeVisible({ timeout: 5000 });
+        }).toPass({ timeout: 40000 });
         expect(app.navigationErrors).toEqual([]);
     });
 
@@ -234,6 +255,7 @@ for (const phone of [true, false]) {
         Continue: async page => { await press(page.locator('#options_button')); await press(page.locator('#option_continue')); },
         'A new swipe': page => press(page.locator('#chat .last_mes .swipe_right')),
         '/trigger': page => page.evaluate(() => { void window.SillyTavern.getContext().executeSlashCommandsWithOptions('/trigger await=false'); }),
+        '/sysgen': page => page.evaluate(() => { void window.SillyTavern.getContext().executeSlashCommandsWithOptions('/sysgen Describe the weather.'); }),
     };
 
     for (const [name, ask] of Object.entries(ASK)) {
@@ -269,7 +291,7 @@ for (const phone of [true, false]) {
                 await expect(notice).toHaveCount(0);
                 expect(await page.evaluate(() => window.lateHook.generated)).toBe(choice === 'waits' ? 1 : 0);
                 if (choice === 'cancels') expect(await savedChat(page)).toBe(before);
-                else expect(await replies(page)).toEqual(name === 'A new swipe' ? [2] : name === '/trigger' ? [1, 1] : [1]);
+                else expect(await replies(page)).toEqual(name === 'A new swipe' ? [2] : name.startsWith('/') ? [1, 1] : [1]);
                 expect(app.navigationErrors).toEqual([]);
             });
         }

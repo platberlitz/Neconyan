@@ -140,7 +140,8 @@ export function holdSend(buttonId, inputId, getPlace) {
  * @returns {true | Promise<boolean>} false when the reply was given up
  */
 export function mayStartReply(getPlace, { signal, automatic = false, requestedBy } = {}) {
-    if (sendAnyway || !unfinishedSetups.size) return true;
+    // Startup may itself wait for a command that runs at startup, so nothing waits here before it has finished.
+    if (!started || sendAnyway || !unfinishedSetups.size) return true;
     // An extension that asks for a reply during its own set-up must not wait for itself.
     const own = [...callersOwnSetups(), ...(ownRequests.get(requestedBy) ?? [])];
     const setups = [...unfinishedSetups.keys()].filter(setup => !own.includes(setup));
