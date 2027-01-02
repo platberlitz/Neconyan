@@ -3,6 +3,9 @@ import { parse } from 'acorn';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import vm from 'node:vm';
+
+const { CHAT_RENDER_WINDOW_DEFAULT, resolveChatRenderWindowPolicy } = await import('../public/scripts/chat-render-lifecycle/render-window.js');
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const scriptSource = readFileSync(path.join(repoRoot, 'public', 'script.js'), 'utf8');
@@ -74,12 +77,50 @@ function getSource(node) {
     return scriptSource.slice(node.range[0], node.range[1]);
 }
 
+function firstDrawRuntime({ chatTruncation, explicit = false, messages = 400 }) {
+    const runtime = vm.createContext({
+        chat: { length: messages },
+        power_user: { chat_truncation: chatTruncation },
+        CHAT_RENDER_WINDOW_DEFAULT,
+        resolveChatRenderWindowPolicy,
+        getChatRenderWindowPolicyOptions: () => ({}),
+        getEffectiveLowMemoryPolicy: () => ({ explicit: explicit ? { chat_truncation: true } : {} }),
+    });
+    vm.runInContext(['getChatWorkingWindowSetting', 'getChatRenderWindowSize', 'getChatFirstDrawCount']
+        .map(name => getSource(findFunctionDeclaration(name))).join('\n'), runtime);
+    return runtime;
+}
+
+describe('first draw of a chat', () => {
+    test('the default draws 30 messages first while later redraws still keep 100', () => {
+        const runtime = firstDrawRuntime({ chatTruncation: 30 });
+        expect(runtime.getChatFirstDrawCount(null)).toBe(30);
+        expect(runtime.getChatRenderWindowSize()).toBe(100);
+    });
+
+    test('a chosen number bounds both the first draw and later redraws', () => {
+        for (const chosen of [10, 30, 60, 150]) {
+            const runtime = firstDrawRuntime({ chatTruncation: chosen, explicit: true });
+            expect(runtime.getChatFirstDrawCount(null)).toBe(chosen);
+            expect(runtime.getChatRenderWindowSize()).toBe(chosen);
+        }
+    });
+
+    test('a rebuild reaches back to the message being read, within the redraw limit', () => {
+        const runtime = firstDrawRuntime({ chatTruncation: 30 });
+        expect(runtime.getChatFirstDrawCount({ messageId: '390', fallback: null })).toBe(30);
+        expect(runtime.getChatFirstDrawCount({ messageId: '340', fallback: { messageId: '339' } })).toBe(61);
+        expect(runtime.getChatFirstDrawCount({ messageId: '5', fallback: null })).toBe(100);
+        expect(runtime.getChatFirstDrawCount({ messageId: 'missing', fallback: null })).toBe(30);
+    });
+});
+
 describe('chat render lifecycle script wiring', () => {
     test('printMessages routes initial-load bottom landing through the lifecycle gate', () => {
         const printMessages = findExportedFunction('printMessages');
         const source = getSource(printMessages);
 
-        expect(source).toContain('const count = getChatRenderWindowSize(power_user.chat_truncation);');
+        expect(source).toContain('const count = getChatFirstDrawCount(readingAnchor);');
         expect(source).toContain('const startIndex = getChatRenderWindowStartIndex(chat.length, count);');
         expect(source).toContain('removeRenderedChatMessages();');
         expect(source).toContain('beginChatLoadBottomLock();');

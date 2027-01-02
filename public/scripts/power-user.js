@@ -474,7 +474,7 @@ export const power_user = {
         target_length: 400,
     },
     markdown_escape_strings: '',
-    chat_truncation: 100,
+    chat_truncation: 30,
     message_screenshot_split: false,
     ooc_context_depth: -1,
     html_context_depth: -1,

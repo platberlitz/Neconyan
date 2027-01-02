@@ -49,7 +49,7 @@ for (const lifecycle of [false, true]) for (const peek of [false, true]) {
             ensureMessageMediaIsArray: no, importPresenceRecords: no, updateChatMetadata: value => { runtime.chat_metadata = value; },
             eventSource: { emit: async () => {} }, event_types: {}, getCurrentChatId: () => runtime.selected_group,
             toastr: { error: no }, t: strings => strings.join(''), power_user: {},
-            getChatRenderWindowSize: () => 50, getChatRenderWindowStartIndex: () => 0,
+            getChatRenderWindowSize: () => 50, getChatFirstDrawCount: () => 50, getChatRenderWindowStartIndex: () => 0,
             removeRenderedChatMessages: () => { rows = []; }, beginChatLoadBottomLock: no, takeChatReloadReadingAnchor: () => null,
             syncChatHistoryWindowControls: no, requestAnimationFrame: callback => queueMicrotask(callback),
             scrollLoadedChatToBottomThroughLifecycle: scroll, delay: async () => {}, debounce_timeout: { short: 0 }, scrollOnMediaLoad: scroll,

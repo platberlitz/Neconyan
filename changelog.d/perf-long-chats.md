@@ -1,0 +1,1 @@
+Chats open faster because only the newest 30 messages are drawn at first instead of 100; **Show more messages** still brings back the rest, and a number you picked yourself under **Messages to load** stays as it is.

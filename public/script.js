@@ -438,6 +438,7 @@ import { generationSettingsSnapshot } from './scripts/generation-settings.js';
 import {
     CHAT_RENDER_LIFECYCLE_ROLLOUT_KEY,
     CHAT_RENDER_LIFECYCLE_ROUTE,
+    CHAT_RENDER_WINDOW_DEFAULT,
     CHAT_SCROLL_ACTION,
     CHAT_SCROLL_INTENT,
     captureContentAnchor,
@@ -4144,7 +4145,17 @@ function getChatRenderWindowPolicyOptions() {
     };
 }
 
-function getChatRenderWindowSize(requestedSize = power_user.chat_truncation) {
+/**
+ * How many messages later redraws and pruning may keep. The default only makes the first draw
+ * smaller, so messages opened with Show more are not trimmed sooner; a chosen number bounds both.
+ */
+function getChatWorkingWindowSetting() {
+    return getEffectiveLowMemoryPolicy().explicit.chat_truncation
+        ? power_user.chat_truncation
+        : Math.max(power_user.chat_truncation, CHAT_RENDER_WINDOW_DEFAULT);
+}
+
+function getChatRenderWindowSize(requestedSize = getChatWorkingWindowSetting()) {
     return resolveChatRenderWindowPolicy({
         ...getChatRenderWindowPolicyOptions(),
         requestedSize,
@@ -4594,10 +4605,20 @@ function captureChatRenderValidity() {
     };
 }
 
+/** The first draw, reaching back to the message being read when a rebuild has to keep that place. */
+function getChatFirstDrawCount(readingAnchor) {
+    const count = getChatRenderWindowSize(power_user.chat_truncation);
+    const readingIds = (readingAnchor ? [readingAnchor.messageId, readingAnchor.fallback?.messageId] : [])
+        .map(id => Number(id ?? NaN))
+        .filter(id => Number.isInteger(id) && id >= 0 && id < chat.length);
+    if (!readingIds.length) return count;
+    return Math.max(count, Math.min(chat.length - Math.min(...readingIds), getChatRenderWindowSize()));
+}
+
 export async function printMessages({ reveal = false } = {}) {
     const isCurrent = captureChatRenderValidity();
     const readingAnchor = takeChatReloadReadingAnchor();
-    const count = getChatRenderWindowSize(power_user.chat_truncation);
+    const count = getChatFirstDrawCount(readingAnchor);
     const startIndex = getChatRenderWindowStartIndex(chat.length, count);
 
     removeRenderedChatMessages();
@@ -5976,7 +5997,7 @@ async function adoptSavedChatTail(signal) {
         || (first <= lastMessageId && !chatElement[0].querySelector(`.mes[mesid="${Math.max(first, firstMessageId)}"]`));
     // The redraw starts at an element already on screen, or right after the last one.
     const startIndex = followSavedTail ? Math.max(0, saved.length - windowSize)
-        : rebuildWindow ? Math.max(0, Math.min(firstMessageId || 0, saved.length - windowSize)) : Math.max(first, firstMessageId);
+        : rebuildWindow ? Math.max(0, Math.min(firstMessageId || 0, saved.length - getChatRenderWindowSize(power_user.chat_truncation))) : Math.max(first, firstMessageId);
     const redraw = rebuildWindow || startIndex <= lastMessageId + 1 && first < saved.length;
     if (!rememberRoleplayRead(locator, evidence)) return false;
     rememberChatPatchBase(evidence.source, fingerprintMessages(records, 1));
