@@ -1745,8 +1745,10 @@ function renderMaintenance(settings, host, agents) {
     ]));
 }
 
+// The host opens this drawer by default while the whole page is still hidden, so an open
+// drawer alone does not mean that anyone is looking at it.
 function sectionShown(key) {
-    return rootDrawerOpen && Boolean(sectionOpen[key]);
+    return viewOnScreen && rootDrawerOpen && Boolean(sectionOpen[key]);
 }
 
 // The tracker overrides list alone builds thousands of <option> nodes, so a
@@ -1844,6 +1846,8 @@ function watchViewVisibility(container) {
         if (viewOnScreen && viewRenderPending) {
             viewRenderPending = false;
             refresh();
+        } else if (viewOnScreen) {
+            renderStaleSections();
         }
     }, { rootMargin: '200px' });
     viewVisibilityObserver.observe(container);
