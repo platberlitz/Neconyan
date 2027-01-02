@@ -107,6 +107,7 @@ test.describe('on a computer', () => {
     test('the chosen side has the accent fill in Arrange windows', async ({ page }) => {
         await openApp(page);
         await choose(page, '#neconyan-workspace-rail', 'arrange');
+        await expect(page.locator('.neco-arrange-button.is-accent')).toBeVisible();
         const colours = await page.evaluate(() => {
             const colour = selector => window.getComputedStyle(document.querySelector(selector)).backgroundColor;
             return [colour('.neco-arrange-sides [aria-pressed="true"]'), colour('.neco-arrange-button.is-accent')];
