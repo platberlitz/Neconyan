@@ -363,9 +363,10 @@ function getLatestBackupFilePath(directory, prefix) {
     // and the name tie-break for equal mtimes is preserved.
     const backupFiles = fs.readdirSync(directory)
         .filter(fileName => isBackupNamed(fileName, prefix))
-        .map(fileName => {
+        .flatMap(fileName => {
             const filePath = path.join(directory, fileName);
-            return { fileName, filePath, mtimeMs: fs.statSync(filePath).mtimeMs };
+            const stats = fs.statSync(filePath, { throwIfNoEntry: false });
+            return stats ? [{ fileName, filePath, mtimeMs: stats.mtimeMs }] : [];
         })
         .sort((a, b) => (b.mtimeMs - a.mtimeMs) || b.fileName.localeCompare(a.fileName));
 
@@ -564,9 +565,10 @@ function trimBackups(files, limit, keep = []) {
 
 function listBackups(directory, matches) {
     // Stat once per candidate: sorting must not re-stat the same file O(log n) times.
-    return fs.readdirSync(directory).filter(matches).map(fileName => {
+    return fs.readdirSync(directory).filter(matches).flatMap(fileName => {
         const filePath = path.join(directory, fileName);
-        return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs };
+        const stats = fs.statSync(filePath, { throwIfNoEntry: false });
+        return stats ? [{ filePath, mtimeMs: stats.mtimeMs }] : [];
     });
 }
 
@@ -764,9 +766,11 @@ function keepReplacedChat(filePath, directory, name, data, handle) {
     if (isBackupEnabled && canKeepReplacedChatAsRegular(backupName) && fs.existsSync(directory)) {
         const state = regularBackupStates.get(path.resolve(filePath));
         const candidates = new Set([state?.backupFile, getLatestBackupFilePath(directory, `${CHAT_BACKUPS_PREFIX}${backupName}_`)]);
+        const { bytes } = getSerializedBackupSizeDetails(data);
         for (const candidate of candidates) {
-            // The whole copy is read and compared, so a cut-off or damaged one never counts.
-            if (candidate && isDuplicateOfBackupFile(candidate, data)) {
+            // The whole copy is read and compared, so a cut-off or damaged one never counts. One of another length
+            // cannot be this text, and need not be read to find out.
+            if (candidate && fs.statSync(candidate, { throwIfNoEntry: false })?.size === bytes && isDuplicateOfBackupFile(candidate, data)) {
                 logBackupEvent('chat-backup-skipped', { type: 'pre-write', handle, chat: name, reason: 'held-by-regular', file: path.basename(candidate) });
                 return candidate;
             }
@@ -787,6 +791,26 @@ function getChatInstanceId(bytes) {
         return JSON.parse(firstNonBlankChatLine(bytes).toString('utf8'))?.chat_metadata?.neconyan_roleplay?.instanceId ?? null;
     } catch {
         return null;
+    }
+}
+
+/** The chat identity in a copy, from its first line alone. Null when it has none or cannot be read. */
+function readBackupInstanceId(backupFile) {
+    let fd = null;
+    try {
+        fd = fs.openSync(backupFile, 'r');
+        const chunk = Buffer.allocUnsafe(64 * 1024);
+        let bytes = Buffer.alloc(0);
+        for (let length; (length = fs.readSync(fd, chunk, 0, chunk.length, null)) > 0;) {
+            bytes = Buffer.concat([bytes, chunk.subarray(0, length)]);
+            const end = bytes.lastIndexOf(0x0a);
+            if (end !== -1 && firstNonBlankChatLine(bytes.subarray(0, end))) break;
+        }
+        return getChatInstanceId(bytes);
+    } catch {
+        return null;
+    } finally {
+        if (fd !== null) fs.closeSync(fd);
     }
 }
 
@@ -821,9 +845,10 @@ export function backupChatBeforeDelete(base, locator) {
         const name = locator.group ? locator.chat : roleplayAvatarOwner(locator.avatar);
         const prefix = `${CHAT_BACKUPS_PREFIX}${getChatBackupName(name)}_`;
         const instanceId = getChatInstanceId(file.bytes);
-        // The copy from before a chat's first protected save carries no identity yet, so its name has to do.
+        // The copy from before a chat's first protected save carries no identity yet, so its name has to do. So it does
+        // for a copy that cannot be read, which hints that the chat may be behind but never proves that its text is saved.
         const own = recent.filter(({ filePath: copy }) => {
-            const copyId = getChatInstanceId(fs.readFileSync(copy));
+            const copyId = readBackupInstanceId(copy);
             return copyId ? copyId === instanceId : isBackupNamed(path.basename(copy), prefix);
         });
         const behind = state || own.some(({ mtimeMs }) => mtimeMs <= stats.mtimeMs);

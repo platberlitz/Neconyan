@@ -139,3 +139,27 @@ for (const deletion of deletions) {
         assert.deepEqual(backupsOf(f), before, 'the incomplete copy is gone and the older ones are kept');
     });
 }
+
+// A folder and a dangling link under a copy's name fail the way a damaged disk and a copy removed a moment ago do.
+for (const [what, spoil] of [
+    ['cannot be read', filename => fs.mkdirSync(filename)],
+    ['has just been removed', filename => fs.symlinkSync(`${filename}.gone`, filename)],
+]) {
+    for (const deletion of deletions) {
+        test(`deleting ${deletion.name} after a restart keeps its last text when an older copy ${what}`, async t => {
+            const f = fixture(t, deletion.group);
+            const post = await serve(t, f);
+            reply(f, 'First reply', beforeRestart.roleplayBrowserHost);
+            reply(f, 'Last reply', beforeRestart.roleplayBrowserHost);
+            const spoiled = backupsOf(f)[0].replace(/_[0-9a-f-]+\.jsonl$/, '_00000000-0000-4000-8000-000000000000.jsonl');
+            spoil(path.join(f.scope.directories.backups, spoiled));
+
+            const answer = await post(deletion.route, deletion.body);
+            assert.equal(answer.status, 200, answer.body);
+            assertDeleted(f, deletion);
+            const saved = backupsOf(f).filter(name => name !== spoiled)
+                .filter(name => readRows(path.join(f.scope.directories.backups, name)).some(row => row.mes === 'Last reply'));
+            assert.equal(saved.length, 1);
+        });
+    }
+}

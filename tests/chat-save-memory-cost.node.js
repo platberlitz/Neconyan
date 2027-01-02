@@ -264,11 +264,13 @@ test('a patch of a large chat parses it once, to know its lines, and then does n
     // latest backup it compares in full. Before this change: 17 hashes and 15 reads, and 16 and 17 when nothing changes.
     for (const [label, cost] of Object.entries({ cold, warm, edited })) {
         assert.ok(cost.largeHashes <= 8, `${label}: whole-chat hashes: ${cost.largeHashes}`);
-        assert.ok(cost.largeReads <= 7, `${label}: whole-chat reads: ${cost.largeReads}`);
+        // The edit writes a copy of the chat it replaces and reads that copy back, before any older copy may go.
+        const readLimit = label === 'edited' ? 8 : 7;
+        assert.ok(cost.largeReads <= readLimit, `${label}: whole-chat reads: ${cost.largeReads}`);
     }
     assert.ok(unchanged.largeHashes <= 6, `unchanged: whole-chat hashes: ${unchanged.largeHashes}`);
     assert.ok(unchanged.largeReads <= 9, `unchanged: whole-chat reads: ${unchanged.largeReads}`);
-    const readLimits = { cold: 7.14, warm: 7.175, edited: 7.192, unchanged: 9.152 };
+    const readLimits = { cold: 7.14, warm: 7.175, edited: 8.169, unchanged: 9.152 };
     for (const [label, cost] of Object.entries({ cold, warm, edited, unchanged })) assert.ok(cost.readChats <= readLimits[label], `${label}: chats read ${cost.readChats}`);
     // The first patch of a file version reads each line once, for its index; later ones read only what the patch carries and
     // the account record. Limits are what was measured, rounded up to the third decimal, as above.
