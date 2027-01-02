@@ -6,6 +6,7 @@ import express from 'express';
 import multer from 'multer';
 import { fixture, memoryParent } from './roleplay-transactions-fixture.js';
 import { convertImportedChatFile, roleplayNativeHost, router as chatRouter } from '../src/endpoints/chats.js';
+import { router as groupRouter } from '../src/endpoints/groups.js';
 import { commitSingleChatImport, commitSingleChatWrite, reconcilePendingChatWrite } from '../src/roleplay-lifecycle.js';
 import { assertRoleplaySource, captureRoleplaySource, readRoleplayChat, readRoleplayEntity } from '../src/generation/roleplay-source.js';
 import { readRoleplayAccount, readRoleplayFile } from '../src/roleplay-store.js';
@@ -451,4 +452,53 @@ test('HTTP replay of a post-pending third state never claims the import was unac
     assert.equal(response.status, 409);
     assert.equal(response.headers.get('X-Neconyan-Import-Unaccepted'), null);
     assert.deepEqual(readRoleplayAccount(f.scope).pending, pending);
+});
+
+test('a group made for an imported file holds that one chat, and repeats of both requests add nothing', async t => {
+    const f = fixture(t, false, 'import-new-group');
+    fs.mkdirSync(f.scope.directories.groups, { recursive: true });
+    const app = express();
+    app.use(express.json());
+    app.use(multer({ dest: path.join(f.root, 'uploads') }).single('avatar'));
+    app.use((request, _response, next) => {
+        request.user = { profile: { handle: f.scope.owner }, directories: f.scope.directories };
+        next();
+    });
+    app.use('/api/chats', chatRouter);
+    app.use('/api/groups', groupRouter);
+    const server = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+    t.after(() => new Promise(resolve => { server.closeAllConnections(); server.close(resolve); }));
+    const account = { accountId: f.scope.accountId, dataEpoch: f.scope.dataEpoch };
+    const post = async (route, body, headers = {}) => {
+        const response = await fetch(`http://127.0.0.1:${server.address().port}${route}`, { method: 'POST', body,
+            headers: { 'X-Neconyan-Account': f.scope.owner, ...headers } });
+        assert.equal(response.status, 200);
+        return response.json();
+    };
+    const create = () => post('/api/groups/create', JSON.stringify({ name: 'Group: Nova', members: ['Nova.png'], chat_id: '', chats: [],
+        roleplay: { account, operationKey: 'create-from-file' } }), { 'Content-Type': 'application/json' });
+    const reply = name => ({ name, is_user: false, is_system: false, mes: `${name} waves.`, original_avatar: `${name}.png`, extra: {} });
+    const messages = [reply('Nova'), reply('Mira')];
+    const upload = source => {
+        const body = new FormData();
+        body.set('avatar', new Blob([[{ chat_metadata: {}, user_name: 'unused', character_name: 'unused' }, ...messages].map(JSON.stringify).join('\n')]), 'Group export.jsonl');
+        for (const [key, value] of Object.entries({ file_type: 'jsonl', user_name: 'unused', character_name: 'unused', group_id: group.id })) body.set(key, value);
+        body.set('roleplay', JSON.stringify({ account, operationKey: 'import-from-file', source }));
+        return post('/api/chats/group/import', body);
+    };
+
+    const existing = fs.readdirSync(f.scope.directories.groups);
+    const group = await create();
+    assert.equal((await create()).id, group.id);
+    const first = await upload(group.__roleplay.source);
+    assert.deepEqual(await upload(group.__roleplay.source), first);
+    assert.equal(first.fileNames.length, 1);
+    assert.equal((await create()).id, group.id);
+
+    assert.deepEqual(fs.readdirSync(f.scope.directories.groups).filter(name => !existing.includes(name)), [`${group.id}.json`]);
+    const saved = JSON.parse(fs.readFileSync(path.join(f.scope.directories.groups, `${group.id}.json`), 'utf8'));
+    assert.deepEqual(saved.chats, first.fileNames);
+    const chat = fs.readFileSync(path.join(f.scope.directories.groupChats, `${first.fileNames[0]}.jsonl`), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.deepEqual(chat.slice(1).map(message => [message.name, message.original_avatar, message.mes]),
+        messages.map(message => [message.name, message.original_avatar, message.mes]));
 });

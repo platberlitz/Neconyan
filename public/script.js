@@ -121,6 +121,9 @@ import {
     importGroupChat,
     captureGroupImportTarget,
     applyGroupImportResult,
+    openGroupById,
+    group_activation_strategy,
+    group_generation_mode,
     getGroupBlock,
     getGroupCharacterCardsLazy,
     getGroupDepthPrompts,
@@ -277,7 +280,9 @@ import {
     getSanitizedFilename,
     getStringHash,
     uuidv4,
+    getUniqueName,
 } from './scripts/utils.js';
+import { matchGroupChatMembers, readGroupChatImport } from './scripts/chat-import-format.js';
 import {
     TOOLING_UI_HYDRATION_STATUS,
     buildToolingCaptureArchiveName,
@@ -21050,6 +21055,8 @@ export function captureChatImportTarget() {
 export function isCurrentChatImportTarget(target) {
     try {
         if (roleplayAccountStamp() !== target.stamp || target.stamp.owner !== getCurrentUserHandle()) return false;
+        // A group made from the file is not on screen yet, so what is open does not matter.
+        if (target.newGroup) return true;
         if (target.groupId) return selected_group === target.groupId
             && groups.find(group => group.id === target.groupId) === target.group;
         return !selected_group && this_chid === target.characterId && characters[this_chid]?.avatar === target.avatar;
@@ -21089,7 +21096,7 @@ function clearDurableChatImportAttempt(key, attempt) {
 }
 
 /** Send one frozen file and import key; CSRF retries rebuild only the header. */
-export async function sendChatImport(formData, { target, group, refresh = true, operationKey = uuidv4(), onAccepted, importAsNewInstance = false }) {
+export async function sendChatImport(formData, { target, group, refresh = true, operationKey = uuidv4(), onAccepted, onRefused, importAsNewInstance = false }) {
     if (!isCurrentChatImportTarget(target)) throw new Error(uiText('The selected chat changed before import.'));
     const file = formData.get('avatar');
     if (!(file instanceof File)) throw new Error(uiText('Choose one chat file to import.'));
@@ -21121,7 +21128,10 @@ export async function sendChatImport(formData, { target, group, refresh = true, 
         response = await send();
     }
     if (!response.ok) {
-        if (response.headers.get('X-Neconyan-Import-Unaccepted') === '1') clearDurableChatImportAttempt(retryKey, attempt);
+        if (response.headers.get('X-Neconyan-Import-Unaccepted') === '1') {
+            clearDurableChatImportAttempt(retryKey, attempt);
+            if (typeof onRefused === 'function') onRefused();
+        }
         const failure = await response.json().catch(() => null);
         if (failure?.code === 'ROLEPLAY_FOREIGN_SOURCE') {
             if (group) throw new Error(t`This group chat belongs to another instance. Import it through a character's 'Import as new instance' option to adopt a separate copy.`);
@@ -21155,6 +21165,117 @@ export async function importCharacterChat(formData, options = {}) {
     const target = options.target ?? await captureChatImportTarget();
     if (target.groupId) throw new Error('The import target is a group.');
     return sendChatImport(formData, { ...options, target, group: false });
+}
+
+/** Reads a chosen file as a group chat, or returns null when it should be imported as an ordinary chat. */
+async function readGroupChatFile(file) {
+    try {
+        return readGroupChatImport(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()));
+    } catch { return null; }
+}
+
+function requestGroupLifecycle(url, body, operationKey) {
+    return sendRoleplayLifecycle(url, body, operationKey,
+        (body, signal) => fetch(url, { method: 'POST', headers: getRequestHeaders(), body, signal }));
+}
+
+/** Deletes a group made for a refused import, unless a chat reached it. Returns false when it may still be there. */
+async function removeEmptyImportedGroup(groupId) {
+    try {
+        const response = await fetch('/api/groups/all', { method: 'POST', headers: getRequestHeaders({ omitContentType: true }), cache: 'no-cache' });
+        if (!response.ok) return false;
+        const group = (await response.json()).find(item => item.id === groupId);
+        if (!group) return true;
+        if (!Array.isArray(group.chats) || group.chats.length) return false;
+        return (await requestGroupLifecycle('/api/groups/delete', { id: groupId }, uuidv4())).ok;
+    } catch { return false; }
+}
+
+/**
+ * Makes a group for a group chat file and imports the chat into it. The group request is kept in this browser
+ * until the chat arrives, so choosing the same file after a lost answer finishes the same group.
+ * @returns {Promise<{ groupId: string, name: string, chatId: string, missing: string[], stoodIn: boolean }>}
+ */
+async function importChatAsNewGroup(file, groupChat, target) {
+    const { owner, account } = target.stamp;
+    const digest = async data => [...new Uint8Array(await crypto.subtle.digest('SHA-256', data))].map(value => value.toString(16).padStart(2, '0')).join('');
+    const attemptId = JSON.stringify(['group-from-file', owner, account.accountId, account.dataEpoch, file.name, await digest(await file.arrayBuffer())]);
+    const retryKey = CHAT_IMPORT_RETRY_PREFIX + await digest(new TextEncoder().encode(attemptId));
+    const unfinished = () => new Error(t`The group chat was not fully imported. Choose the same file again to finish it.`);
+    const { members, missing } = matchGroupChatMembers(groupChat.speakers, characters);
+    const stoodIn = members.length === 0;
+    if (stoodIn) members.push(target.avatar);
+    const memberNames = members.map(avatar => characters.find(character => character.avatar === avatar)?.name).join(', ');
+    const body = {
+        name: getUniqueName(t`Group: ${memberNames}`, name => groups.some(group => group.name === name), { startIndex: 0 }),
+        members,
+        avatar_url: default_avatar,
+        allow_self_responses: false,
+        activation_strategy: group_activation_strategy.DIRECTOR,
+        disabled_members: [],
+        fav: false,
+        chat_id: '',
+        chats: [],
+        hideMutedSprites: false,
+        list_rotate: true,
+        generation_mode: group_generation_mode.SWAP,
+    };
+
+    let attempt, created;
+    // A kept request can name a group that was deleted since; the server then answers without its members.
+    for (let tries = 0; tries < 2 && !created?.members; tries++) {
+        if (!isCurrentChatImportTarget(target)) throw new Error(uiText('The selected chat changed before import.'));
+        attempt = durableChatImportAttempt(retryKey, attemptId, uuidv4(), body);
+        let response;
+        try { response = await requestGroupLifecycle('/api/groups/create', attempt.source, attempt.operationKey); } catch (cause) {
+            throw Object.assign(unfinished(), { cause });
+        }
+        if (!response.ok) {
+            if (response.status >= 500) throw unfinished();
+            clearDurableChatImportAttempt(retryKey, attempt);
+            throw new Error(t`A group could not be made for this chat. Reload the page, then try again.`);
+        }
+        created = await response.json().catch(() => { throw unfinished(); });
+        if (!created.members) clearDurableChatImportAttempt(retryKey, attempt);
+    }
+    if (!created.members) throw new Error(t`A group could not be made for this chat. Reload the page, then try again.`);
+
+    const formData = new FormData();
+    formData.set('file_type', 'jsonl');
+    formData.set('avatar', new File([groupChat.text], file.name, { type: file.type }));
+    formData.set('user_name', 'unused');
+    formData.set('character_name', 'unused');
+    let refused = false;
+    try {
+        const [chatId] = await sendChatImport(formData, {
+            target: { newGroup: true, groupId: created.id, source: created.__roleplay.source, stamp: target.stamp },
+            group: true, refresh: false, onRefused: () => { refused = true; },
+        });
+        clearDurableChatImportAttempt(retryKey, attempt);
+        return { groupId: created.id, name: created.name, chatId, missing, stoodIn };
+    } catch (cause) {
+        if (!refused) throw Object.assign(unfinished(), { cause });
+        clearDurableChatImportAttempt(retryKey, attempt);
+        if (await removeEmptyImportedGroup(created.id)) throw cause;
+        throw Object.assign(new Error(t`The chat could not be imported, and the new group '${created.name}' may still be in your list. You can delete it there.`), { cause });
+    }
+}
+
+/** Shows the groups made from chosen files in the list, and opens the last one if the user has not moved on. */
+async function showImportedGroups(importedGroups, target) {
+    await getGroups();
+    await printCharacters(true);
+    for (const { name, missing, stoodIn } of importedGroups) {
+        const names = missing.join(', ');
+        const notice = !missing.length ? t`The group chat was imported as '${name}'.`
+            : stoodIn ? t`The group chat was imported as '${name}'. None of its characters are here (${names}), so the open character was added instead. Their messages are kept.`
+                : t`The group chat was imported as '${name}'. These characters are not here, so they were not added: ${names}. Their messages are kept.`;
+        toastr.success(notice)?.find?.('.toast-message').attr('data-i18n-ignore', '');
+    }
+    const last = importedGroups.at(-1);
+    if (!last || !isCurrentChatImportTarget(target)) return;
+    $('#select_chat_cross').trigger('click');
+    if (await openGroupById(last.groupId, { chatId: last.chatId })) setActiveGroup(last.groupId);
 }
 
 export function updateViewMessageIds(startIndex = null) {
@@ -24553,6 +24674,8 @@ jQuery(async function () {
             return;
         }
         const importedFileNames = [];
+        const importedGroups = [];
+        let groupListChanged = false;
         const characterName = target.groupId ? String(formElement.elements.namedItem('character_name').value) : getCharacterChatName(characters[target.characterId]);
 
         if (importAsNewInstance) {
@@ -24596,6 +24719,19 @@ jQuery(async function () {
                 continue;
             }
 
+            const groupChat = !target.groupId && format === 'jsonl' ? await readGroupChatFile(file) : null;
+            if (groupChat) {
+                groupListChanged = true;
+                try {
+                    importedGroups.push(await importChatAsNewGroup(file, groupChat, target));
+                    continue;
+                } catch (error) {
+                    console.error('Could not import group chat:', error);
+                    toastr.error(String(error?.message || error));
+                    break;
+                }
+            }
+
             const formData = new FormData(formElement);
             formData.set('file_type', format);
             formData.set('avatar', file);
@@ -24623,6 +24759,10 @@ jQuery(async function () {
 
         if (importedFileNames.length > 0 && isCurrentChatImportTarget(target)) {
             toastr.success(t`Successfully imported ${importedFileNames.length} chat(s).`);
+        }
+
+        if (groupListChanged) {
+            try { await showImportedGroups(importedGroups, target); } catch (error) { console.error('Could not show the imported group:', error); }
         }
 
         if (isCurrentChatImportTarget(target)) await displayPastChats(importedFileNames);
