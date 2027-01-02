@@ -1,1 +1,0 @@
-In Korean, menus, settings, help texts, messages and the tours now read naturally and politely, use one word for one thing and say what the English says, and Miso, Nori and Taro each speak in their own manner; **Meownuscript** and **Boxes and Kitties** have not been read through yet, and only the words they share with the rest of the app have changed there.
