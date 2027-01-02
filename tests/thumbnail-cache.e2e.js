@@ -157,6 +157,11 @@ for (const phone of [true, false]) {
                 await shows(first, account.avatar, 'red', 'The chat shows the new picture at once', '#chat');
 
                 // Coming back to a page that stayed open asks for the current versions; the next drawing uses them.
+                // An open page asks for new labels at most every 30 seconds, so the person comes back a little later than that.
+                await second.evaluate(() => {
+                    const now = Date.now.bind(Date);
+                    Date.now = () => now() + 31000;
+                });
                 const versions = second.waitForResponse(response => response.url().endsWith('/thumbnail/versions'));
                 await second.evaluate(() => window.dispatchEvent(new window.Event('focus')));
                 expect((await versions).ok()).toBe(true);
