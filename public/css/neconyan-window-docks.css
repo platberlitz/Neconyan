@@ -114,6 +114,118 @@ body.neco-window-resizing {
     user-select: none;
 }
 
+/* The header's other buttons share the row in equal columns; this one stays a square. */
+.scratchpad-app .scratchpad-header-actions > .scratchpad-window-menu {
+    flex: 0 0 38px;
+    padding-inline: 0;
+}
+
+.notes-header .notes-window-menu {
+    flex: 0 0 auto;
+}
+
+/* Side windows the user has placed. Boxes come from window-docks.js. */
+body.neconyan.neco-docks-on #sheld {
+    left: calc(var(--neco-sidebar-offset, 0px) + var(--neco-dock-left, 0px)) !important;
+    right: calc(var(--neco-sidebar-offset-right, 0px) + var(--neco-dock-right, 0px)) !important;
+}
+
+body.neconyan.neco-docks-on :is([data-neco-dock], .neco-dock-part) {
+    position: fixed !important;
+    z-index: 60 !important;
+    top: calc(var(--sb-topbar-layout-offset, 0px) + var(--dock-y)) !important;
+    bottom: auto !important;
+    box-sizing: border-box !important;
+    width: var(--dock-width) !important;
+    max-width: none !important;
+    height: var(--dock-height) !important;
+    max-height: none !important;
+}
+
+body.neconyan.neco-docks-on :is([data-neco-dock='left'], .neco-dock-part[data-side='left']) {
+    left: calc(var(--neco-sidebar-offset, 0px) + var(--dock-inset)) !important;
+    right: auto !important;
+}
+
+body.neconyan.neco-docks-on :is([data-neco-dock='right'], .neco-dock-part[data-side='right']) {
+    left: auto !important;
+    right: calc(var(--neco-sidebar-offset-right, 0px) + var(--dock-inset)) !important;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock='left'] {
+    border-right: 1px solid var(--neco-border);
+    border-left: 0;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock='right'] {
+    border-right: 0;
+    border-left: 1px solid var(--neco-border);
+}
+
+/* Kept rendered, so its scroll position and unsent text survive. */
+body.neconyan.neco-docks-on [data-neco-dock-hidden] {
+    visibility: hidden !important;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock] > :is(.scratchpad-resizer, .notes-resizer, .ica--tpanel-resizer) {
+    display: none;
+}
+
+body.neconyan.neco-docks-on .neco-dock-resizer {
+    z-index: 61 !important;
+}
+
+.neco-dock-strip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    margin: 0;
+    padding: 12px 0;
+    border: 0;
+    border-radius: 0;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    font: inherit;
+    cursor: pointer;
+}
+
+.neco-dock-strip[data-side='left'] {
+    border-right: 1px solid var(--neco-border);
+}
+
+.neco-dock-strip[data-side='right'] {
+    border-left: 1px solid var(--neco-border);
+}
+
+.neco-dock-strip-arrow {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+}
+
+.neco-dock-strip-name {
+    overflow: hidden;
+    font-family: var(--sb-font-display, inherit);
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    writing-mode: vertical-rl;
+}
+
+.neco-dock-strip:hover {
+    background: color-mix(in srgb, var(--neco-ginger) 16%, var(--neco-surface));
+}
+
+.neco-dock-strip:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: -2px;
+}
+
 /* The sidebar clips its contents, so its handle sits just inside the edge. */
 #neconyan-sidebar-resizer {
     right: 0;

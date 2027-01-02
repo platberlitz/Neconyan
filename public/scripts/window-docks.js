@@ -12,12 +12,43 @@ export const SIDEBAR_MAX_WIDTH = 420;
 export const CHAT_MIN_WIDTH = 360;
 export const RESIZE_STEP = 32;
 
-/** Filled in by power-user.js (`read`, `write`) and window-docks-ui.js (`sync`). */
+/** Side windows: Scratchpad, Notebooks, Companions. */
+export const DOCK_MIN_WIDTH = 320;
+export const DOCK_MIN_HEIGHT = 240;
+export const DOCK_STRIP_WIDTH = 44;
+export const DOCK_DIVIDER = 8;
+export const DOCK_TAB_BAR = 40;
+
+/** Filled in by power-user.js (`read`, `write`, `canFloat`) and window-docks-ui.js (the rest). */
 export const dockStorage = {
     read: () => ({}),
     write: () => {},
+    canFloat: () => false,
     sync: () => {},
+    openMenu: () => {},
 };
+
+/**
+ * Windows that can share a side, by id. Each has `title()`, `icon`, `normalWidth`, `defaultSide()`,
+ * `getElement()`, `getWidth()`, `setWidth(width)`, `isOpen()`, `isBeside()`, `showBeside()` and `close()`.
+ */
+export const dockWindows = new Map();
+
+export function registerDockWindow(definition) {
+    dockWindows.set(definition.id, definition);
+    dockStorage.sync();
+}
+
+/** True once the user has placed a side window. Until then the windows keep their original places. */
+export function isDockLayoutArranged() {
+    const state = dockStorage.read();
+    return [...dockWindows.keys()].some(id => isDockEntry(state?.[id]));
+}
+
+/** Whether an open side window closes to make room for the one being opened. */
+export function sideWindowGivesWay(id, openerId) {
+    return !isDockLayoutArranged() || ![id, openerId].every(key => dockWindows.get(key)?.isBeside());
+}
 
 const isDockEntry = entry => Boolean(entry && typeof entry === 'object' && entry.dock);
 
@@ -56,5 +87,96 @@ export function resolveSidebar(state, viewportWidth) {
     return {
         side: entry?.dock === 'right' ? 'right' : 'left',
         width: clampSidebarWidth(entry?.size, viewportWidth),
+    };
+}
+
+function stackHeights(windows, areaHeight) {
+    const usable = areaHeight - DOCK_DIVIDER * (windows.length - 1);
+    const spare = usable - DOCK_MIN_HEIGHT * windows.length;
+    if (spare < 0) return null;
+    const shares = windows.map(({ share }) => (share > 0 ? share : 1 / windows.length));
+    const total = shares.reduce((sum, share) => sum + share, 0);
+    const extra = shares.map(share => Math.max(0, usable * share / total - DOCK_MIN_HEIGHT));
+    const extraTotal = extra.reduce((sum, value) => sum + value, 0);
+    return extra.map(value => DOCK_MIN_HEIGHT + (extraTotal ? spare * value / extraTotal : spare / windows.length));
+}
+
+/**
+ * Places the docked windows. `recency` lists ids from the least to the most recently used.
+ * Boxes are measured from the sidebar's edge and the top of the chat area.
+ */
+export function layoutDocks({ viewportWidth, sidebarWidth = 0, pinnedWidth = 0, areaHeight, windows, recency = [] }) {
+    const entries = windows
+        .map((entry, index) => ({ ...entry, index, collapsed: Boolean(entry.collapsed) }))
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.index - b.index);
+    const on = side => entries.filter(entry => entry.side === side);
+    const openOn = side => on(side).filter(entry => !entry.collapsed);
+    const latest = list => list.reduce((best, entry) => (recency.indexOf(entry.id) > recency.indexOf(best.id) ? entry : best));
+    const stripWidth = side => (on(side).some(entry => entry.collapsed) ? DOCK_STRIP_WIDTH : 0);
+    const available = viewportWidth - sidebarWidth - pinnedWidth - CHAT_MIN_WIDTH;
+    const autoCollapsed = [];
+
+    if (openOn('left').length && openOn('right').length
+        && DOCK_MIN_WIDTH * 2 + stripWidth('left') + stripWidth('right') > available) {
+        const keep = latest(entries.filter(entry => !entry.collapsed)).side;
+        for (const entry of openOn(keep === 'left' ? 'right' : 'left')) {
+            entry.collapsed = true;
+            autoCollapsed.push(entry.id);
+        }
+    }
+
+    const widths = Object.fromEntries(['left', 'right'].map(side => [side,
+        openOn(side).length ? Math.max(DOCK_MIN_WIDTH, ...openOn(side).map(entry => entry.size || DOCK_MIN_WIDTH)) : 0]));
+    const over = widths.left + widths.right + stripWidth('left') + stripWidth('right') - available;
+    const shrinkable = ['left', 'right'].reduce((sum, side) => sum + Math.max(0, widths[side] - DOCK_MIN_WIDTH), 0);
+    if (over > 0 && shrinkable > 0) {
+        for (const side of ['left', 'right']) {
+            widths[side] -= Math.max(0, widths[side] - DOCK_MIN_WIDTH) * Math.min(1, over / shrinkable);
+        }
+    }
+
+    const boxes = {};
+    const sides = {};
+    for (const side of ['left', 'right']) {
+        const edge = side === 'right' ? pinnedWidth : 0;
+        const strip = stripWidth(side);
+        const width = Math.round(widths[side]);
+        const inset = edge + strip;
+        const closed = on(side).filter(entry => entry.collapsed);
+        closed.forEach((entry, index) => {
+            boxes[entry.id] = { side, mode: 'strip', inset: edge, y: areaHeight * index / closed.length, width: strip, height: areaHeight / closed.length };
+        });
+        const open = openOn(side);
+        const heights = open.length > 1 ? stackHeights(open, areaHeight) : [areaHeight];
+        const active = open.length ? latest(open).id : null;
+        let y = 0;
+        open.forEach((entry, index) => {
+            if (!heights) {
+                boxes[entry.id] = { side, mode: entry.id === active ? 'open' : 'hidden', inset, y: DOCK_TAB_BAR, width, height: areaHeight - DOCK_TAB_BAR };
+                return;
+            }
+            boxes[entry.id] = { side, mode: 'open', inset, y, width, height: heights[index] };
+            y += heights[index] + DOCK_DIVIDER;
+        });
+        sides[side] = { total: edge + strip + width, inset, width, ids: open.map(entry => entry.id), tabs: !heights, active };
+    }
+    return { boxes, sides, autoCollapsed };
+}
+
+/** The widest a side may become while the chat keeps its minimum. */
+export function clampDockWidth(width, { viewportWidth, sidebarWidth = 0, taken = 0 }) {
+    const maximum = Math.max(DOCK_MIN_WIDTH, viewportWidth - sidebarWidth - taken - CHAT_MIN_WIDTH);
+    return Math.round(Math.min(maximum, Math.max(DOCK_MIN_WIDTH, width)));
+}
+
+/** Keeps a floating window on screen. */
+export function clampFloat({ left, top, width, height }, { viewportWidth, viewportHeight }) {
+    const w = Math.round(Math.min(viewportWidth - 16, Math.max(DOCK_MIN_WIDTH, width)));
+    const h = Math.round(Math.min(viewportHeight - 16, Math.max(DOCK_MIN_HEIGHT, height)));
+    return {
+        left: Math.round(Math.min(viewportWidth - w - 8, Math.max(8, left))),
+        top: Math.round(Math.min(viewportHeight - h - 8, Math.max(8, top))),
+        width: w,
+        height: h,
     };
 }

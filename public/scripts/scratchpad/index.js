@@ -19,6 +19,8 @@ import { callGenericPopup, POPUP_RESULT, POPUP_TYPE } from '../popup.js';
 import { buildTextDiffMarkup, textDiffParts } from '../text-diff.js';
 import { accountStorage } from '../util/AccountStorage.js';
 import { getCurrentUserHandle } from '../user.js';
+import { registerDockWindow, sideWindowGivesWay } from '../window-docks.js';
+import { createWindowMenuButton, describeDockWindow } from '../window-docks-ui.js';
 import { foldSearchText } from '../util/fuzzy-search.js';
 import * as api from './api.js';
 import { addReplyVersion, prepareChange, replyVersionTarget } from './changes.js';
@@ -725,6 +727,7 @@ function applyLayout() {
     root.dataset.layout = layout;
     root.dataset.fullscreen = String(fullscreen);
     app.el.layoutButton.hidden = phone || fullscreen;
+    app.el.windowMenu.hidden = phone || fullscreen;
     const toggleLabel = app.layout === 'full' ? t`Beside chat` : t`Full width`;
     app.el.layoutButton.querySelector('span').textContent = toggleLabel;
     app.el.layoutButton.title = toggleLabel;
@@ -783,6 +786,12 @@ function startResize(event) {
     handle.addEventListener('pointermove', move);
     handle.addEventListener('pointerup', stop);
     handle.addEventListener('pointercancel', stop);
+}
+
+function setWidth(width) {
+    app.width = width;
+    applyLayout();
+    writePrefs();
 }
 
 function resizeWithKeys(event) {
@@ -847,6 +856,12 @@ function build() {
         tabindex: '0',
         onpointerdown: startResize,
         onkeydown: resizeWithKeys,
+        ondblclick: () => setWidth(DEFAULT_WIDTH),
+    });
+    el.windowMenu = createWindowMenuButton({
+        className: 'menu_button scratchpad-button scratchpad-window-menu',
+        name: t`Scratchpad`,
+        describe: () => describeDockWindow('neconyan-scratchpad'),
     });
     el.root = h('section', { id: 'neconyan-scratchpad', class: 'scratchpad-app', 'aria-label': t`Scratchpad`, hidden: true },
         el.resizer,
@@ -856,11 +871,36 @@ function build() {
                 el.heading,
                 el.sourceLabel,
                 el.sourceHint),
-            h('div', { class: 'scratchpad-header-actions' }, el.newSession, el.layoutButton, el.close)),
+            h('div', { class: 'scratchpad-header-actions' }, el.newSession, el.layoutButton, el.close, el.windowMenu)),
         h('div', { class: 'scratchpad-tab-row' }, tabList, el.fullscreenButton),
         h('div', { class: 'scratchpad-body' }, el.panels.chat, el.panels.context, el.panels.sessions));
     document.body.append(el.root);
     document.addEventListener('keydown', fullscreenEscape);
+    registerDockWindow({
+        id: 'neconyan-scratchpad',
+        title: () => t`Scratchpad`,
+        icon: 'fa-clipboard-list',
+        normalWidth: DEFAULT_WIDTH,
+        defaultSide: () => 'right',
+        getElement: () => el.root,
+        getWidth: () => app.width,
+        setWidth,
+        isOpen: () => app.open,
+        isBeside: () => !isPhone() && app.layout === 'beside' && !app.fullscreen,
+        showBeside: () => {
+            app.fullscreen = false;
+            app.layout = 'beside';
+            writePrefs();
+            applyLayout();
+        },
+        close: hideScratchpad,
+        // A shared side is short, so the details start folded and the message box stays in view.
+        onStacked: () => {
+            if (app.overviewCollapsed) return;
+            app.overviewCollapsed = true;
+            renderOverview();
+        },
+    });
 
     globalThis.matchMedia?.(PHONE_QUERY).addEventListener?.('change', () => app.open && applyLayout());
     globalThis.addEventListener('resize', () => app.open && applyLayout());
@@ -5446,7 +5486,7 @@ export async function openScratchpad({ tab = '', note = null, assistant = '', ca
     build();
     readPrefs();
     if (!app.open) app.opener = opener;
-    globalThis.NeconyanNotes?.hide?.();
+    if (sideWindowGivesWay('neconyan-notes', 'neconyan-scratchpad')) globalThis.NeconyanNotes?.hide?.();
     setNotebookSource(note);
     app.open = true;
     app.el.root.hidden = false;
@@ -5535,10 +5575,11 @@ export function isScratchpadOpen() {
     return app.open;
 }
 
-/** Workspace rail navigation hides a full-width or phone Scratchpad, and Notes always replaces it. */
+/** Workspace rail navigation hides a full-width or phone Scratchpad. Notes replaces it unless they share an arranged layout. */
 export function onWorkspaceRoute(route) {
     if (route === 'scratchpad') return;
-    if (!app.open || route === 'notes' || isPhone() || app.layout === 'full' || app.fullscreen) hideScratchpad();
+    const replaced = route === 'notes' && sideWindowGivesWay('neconyan-scratchpad', 'neconyan-notes');
+    if (!app.open || replaced || isPhone() || app.layout === 'full' || app.fullscreen) hideScratchpad();
 }
 
 globalThis.NeconyanScratchpad = Object.freeze({
