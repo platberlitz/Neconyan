@@ -2,7 +2,7 @@ import { promptAttachmentHash } from '../prompt-media-client.js';
 import { conversationImageOrigin, imageInputIssueDetail, isImageInputIssue } from '../prompt-media-policy.js';
 import { getRequestHeaders, is_send_press } from '../../script.js';
 import { isChatNavigationBlocked } from '../chat-navigation-flight.js';
-import { holdControl, isStarting } from '../startup-gate.js';
+import { holdSend } from '../startup-gate.js';
 import { t, translate } from '../i18n.js';
 import { formatLocaleSlots } from '../localization-format.js';
 import { shownError } from '../shown-error.js';
@@ -240,11 +240,17 @@ export function focusConversationInput() {
     }
 }
 
+/** Identifies the conversation that the message box belongs to. */
+function getConversationPlace() {
+    const avatar = getCurrentCharAvatar();
+    if (!avatar) return '';
+    const groupId = getConversationGroupIdForAvatar(avatar);
+    const branchId = getConversationThreadStore(avatar, { groupId, personaId: getConversationPersonaId() })?.activeBranchId;
+    return [avatar, groupId, branchId].join('/');
+}
+
 export async function submitConversationInput() {
-    if (isStarting()) {
-        holdControl(document.getElementById(CHROME_IDS.send));
-        return;
-    }
+    if (holdSend(CHROME_IDS.send, CHROME_IDS.input, getConversationPlace)) return;
     if (isChatNavigationBlocked()) return;
     const account = getCurrentUserHandle();
     if (is_send_press || conversationState.conversationUploadActive) {

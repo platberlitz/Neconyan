@@ -21,7 +21,8 @@ if (globalThis[RUNTIME_GUARD_KEY]?.initializing || globalThis[RUNTIME_GUARD_KEY]
             runtimeState.initializing = false;
             runtimeState.initialized = true;
         }, fail);
-        waitBeforeStart(runtimeState.ready);
+        // Its panel, prompt and chat observers follow shortly after its data.
+        waitBeforeStart(runtimeState.ready.then(() => runtimeState.panelReady), 'Dialogue Colors');
     } catch (error) {
         fail(error);
     }

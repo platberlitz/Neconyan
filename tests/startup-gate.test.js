@@ -21,6 +21,9 @@ class FakeElement {
 describe('taps made while extensions are still starting', () => {
     let listeners;
     let gate;
+    let sendButton;
+    const keepMessage = (getPlace = () => 'chat A') => gate.holdSend('send_but', 'send_textarea', getPlace);
+    const settle = () => new Promise(resolve => setTimeout(resolve, 5));
     const saved = {};
 
     const send = (type, target, { isTrusted = true, key } = {}) => {
@@ -31,11 +34,13 @@ describe('taps made while extensions are still starting', () => {
 
     beforeEach(async () => {
         listeners = new Map();
-        for (const name of ['window', 'Element', 'HTMLElement']) saved[name] = globalThis[name];
+        for (const name of ['window', 'document', 'Element', 'HTMLElement']) saved[name] = globalThis[name];
         globalThis.window = {
             addEventListener: (type, listener) => listeners.set(type, listener),
             removeEventListener: type => listeners.delete(type),
         };
+        sendButton = new FakeElement(['#send_but']);
+        globalThis.document = { getElementById: () => sendButton };
         globalThis.Element = FakeElement;
         globalThis.HTMLElement = FakeElement;
         await jest.isolateModulesAsync(async () => {
@@ -139,5 +144,66 @@ describe('taps made while extensions are still starting', () => {
         gate.holdTapsUntilStarted();
         expect(gate.isStarting()).toBe(false);
         expect(listeners.size).toBe(0);
+    });
+
+    test('keeps a message while a late extension loads, names it, and sends once it has arrived', async () => {
+        let arrive;
+        const shown = jest.fn();
+        gate.onStartupWaiting(shown);
+        gate.holdTapsUntilStarted();
+        expect(keepMessage()).toBe(true);
+        expect(shown).toHaveBeenLastCalledWith({ send: true, started: false, names: [] });
+        gate.waitBeforeStart(new Promise(resolve => { arrive = resolve; }), 'Late Hook', { late: true });
+        await gate.settleBeforeStart(60_000);
+        gate.finishStartup();
+        expect(sendButton.click).not.toHaveBeenCalled();
+        expect(sendButton.attributes.get('data-startup-waiting')).toBe('true');
+        expect(shown).toHaveBeenLastCalledWith({ send: true, started: true, names: ['Late Hook'] });
+        expect(keepMessage()).toBe(true);
+        arrive();
+        await settle();
+        expect(sendButton.click).toHaveBeenCalledTimes(1);
+        expect(shown).toHaveBeenLastCalledWith(null);
+        expect(keepMessage()).toBe(false);
+    });
+
+    test('sends without a late extension only when the person says so', () => {
+        gate.holdTapsUntilStarted();
+        gate.waitBeforeStart(new Promise(() => {}), 'Late Hook', { late: true });
+        keepMessage();
+        gate.sendHeldNow();
+        expect(sendButton.click).not.toHaveBeenCalled();
+        gate.finishStartup();
+        expect(sendButton.click).not.toHaveBeenCalled();
+        gate.sendHeldNow();
+        expect(sendButton.click).toHaveBeenCalledTimes(1);
+        expect(keepMessage()).toBe(false);
+    });
+
+    test('a tap does not wait for a late extension', () => {
+        const row = new FakeElement(['button']);
+        gate.holdTapsUntilStarted();
+        gate.waitBeforeStart(new Promise(() => {}), 'Late Hook', { late: true });
+        send('click', row);
+        gate.finishStartup();
+        expect(row.click).toHaveBeenCalledTimes(1);
+    });
+
+    test('does not send a kept message in another chat, or one that is being changed', async () => {
+        let place = 'chat A';
+        gate.holdTapsUntilStarted();
+        keepMessage(() => place);
+        place = 'chat B';
+        gate.finishStartup();
+        expect(sendButton.click).not.toHaveBeenCalled();
+
+        let arrive;
+        gate.waitBeforeStart(new Promise(resolve => { arrive = resolve; }), 'Late Hook');
+        expect(keepMessage()).toBe(true);
+        listeners.get('input')({ isTrusted: true, target: { id: 'send_textarea' } });
+        expect(sendButton.attributes.size).toBe(0);
+        arrive();
+        await settle();
+        expect(sendButton.click).not.toHaveBeenCalled();
     });
 });

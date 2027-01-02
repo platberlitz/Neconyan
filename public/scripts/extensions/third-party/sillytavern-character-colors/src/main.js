@@ -629,10 +629,13 @@ export function init() {
     syncAutomaticRuntime();
 
     let waitAttempts = 0;
+    let finishPanel;
+    runtimeState.panelReady = new Promise(resolve => { finishPanel = resolve; });
     const waitUI = setInterval(() => {
         waitAttempts++;
         if (document.getElementById('extensions_settings')) {
             clearInterval(waitUI);
+            finishPanel();
             createUI();
             mountWandMenuItem();
             registerKeyboardShortcuts();
@@ -640,7 +643,7 @@ export function init() {
             populateProfileDropdown();
             if (settings.enabled) {
                 clearDomCache();
-                injectPrompt();
+                flushPromptInjection();
                 setupChatRootObserver();
                 setupChatObserver();
                 startDomHealthCheck();
@@ -649,6 +652,7 @@ export function init() {
             }
         } else if (waitAttempts > 60) {
             clearInterval(waitUI);
+            finishPanel();
             console.warn('[Dialogue Colors] #extensions_settings never appeared after 30s; the settings panel was not created. Reload SillyTavern to retry.');
         }
     }, 500);

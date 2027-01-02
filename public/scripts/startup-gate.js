@@ -12,17 +12,52 @@ const WAITING_ATTRIBUTE = 'data-startup-waiting';
 
 let started = false;
 let holding = false;
-/** @type {HTMLElement | null} */
-let heldControl = null;
-/** @type {Set<Promise<void>>} */
-const unfinishedSetups = new Set();
+/** @type {{ control: HTMLElement, send?: { inputId: string, getPlace: () => string, place: string } } | null} */
+let held = null;
+/** @type {Map<Promise<void>, { name: string, late: boolean }>} */
+const unfinishedSetups = new Map();
+let sendAnyway = false;
+let showWaiting = () => {};
 
-function releaseHeldControl() {
-    const control = heldControl;
-    heldControl = null;
-    control?.removeAttribute(WAITING_ATTRIBUTE);
-    control?.removeAttribute('aria-busy');
-    return control;
+/** What an extension that has not finished loading is called. */
+const unfinishedNames = () => [...new Set([...unfinishedSetups.values()].map(setup => setup.name).filter(Boolean))];
+
+function announce() {
+    showWaiting(held && { send: Boolean(held.send), started, names: unfinishedNames() });
+}
+
+/** @param {{ control: HTMLElement, send?: { inputId: string, getPlace: () => string, place: string } }} next */
+function hold(next) {
+    release();
+    held = next;
+    next.control.setAttribute(WAITING_ATTRIBUTE, 'true');
+    next.control.setAttribute('aria-busy', 'true');
+    if (next.send) window.addEventListener('input', forgetEditedSend, { capture: true });
+    announce();
+}
+
+function release() {
+    const last = held;
+    if (!last) return null;
+    held = null;
+    last.control.removeAttribute(WAITING_ATTRIBUTE);
+    last.control.removeAttribute('aria-busy');
+    if (last.send) window.removeEventListener('input', forgetEditedSend, { capture: true });
+    announce();
+    return last;
+}
+
+function pressHeld() {
+    const last = release();
+    if (!last?.control.isConnected) return;
+    // A message kept in one chat must not go out in another.
+    if (last.send && last.send.getPlace() !== last.send.place) return;
+    last.control.click();
+}
+
+function forgetEditedSend(event) {
+    // Text that is being changed again is not ready to go. It stays in the box.
+    if (event.isTrusted && event.target?.id === held?.send?.inputId) release();
 }
 
 function findWaitingControl(event) {
@@ -62,11 +97,35 @@ const LISTENERS = [
 
 /** Keeps one control to press when startup finishes, and shows it as waiting. The last one wins. */
 export function holdControl(control) {
-    releaseHeldControl();
-    if (!control) return;
-    heldControl = control;
-    control.setAttribute(WAITING_ATTRIBUTE, 'true');
-    control.setAttribute('aria-busy', 'true');
+    if (control) hold({ control });
+}
+
+/**
+ * Keeps a message in its box while extensions are still loading, so it does not go out without
+ * their hooks. It is sent when they have finished or when the person chooses not to wait.
+ * @param {string} buttonId Send button to press later
+ * @param {string} inputId Box that holds the text
+ * @param {() => string} getPlace Identifies the chat the message belongs to
+ * @returns {boolean} true when the message has to wait
+ */
+export function holdSend(buttonId, inputId, getPlace) {
+    const late = started && !sendAnyway && unfinishedSetups.size > 0;
+    if (!isStarting() && !late) return false;
+    const control = document.getElementById(buttonId);
+    if (control) hold({ control, send: { inputId, getPlace, place: getPlace() } });
+    return true;
+}
+
+/** Sends the kept message without the extensions that are still loading. */
+export function sendHeldNow() {
+    if (!started) return;
+    sendAnyway = true;
+    if (held?.send) pressHeld();
+}
+
+/** @param {(waiting: { send: boolean, started: boolean, names: string[] } | null) => void} show */
+export function onStartupWaiting(show) {
+    showWaiting = show;
 }
 
 /** Keeps taps from now until startup finishes. */
@@ -83,29 +142,36 @@ export function isStarting() {
 }
 
 /**
- * For an extension whose own set-up goes on after its script has loaded: kept taps also wait
- * for this promise. A set-up that fails counts as finished.
+ * For an extension whose own set-up goes on after its script has loaded: kept taps and messages
+ * also wait for this promise. A set-up that fails counts as finished.
  * @param {Promise<unknown>} setup
+ * @param {string} [name] Shown to a person who is waiting for it
+ * @param {{ late?: boolean }} [options] late when startup already goes on without it, so only messages wait
  */
-export function waitBeforeStart(setup) {
-    if (started) return;
+export function waitBeforeStart(setup, name = '', { late = false } = {}) {
+    sendAnyway = false;
     const finished = Promise.resolve(setup).then(() => {}, () => {}).then(() => {
         unfinishedSetups.delete(finished);
+        if (!started || !held?.send) return;
+        if (unfinishedSetups.size) announce();
+        else pressHeld();
     });
-    unfinishedSetups.add(finished);
+    unfinishedSetups.set(finished, { name, late });
 }
 
 /** Resolves when those set-ups have finished, or after the limit. Waits only while taps are kept. */
 export async function settleBeforeStart(limit = 10_000) {
-    if (!isStarting() || !unfinishedSetups.size) return;
+    const waiting = [...unfinishedSetups].filter(([, { late }]) => !late).map(([setup]) => setup);
+    if (!isStarting() || !waiting.length) return;
     let timer;
     const timeout = new Promise(resolve => { timer = setTimeout(resolve, limit); });
-    await Promise.race([Promise.all(unfinishedSetups), timeout]);
+    await Promise.race([Promise.all(waiting), timeout]);
     clearTimeout(timer);
 }
 
 /**
- * Ends the wait and carries out the kept tap.
+ * Ends the wait and carries out the kept tap. A kept message goes on waiting for extensions
+ * that are still loading.
  * @param {{ replay?: boolean }} [options] replay is false when startup failed
  */
 export function finishStartup({ replay = true } = {}) {
@@ -114,6 +180,7 @@ export function finishStartup({ replay = true } = {}) {
     for (const [type, listener] of LISTENERS) {
         window.removeEventListener(type, listener, { capture: true });
     }
-    const control = releaseHeldControl();
-    if (replay && control?.isConnected) control.click();
+    if (!replay) release();
+    else if (held?.send && unfinishedSetups.size) announce();
+    else pressHeld();
 }

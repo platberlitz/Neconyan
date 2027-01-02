@@ -30,6 +30,7 @@ import {
     syncExtensionToggleState,
 } from './extensions-manager.js';
 import { setExtensionLoadErrors } from './app-evidence-log.js';
+import { waitBeforeStart } from './startup-gate.js';
 
 export {
     SimpleMutex as ModuleWorkerWrapper,
@@ -1098,6 +1099,24 @@ function showExtensionLoadErrors() {
 }
 
 /**
+ * Tells listeners that were added after startup went on which chat is open, as they missed its opening.
+ * @param {Set<Function>} known Listeners that were there before, and were told. New ones are added.
+ */
+async function announceOpenChat(known) {
+    const added = (eventSource.events?.[event_types.CHAT_CHANGED] ?? []).filter(listener => !known.has(listener));
+    added.forEach(listener => known.add(listener));
+    const { chatId } = getContext();
+    if (!chatId) return;
+    for (const listener of added) {
+        try {
+            await listener(chatId);
+        } catch (error) {
+            console.error('A late extension could not read the open chat', error);
+        }
+    }
+}
+
+/**
  * Tries to activate all available extensions that are not already active.
  * @returns {Promise<void>}
  */
@@ -1203,6 +1222,7 @@ async function activateExtensions() {
     }
 
     await waitForActivations([...activationPromises.keys()]);
+    const chatListeners = new Set(eventSource.events?.[event_types.CHAT_CHANGED]);
     for (const name of stalled) {
         if (finished.has(name)) continue;
         const displayName = manifests[name]?.display_name || name;
@@ -1211,10 +1231,12 @@ async function activateExtensions() {
         console.error('Startup continues without extension', name, loadError);
         extensionLoadErrors.add(message);
         // It may still arrive, and is then active like any other.
-        activationPromises.get(name).then(() => {
+        const arrival = activationPromises.get(name).then(async () => {
             extensionLoadErrors.delete(message);
             showExtensionLoadErrors();
+            await announceOpenChat(chatListeners);
         });
+        waitBeforeStart(arrival, displayName, { late: true });
     }
     showExtensionLoadErrors();
 }

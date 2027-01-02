@@ -568,6 +568,18 @@ function saveUserInput() {
     console.debug('User Input -- ', userInput);
 }
 const saveUserInputDebounced = debounce(saveUserInput);
+let userInputDraftStarted = false;
+
+/** Brings back the unsent text and keeps it saved from then on. Home can be typed in before the rest of this file starts. */
+export function startUserInputDraft() {
+    if (userInputDraftStarted) return;
+    userInputDraftStarted = true;
+    restoreUserInput();
+    document.getElementById('send_textarea').addEventListener('input', () => {
+        userInputPending = true;
+        saveUserInputDebounced();
+    });
+}
 
 // A page closed inside the delay would otherwise bring back older text, such as a message already sent.
 window.addEventListener('pagehide', () => {
@@ -1008,9 +1020,6 @@ export function initRossMods() {
     let lastSendTextAreaLength = sendTextArea?.value?.length ?? 0;
     let pendingSendTextAreaFit = 0;
     sendTextArea.addEventListener('input', () => {
-        userInputPending = true;
-        saveUserInputDebounced();
-
         if (cssAutofit) {
             // Unset modifications made with a manual resize
             if (sendTextArea.style.height && sendTextArea.style.height !== 'auto') {
@@ -1056,7 +1065,9 @@ export function initRossMods() {
         });
     });
 
-    restoreUserInput();
+    startUserInputDraft();
+    // Text that was there before this ran still needs its size.
+    if (sendTextArea.value) sendTextArea.dispatchEvent(new Event('input', { bubbles: true }));
 
     // Swipe gestures (see: https://www.npmjs.com/package/swiped-events)
     function isMessageSwipeGesture(e) {

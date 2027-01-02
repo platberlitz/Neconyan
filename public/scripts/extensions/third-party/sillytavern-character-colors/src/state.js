@@ -8,6 +8,7 @@ export const runtimeState = {
     initializing: false,
     initialized: false,
     ready: null,
+    panelReady: null,
     contextMenuSetup: false,
     keyboardSetup: false,
     eventsRegistered: false,

@@ -23,7 +23,7 @@ import {
     lodash,
 } from './lib.js';
 
-import { favsToHotswap, getMessageTimeStamp, dragElement, isMobile, initRossMods } from './scripts/RossAscends-mods.js';
+import { favsToHotswap, getMessageTimeStamp, dragElement, isMobile, initRossMods, startUserInputDraft } from './scripts/RossAscends-mods.js';
 import { isChatNavigationBlocked, setChatNavigationBlocked } from './scripts/chat-navigation-flight.js';
 import { hasReaderInputSince, stampChatOpenFocus } from './scripts/chat-open-focus-guard.js';
 import { readMessageExpression, writeMessageExpression, renderMessageExpression, showLoadedMessageExpressions } from './scripts/expression-history.js';
@@ -384,7 +384,8 @@ import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
 import { loadStylesheetAsync, initDynamicStyles } from './scripts/dynamic-styles.js';
 import { waitForStartupReadiness } from './scripts/startup-readiness.js';
-import { finishStartup, holdControl, holdTapsUntilStarted, isStarting, settleBeforeStart } from './scripts/startup-gate.js';
+import { finishStartup, holdSend, holdTapsUntilStarted, settleBeforeStart } from './scripts/startup-gate.js';
+import { initStartupWaitingNotice } from './scripts/startup-waiting-notice.js';
 import { initInputMarkdown } from './scripts/input-md-formatting.js';
 import { AbortReason } from './scripts/util/AbortReason.js';
 import { initSystemPrompts } from './scripts/sysprompt.js';
@@ -1680,6 +1681,7 @@ async function firstLoadInit() {
         // A launch that goes straight to a chat or a tool must not show Home first.
         if (power_user.auto_load_chat || location.search || location.hash) return;
         holdTapsUntilStarted();
+        startUserInputDraft();
         void prepareHomeData().then(async () => {
             await startWelcomeScreen();
             await openStartupHome();
@@ -1715,6 +1717,7 @@ async function firstLoadInit() {
         initDomHandlers();
         initStandaloneMode();
         initLibraryShims();
+        initStartupWaitingNotice();
         addShowdownPatch(showdown);
         addDOMPurifyHooks();
         // Neconyan: card script detection - see #94.
@@ -6238,10 +6241,7 @@ async function drawCaughtUpMessages() {
  * Send the message currently typed into the chat box.
  */
 export async function sendTextareaMessage() {
-    if (isStarting()) {
-        holdControl(document.getElementById('send_but'));
-        return;
-    }
+    if (holdSend('send_but', 'send_textarea', () => `${selected_group ?? this_chid}/${getCurrentChatId()}`)) return;
     if (isExecutingCommandsFromChatInput) return;
     const textareaText = String($('#send_textarea').val());
     if (isSlashCommandText(textareaText)) {

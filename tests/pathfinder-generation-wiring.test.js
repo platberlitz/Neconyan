@@ -210,7 +210,7 @@ function createHost({ agentsExtension = false } = {}) {
     context.refreshToolReplyGroups = () => {};
     context.chatChromeReleaseToken = 0;
     context.isChatScrollInMotion = () => false;
-    context.isStarting = () => false;
+    context.holdSend = () => false;
     context.runWhenChatScrollSettles = callback => callback();
     context.clearStreamingProcessorIfCurrent = processor => { if (context.streamingProcessor === processor) context.streamingProcessor = null; };
     context.setExtensionPrompt = jest.fn((key, value) => { context.extension_prompts[key] = { value }; });
