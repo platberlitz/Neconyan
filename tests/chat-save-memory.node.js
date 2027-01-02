@@ -361,6 +361,8 @@ const scenarios = {
 
 // RECORD_CHAT_SAVE_GOLDEN=<file> runs these scenarios and writes what they produce, which is how the
 // golden file was made from the code before the change.
+// Its backup lists (and backup counts) were recorded again when saves began to keep fewer copies; the old code, run on
+// these same scenarios, gives every other value in it.
 const RECORD = process.env.RECORD_CHAT_SAVE_GOLDEN;
 const recorded = {};
 
@@ -394,11 +396,17 @@ function observe(t, { start, next, then = [], create = false, deferBackup = fals
     if (!create) fs.writeFileSync(f.filename, rows(start));
     let result;
     for (const [step, records] of [next, ...then].entries()) {
+        if (step) counter = step * 1000; // Later steps do not depend on how many ids the backups of earlier ones drew.
         const input = create && step === 0
             ? { operationKey: 'create-1', mode: 'create', sourceKind: 'storage', destination: locator, expectedVacancy: 0, records, backup: { deferBackup } }
             : { operationKey: `update-${step}`, mode: 'update', source: f.source(), records, backup: { deferBackup } };
         result = commitSingleChatWrite(f.scope, input, host);
-        if (step === 0) tamper?.(f.scope.directories.backups);
+        if (step === 0 && tamper) {
+            tamper(f.scope.directories.backups);
+            // A copy from a moment ago is not looked at again; one from a minute ago is compared with the chat.
+            const aged = Date.now() / 1000 - 60;
+            fs.utimesSync(latestRegularBackup(f.scope.directories.backups), aged, aged);
+        }
     }
     const state = readRoleplayAccount(f.scope);
     const head = state.resources[state.paths[roleplayPathKey(state, 'chat', locator)].instanceId].head;
@@ -468,6 +476,7 @@ function observePatched(t, { start, next, then = [], deferBackup = false, host =
     fs.writeFileSync(f.filename, rows(start));
     let result;
     for (const [step, records] of [next, ...then].entries()) {
+        if (step) counter = step * 1000; // Later steps do not depend on how many ids the backups of earlier ones drew.
         const { accountId, dataEpoch, instanceId, revision, rawHash, locator } = f.source();
         const source = { kind: 'storage', accountId, dataEpoch, instanceId, revision, rawHash, locator, dependencies: [] };
         const baseLines = fs.readFileSync(f.filename, 'utf8').split('\n').slice(1);

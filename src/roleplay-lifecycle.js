@@ -232,7 +232,7 @@ function prunableReceipts(state, scope, keepKeyHash) {
 // exactly those records (which is what hashes to `pending.after.contentHash`, computed from them when staging)
 // instead of being parsed into a second copy of the chat. The text is read from the payload bytes when a writer
 // asks for it and is not kept here. Anything that does not match, or a replay with no staged write, takes the
-// full parse below.
+// full parse below, which leaves `replaces` unknown, so the writer keeps a copy of the old chat.
 function preparedFromStaged(pending, bytes, staged) {
     // A patch built these bytes from the saved file's own lines and the new ones: its header, new lines and kept lines are checked again.
     if (staged?.patch) return staged.patch.matches(bytes) ? staged.prepared : null;
@@ -242,7 +242,7 @@ function preparedFromStaged(pending, bytes, staged) {
     else delete inputRecords[0].chat_metadata.integrity;
     return { changed: pending.changed, inputRecords, records: staged.records, bytes,
         get serialized() { return bytes.toString('utf8'); },
-        integrity: pending.after.integrity };
+        integrity: pending.after.integrity, replaces: staged.replaces };
 }
 
 function preparedFromPayload(pending, bytes, staged = null) {
@@ -1014,7 +1014,7 @@ function stageChatWrite(lease, input, host, intent, { source, before, beforeByte
     stageRoleplayPayload(lease, id, pending.after.payload, bytes, CHAT_LIMIT, { rawHash, readBack: false });
     for (const payload of memory.payloads) stageRoleplayPayload(lease, id, payload.name, payload.bytes, MAX_ARCHIVE_BYTES);
     state.pending = pending;
-    return prepared.patch ? { records: null, patch: prepared.patch, prepared, beforeFile } : { records: prepared.records, beforeFile, serverWrite: prepared.serverWrite };
+    return prepared.patch ? { records: null, patch: prepared.patch, prepared, beforeFile } : { records: prepared.records, replaces: prepared.replaces, beforeFile, serverWrite: prepared.serverWrite };
 }
 
 function prepareAndApplyChatWrite(lease, input, host, intent, context) {

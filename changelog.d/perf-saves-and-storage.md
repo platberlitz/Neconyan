@@ -1,0 +1,1 @@
+Saving a long chat writes fewer backup copies, so edits and replies are stored sooner. The text from before an edit or a deletion still gets its backup, and one chat's clean-up no longer removes the backups of another chat whose name starts the same way.
