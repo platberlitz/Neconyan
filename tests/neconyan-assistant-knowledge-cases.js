@@ -1065,6 +1065,7 @@ export const refreshedKnowledgeCases = [
     ['Where did Frontend Icon go?', 'chat.sleepers', 'Tab icon (formerly Frontend Icon)'],
     ['Where is Cats & icons?', 'chat.sleepers', 'Cats & icons (formerly Interface)'],
     ['Where is Bottom Bar Size now?', 'appearance.bottom-bar-size', 'On this computer beside Desktop Button Size'],
+    ['What does the Choose bar buttons gear do?', 'appearance.bottom-bar-buttons', 'press the gear (Choose bar buttons) beside the eye in the bar'],
     ['Where are Bottom Bar Buttons?', 'appearance.bottom-bar-buttons', 'Settings → Layout → On this computer or On this phone → Bottom Bar Buttons'],
     ['Where is Animated background previews?', 'appearance.backgrounds', 'Animated background previews is a switch in that Background panel'],
     ['Where is Allow card scripts?', 'tools.card-scripts', 'Settings → Privacy & alerts → Privacy → Media and card scripts holds Allow card scripts'],

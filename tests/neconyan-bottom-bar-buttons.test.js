@@ -124,11 +124,12 @@ describe('bottom chat bar layout wiring in neconyan-tabs.js', () => {
         expect(buildSource).toContain('deleteButton: deleteBtn');
     });
 
-    test('the gear is for computers only', () => {
+    test('the gear is for computers only and the phone menu opens the same settings', () => {
         expect(BOTTOM_CHAT_BAR_DESKTOP_ONLY).toEqual(['barSettings']);
         expect(getTabsFunctionSource('buildBottomChatBar')).toContain('searchToggleBtn, barSettingsBtn, hideBtn, deleteBtn');
         expect(getTabsFunctionSource('renderBottomChatBarButtonSettingsList')).toContain('!BOTTOM_CHAT_BAR_DESKTOP_ONLY.includes(id)');
         expect(getTabsFunctionSource('applyBottomChatBarButtonLayout')).toContain('isMobileViewport() && BOTTOM_CHAT_BAR_DESKTOP_ONLY.includes(unit.id)');
+        expect(getTabsFunctionSource('renderPersonaPickerBarButtonsControls')).toContain('addEventListener(\'click\', openBottomChatBarButtonSettings)');
         expect(readSource('public', 'css', 'neconyan-mobile-shell.css')).toMatch(/\.sb-bottom-chat-bar-settings \{\s*display: none;/);
     });
 

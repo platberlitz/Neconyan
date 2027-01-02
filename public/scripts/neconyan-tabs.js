@@ -23427,11 +23427,12 @@ function refreshOpenPersonaPicker() {
 
     renderPersonaPickerAppendixControls(picker, context, currentAvatarId);
     renderPersonaPickerAuthorsNoteControls(picker, context, currentAvatarId);
+    renderPersonaPickerBarButtonsControls(picker);
     positionPersonaPicker(picker, bubble);
 }
 
 function renderPersonaPickerAppendixControls(picker, context, avatarId) {
-    const existing = picker.querySelector('.sb-persona-picker-appendices:not(.sb-persona-picker-authors-note)');
+    const existing = picker.querySelector('.sb-persona-picker-appendices:not(.sb-persona-picker-authors-note, .sb-persona-picker-bar-buttons)');
     if (!avatarId) {
         existing?.remove();
         return;
@@ -23566,6 +23567,32 @@ function renderPersonaPickerAuthorsNoteControls(picker, context, avatarId) {
         document.getElementById('persona_author_note_open_button')?.click();
     });
     header.append(title, status, editButton);
+    section.appendChild(header);
+    picker.insertBefore(section, picker.querySelector('.sb-persona-picker-bar-buttons'));
+}
+
+function renderPersonaPickerBarButtonsControls(picker) {
+    const existing = picker.querySelector('.sb-persona-picker-bar-buttons');
+    if (!isMobileViewport()) {
+        existing?.remove();
+        return;
+    }
+    if (existing) {
+        return;
+    }
+
+    const section = createElement('section', {
+        className: 'sb-persona-picker-appendices sb-persona-picker-bar-buttons',
+        attrs: { 'aria-label': 'Bottom Bar Buttons' },
+    });
+    const header = createElement('div', { className: 'sb-persona-picker-appendices-header' });
+    const chooseButton = createElement('button', {
+        className: 'sb-persona-picker-manage menu_button menu_button_icon',
+        attrs: { type: 'button', title: 'Choose bar buttons' },
+    });
+    chooseButton.innerHTML = '<i class="fa-solid fa-gear fa-fw" aria-hidden="true"></i><span>Choose</span>';
+    chooseButton.addEventListener('click', openBottomChatBarButtonSettings);
+    header.append(createElement('strong', { text: 'Bottom Bar Buttons' }), chooseButton);
     section.appendChild(header);
     picker.appendChild(section);
 }
