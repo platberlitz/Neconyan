@@ -399,6 +399,10 @@ body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-layout
     gap: 14px;
 }
 
+body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-nav-column {
+    position: static;
+}
+
 body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-nav-column > .sb-settings-tabs-nav {
     position: static;
     flex-flow: row wrap;

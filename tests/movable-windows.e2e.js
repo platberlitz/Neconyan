@@ -203,6 +203,14 @@ test.describe('on a computer', () => {
         const details = await box(page, '#user-settings-block .sb-settings-detail');
         expect(details[2]).toBeGreaterThan(380);
         expect(details[0] + details[2]).toBeLessThanOrEqual(1280);
+        const gapBelowTabs = () => page.evaluate(() => {
+            const tabs = document.querySelector('#user-settings-block .sb-settings-tabs-nav').getBoundingClientRect();
+            const content = document.querySelector('#user-settings-block .sb-settings-detail').getBoundingClientRect();
+            return content.top - tabs.bottom;
+        });
+        expect(await gapBelowTabs()).toBeGreaterThanOrEqual(0);
+        await page.locator('#user-settings-block .sb-settings-detail').evaluate(element => element.scrollIntoView({ block: 'end' }));
+        expect(await gapBelowTabs()).toBeGreaterThanOrEqual(0);
         await choose(page, '#user-settings-block', 'reset');
         expect((await box(page, '#user-settings-block'))[2]).toBe(1036);
     });
