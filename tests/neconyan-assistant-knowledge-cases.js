@@ -948,6 +948,7 @@ export const refreshedKnowledgeCases = [
     ['Meower refresh failed with Bad Request', 'meower.reasoning-effort', 'stays readable below the composer'],
     ['Can I reopen a chat with the persona from my last message without locking it?', 'personas.restore-last', 'Reopen chats with the persona from my last message'],
     ['How do I edit my persona from the bottom bar persona picker?', 'personas.picker-edit', 'The pencil at the far right of each row'],
+    ['Where are the Guided Generations settings?', 'tools.guided', 'Guided Generations settings in the wand menu'],
     ['Why did my reasoning effort Auto change to None?', 'generation.reasoning-auto', 'Auto now stays selected'],
     ['Why is None unavailable for a NanoGPT thinking model?', 'generation.reasoning-auto', 'NanoGPT thinking variants'],
     ['My new account only has Narrator, who can I talk to?', 'start.first-characters', 'all three move into your character list'],

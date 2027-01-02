@@ -755,7 +755,7 @@ describe('Neconyan workspace rail behavior', () => {
         expect(groups.primary[groups.primary.indexOf('chat-archive') - 1]).toBe('gallery');
         expect(groups.primary[groups.primary.indexOf('chat-archive') + 1]).toBe('litterbox');
         expect(groups.primary[groups.primary.indexOf('litterbox') + 1]).toBe('usage');
-        expect(groups.advanced).toEqual(['presets', 'sampling', 'formatting', 'regex', 'preset-tools', 'chat-completion-tabs', 'prompt-tags', 'macro-enhanced', 'prompting-lab', 'deep-swipe']);
+        expect(groups.advanced).toEqual(['presets', 'sampling', 'guided-generations', 'formatting', 'regex', 'preset-tools', 'chat-completion-tabs', 'prompt-tags', 'macro-enhanced', 'prompting-lab', 'deep-swipe']);
         expect(groups.lore).toEqual(['persona', 'expressions', 'quick-image-gen', 'image-sandbox', 'botsearcher', 'pathfinder', 'world-info-lab', 'lorebook-distiller', 'time-machine']);
         expect(groups.appearance).toEqual(['background', 'dialogue-colors', 'termeownal-ui', 'css-snippets', 'regex-agent-themes']);
         expect(groups.finer).toEqual(['server', 'console-logs', 'debugger']);
@@ -794,6 +794,42 @@ describe('Neconyan workspace rail behavior', () => {
             ['debugger', true, 'neconyan-debugger'],
             ['gallery', true, 'quick-image-gen'],
         ]);
+    });
+
+    test('Guided Generations opens its settings and shows only while the extension is on', () => {
+        const calls = [];
+        const runtime = createWelcomeRuntime();
+        runtime.context.NeconyanShell = { openExtensionSettings: id => calls.push(id) };
+        runtime.context.activateNeconyanRailRoute('guided-generations');
+        expect(calls).toEqual(['guided-generations']);
+
+        class HTMLElement {
+            constructor() { this.dataset = {}; this.children = []; }
+            appendChild(child) { this.children.push(child); }
+        }
+        const host = new HTMLElement();
+        const context = vm.createContext({
+            HTMLElement,
+            createNeconyanRailButton: ({ route }) => Object.assign(new HTMLElement(), { route }),
+            activateNeconyanRailRoute() {},
+        });
+        vm.runInContext([railRoutesSource(), getWelcomeFunctionSource('appendNeconyanRailButtons')].join('\n'), context);
+        context.appendNeconyanRailButtons(host, [['guided-generations', 'Guided Generations', 'fa-compass']]);
+        const [button] = host.children;
+        expect([button.hidden, button.dataset.neconyanRailExtension]).toEqual([true, 'guided-generations']);
+
+        let extension = null;
+        const shell = vm.createContext({
+            document: { querySelectorAll: selector => selector.includes('rail-extension') ? [button] : [] },
+            findExtension: id => id === 'guided-generations' ? extension : null,
+        });
+        vm.runInContext(tabsSource.match(/^function mountNeconyanNativeTools\([\s\S]*?^}/m)[0], shell);
+        const hiddenFor = value => {
+            extension = value;
+            shell.mountNeconyanNativeTools();
+            return button.hidden;
+        };
+        expect([null, { enabled: true }, { enabled: false }].map(hiddenFor)).toEqual([true, false, true]);
     });
 
     test('switched-off tools open Extensions, on/off tools flip in place, open-able tools launch, the rest open settings', () => {
@@ -860,7 +896,7 @@ describe('Neconyan workspace rail behavior', () => {
             'tabs-off': { present: true, enabled: true, switchedOn: false, actions: ['toggle', 'settings'] },
         };
         const context = vm.createContext({
-            document: { querySelectorAll: () => buttons },
+            document: { querySelectorAll: selector => selector.includes('rail-tool') ? buttons : [] },
             findNeconyanNativeTool: id => tools[id],
             createElement: (_tag, options) => ({ ...options, remove() {} }),
             formatLocaleSlots, translate: value => value,

@@ -1544,6 +1544,7 @@ const NN_SEARCH_PAGES = Object.freeze([
     { route: 'extensions', label: 'Extensions', description: 'Turn tools on and off, and install new ones.', keywords: ['plugins', 'add-ons', 'install extension', 'manage extensions'] },
     { route: 'presets', label: 'Presets', description: 'Saved bundles of prompts and reply settings.', keywords: ['prompt manager', 'chat completion preset'] },
     { route: 'sampling', label: 'Sampling', description: 'How the model picks its words: temperature, penalties and more.', keywords: ['temperature', 'top p', 'top k', 'penalty', 'samplers', 'seed', 'logit bias'] },
+    { route: 'guided-generations', label: 'Guided Generations', description: 'Settings for the buttons that steer replies, swipes and your own lines.', keywords: ['guided swipe', 'guided response', 'guided impersonate', 'guides', 'steer replies'] },
     { route: 'formatting', label: 'Formatting', description: 'Templates and system prompts sent to the model.', keywords: ['advanced formatting', 'context template', 'instruct', 'system prompt', 'tokenizer'] },
     { route: 'regex', label: 'Regexes', description: 'Find-and-replace rules for messages and prompts.', keywords: ['regex', 'find and replace', 'scripts'] },
     { route: 'expressions', label: 'Character Expressions', description: 'Character pictures that change with the mood of each reply.', keywords: ['sprites', 'emotions', 'classifier'] },
@@ -3666,6 +3667,9 @@ function mountNeconyanNativeTools() {
             button.querySelector('span')?.after(badge);
         }
         if (!off) badge?.remove();
+    }
+    for (const button of document.querySelectorAll('#neconyan-workspace-rail [data-neconyan-rail-extension]')) {
+        button.hidden = !findExtension(button.dataset.neconyanRailExtension)?.enabled;
     }
 }
 

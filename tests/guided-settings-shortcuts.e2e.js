@@ -83,6 +83,14 @@ for (const phone of [true, false]) {
                 await expectSettingsOpen(page);
                 await expect(page.locator('#send_textarea')).toHaveValue('An unsent line');
             });
+
+            test('the sidebar entry under Fine-tuning opens the settings', async ({ page }) => {
+                const entry = page.locator('#neconyan-workspace-rail [data-neconyan-route="guided-generations"]');
+                await expect(entry).not.toHaveAttribute('hidden');
+                await entry.evaluate(element => { const group = element.closest('details'); if (group) group.open = true; });
+                await press(entry);
+                await expectSettingsOpen(page);
+            });
         }
     });
 }
