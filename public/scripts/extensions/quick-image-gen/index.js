@@ -301,7 +301,7 @@ import * as i18n from "../../i18n.js";
 import { formatInterfaceCount, formatInterfaceSlots, formatLocaleSlots } from "../../localization-format.js";
 import { shownError } from "../../shown-error.js";
 import { uiText } from "../../ui-text.js";
-import { waitBeforeStart } from "../../startup-gate.js";
+import { holdRepliesFor } from "../../startup-gate.js";
 import { SCOPED_CAPTIONS, shownStyleName } from "./captions.js";
 import { providerError } from "./lib/provider-error.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
@@ -24363,6 +24363,7 @@ function initializeQuickImageGen() {
             bindMessageGenerateActionClicks();
             initMessageGenerateActionObserver();
             await registerQigSlashCommands();
+            const chatAtStart = getContext().chatId;
             await loadCharSettings();
 
             // Populate LLM override dropdowns if enabled
@@ -24380,6 +24381,8 @@ function initializeQuickImageGen() {
 
             const { eventSource, event_types } = scriptModule;
             bindHostEventHandlers(eventSource, event_types);
+            // A chat can be opened while this set-up is still running.
+            if (getContext().chatId !== chatAtStart) handleHostChatChanged(getContext().chatId);
         } catch (err) {
             console.error("[Quick Image Gen] Initialization failed:", err);
             reportInitializationFailure(err);
@@ -24396,7 +24399,7 @@ quickImageGenInitializationPromise = new Promise((resolve, reject) => {
     });
 });
 void quickImageGenInitializationPromise.catch(() => {});
-waitBeforeStart(quickImageGenInitializationPromise, "Quick Image Gen", { folder: "/extensions/quick-image-gen/" });
+holdRepliesFor(quickImageGenInitializationPromise, "Quick Image Gen", "/extensions/quick-image-gen/");
 
 /**
  * A failed init used to leave nothing but a console line, so the drawer simply never

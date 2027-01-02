@@ -114,6 +114,7 @@ import { kai_settings } from './kai-settings.js';
 import { instruct_presets, selectContextPreset, selectInstructPreset } from './instruct-mode.js';
 import { debounce_timeout, SWIPE_DIRECTION, SWIPE_SOURCE } from './constants.js';
 import { followRenamedCharacter, markChatOpenRequests } from './chat-open-requests.js';
+import { mayStartReply, rememberCaller } from './startup-gate.js';
 export {
     executeSlashCommands, executeSlashCommandsWithOptions, getSlashCommandsHelp, registerSlashCommand,
 };
@@ -363,7 +364,7 @@ export function initDefaultSlashCommands() {
                 $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
 
                 await delay(1);
-                await Generate('impersonate', options);
+                await Generate('impersonate', { ...options, requestedBy: args?._abortController });
             });
 
             if (shouldAwait) {
@@ -4832,6 +4833,10 @@ async function askCharacter(args, text) {
 
     const chId = getCharIndex(character);
 
+    // The message and the other character come first, so wait for extensions that are still loading before both.
+    const allowed = mayStartReply(() => `${this_chid}/${getCurrentChatId()}`, { requestedBy: args._abortController });
+    if (allowed !== true && !await allowed) return '';
+
     if (text) {
         const mesText = getRegexedString(text.trim(), regex_placement.SLASH_COMMAND);
         // Sending a message implicitly saves the chat, so this needs to be done before changing the character
@@ -4876,7 +4881,7 @@ async function askCharacter(args, text) {
         toastr.info(t`Asking ${name} something...`);
         // Neconyan: /ask reads the provider's own reply as its answer, so it keeps the
         // browser generation instead of a durable Roleplay workflow.
-        askResult = await Generate('normal', { skipNativeRoleplay: true });
+        askResult = await Generate('normal', { skipNativeRoleplay: true, replyAllowed: true });
     } catch (error) {
         restoreCharacter();
         console.error('Error running /ask command', error);
@@ -5133,7 +5138,7 @@ async function triggerGenerationCallback(args, value) {
         }
 
         // Generate from the chat, never from text typed while the command was waiting.
-        await Generate('normal', { force_chid: chid, suppressUserMessage: true });
+        await Generate('normal', { force_chid: chid, suppressUserMessage: true, requestedBy: args?._abortController });
     })();
 
     if (shouldAwait) {
@@ -5750,7 +5755,7 @@ async function continueChatCallback(args, prompt) {
         $('#send_textarea').val('')[0].dispatchEvent(new Event('input', { bubbles: true }));
 
         const options = prompt?.trim() ? { quiet_prompt: prompt.trim(), quietToLoud: true } : {};
-        await Generate('continue', options);
+        await Generate('continue', { ...options, requestedBy: args?._abortController });
     })().catch(error => {
         if (error?.message !== 'Timeout waiting for generation unlock') {
             console.error('Error running /continue command:', error);
@@ -5780,12 +5785,12 @@ async function regenerateChatCallback(args) {
         }
 
         if (selected_group) {
-            outerResolve(Promise.resolve(regenerateGroup()));
+            outerResolve(Promise.resolve(regenerateGroup({ requestedBy: args?._abortController })));
             return '';
         }
 
         outerResolve(new Promise(innerResolve => setTimeout(() => {
-            innerResolve(Generate('regenerate'));
+            innerResolve(Generate('regenerate', { requestedBy: args?._abortController }));
         }, 1)));
         return '';
     }, 1));
@@ -5812,7 +5817,7 @@ async function swipeChatCallback(args) {
             return '';
         }
 
-        outerResolve(Promise.resolve(swipe(null, direction, { source: SWIPE_SOURCE.SLASH_COMMAND, repeated: false })));
+        outerResolve(Promise.resolve(swipe(null, direction, { source: SWIPE_SOURCE.SLASH_COMMAND, repeated: false, generationOptions: { requestedBy: args?._abortController } })));
         return '';
     }, 1));
 
@@ -7193,7 +7198,9 @@ async function executeSlashCommandsWithOptions(text, options = {}) {
 
     let closure;
     try {
-        closure = parser.parse(text, true, options.parserFlags, options.abortController ?? new SlashCommandAbortController());
+        const abortController = options.abortController ?? new SlashCommandAbortController();
+        rememberCaller(abortController);
+        closure = parser.parse(text, true, options.parserFlags, abortController);
         closure.scope.parent = options.scope;
         if (typeof options.source === 'string' && options.source.startsWith(CARD_SCRIPT_SANDBOX_SOURCE_PREFIX)) {
             const sandboxScope = new SlashCommandScope(options.scope ?? undefined);

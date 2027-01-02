@@ -40,7 +40,7 @@ import { prepareSavedAgentRegexDisplay } from './regex-display-ingress.js';
 import { syncEditorMultiPicker } from './editor-multi-picker.js';
 import { activateSendButtons, CLIENT_VERSION, chat, getChatGeneration, getCurrentChatId, getRequestHeaders, is_send_press, normalizeContentText, saveChatDebounced, saveSettings, saveSettingsDebounced, substituteParams, settingsReady } from '../../../script.js';
 import { getCurrentUserHandle } from '../../user.js';
-import { waitBeforeStart } from '../../startup-gate.js';
+import { holdRepliesFor } from '../../startup-gate.js';
 import { eventSource, event_types } from '../../events.js';
 import { getCurrentLocale, localizeMessage, t, translate } from '../../i18n.js';
 import { shownError } from '../../shown-error.js';
@@ -8005,7 +8005,7 @@ let diceRollerStart = null;
 const agentsFirstStart = new Promise(resolve => { resolveAgentsFirstStart = resolve; });
 registerSettingsSetupTask('in-chat-agents first start', agentsFirstStart);
 // Agents listen for replies only once their library has loaded.
-waitBeforeStart(agentsFirstStart, 'Agents', { folder: '/extensions/in-chat-agents/' });
+holdRepliesFor(agentsFirstStart, 'Agents', '/extensions/in-chat-agents/');
 
 /** Extensions start while the settings are still loading, and nothing can be saved until they are in. */
 function waitForSettingsReady() {

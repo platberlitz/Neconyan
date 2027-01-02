@@ -21,7 +21,7 @@ let holding = false;
  */
 /** @type {Held | null} */
 let held = null;
-/** @type {Map<Promise<void>, { name: string, late: boolean, folder: string }>} */
+/** @type {Map<Promise<void>, { name: string, folder: string }>} */
 const unfinishedSetups = new Map();
 let sendAnyway = false;
 let showWaiting = () => {};
@@ -135,15 +135,15 @@ export function holdSend(buttonId, inputId, getPlace) {
  * Asks whether a reply may start now. Call it before anything in the chat is changed, because
  * the chat has to stay as it is while the reply waits for extensions that are still loading.
  * @param {() => string} getPlace Identifies the chat the reply belongs to
- * @param {{ signal?: AbortSignal, automatic?: boolean }} [options] automatic when no person asked for it, so it
- * never takes the place of something a person is waiting for
+ * @param {{ signal?: AbortSignal, automatic?: boolean, requestedBy?: object }} [options] automatic when no person asked
+ * for it, so it never takes the place of something a person is waiting for. requestedBy was given to rememberCaller.
  * @returns {true | Promise<boolean>} false when the reply was given up
  */
-export function mayStartReply(getPlace, { signal, automatic = false } = {}) {
+export function mayStartReply(getPlace, { signal, automatic = false, requestedBy } = {}) {
     if (sendAnyway || !unfinishedSetups.size) return true;
     // An extension that asks for a reply during its own set-up must not wait for itself.
-    const caller = String(new Error().stack);
-    const setups = [...unfinishedSetups].filter(([, { folder }]) => !folder || !caller.includes(folder)).map(([setup]) => setup);
+    const own = [...callersOwnSetups(), ...(ownRequests.get(requestedBy) ?? [])];
+    const setups = [...unfinishedSetups.keys()].filter(setup => !own.includes(setup));
     if (!setups.length) return true;
     if (signal?.aborted || (automatic && held)) return Promise.resolve(false);
     return new Promise(resolve => {
@@ -186,14 +186,14 @@ export function isStarting() {
 }
 
 /**
- * For an extension whose own set-up goes on after its script has loaded: kept taps and messages
- * also wait for this promise. A set-up that fails counts as finished.
+ * For an extension that is still loading, or whose own set-up goes on after its script has loaded:
+ * messages and replies wait for this promise. Opening a chat or a page does not. A set-up that fails
+ * counts as finished.
  * @param {Promise<unknown>} setup
- * @param {string} [name] Shown to a person who is waiting for it
- * @param {{ late?: boolean, folder?: string }} [options] late when startup already goes on without it, so only
- * messages and replies wait. folder is the extension's path, which tells its own requests from a person's.
+ * @param {string} name Shown to a person who is waiting for it
+ * @param {string} [folder] The extension's path, which tells its own requests from a person's
  */
-export function waitBeforeStart(setup, name = '', { late = false, folder = '' } = {}) {
+export function holdRepliesFor(setup, name, folder = '') {
     sendAnyway = false;
     const finished = Promise.resolve(setup).then(() => {}, () => {}).then(() => {
         unfinishedSetups.delete(finished);
@@ -201,17 +201,29 @@ export function waitBeforeStart(setup, name = '', { late = false, folder = '' } 
         if (mustStillWait()) announce();
         else pressHeld();
     });
-    unfinishedSetups.set(finished, { name, late, folder });
+    unfinishedSetups.set(finished, { name, folder });
 }
 
-/** Resolves when those set-ups have finished, or after the limit. Waits only while taps are kept. */
-export async function settleBeforeStart(limit = 10_000) {
-    const waiting = [...unfinishedSetups].filter(([, { late }]) => !late).map(([setup]) => setup);
-    if (!isStarting() || !waiting.length) return;
-    let timer;
-    const timeout = new Promise(resolve => { timer = setTimeout(resolve, limit); });
-    await Promise.race([Promise.all(waiting), timeout]);
-    clearTimeout(timer);
+/** The unfinished set-ups of the extension whose code is running right now. */
+function callersOwnSetups() {
+    const limit = Error.stackTraceLimit;
+    Error.stackTraceLimit = 50;
+    const caller = String(new Error().stack);
+    Error.stackTraceLimit = limit;
+    return [...unfinishedSetups].filter(([, { folder }]) => folder && caller.includes(folder)).map(([setup]) => setup);
+}
+
+/** @type {WeakMap<object, Promise<void>[]>} */
+const ownRequests = new WeakMap();
+
+/**
+ * Remembers which extension asked for work that starts a reply only later. Not every browser still knows
+ * the caller by then, so call this before the first await and pass the same object to mayStartReply.
+ * @param {object} request
+ */
+export function rememberCaller(request) {
+    if (!unfinishedSetups.size || ownRequests.has(request)) return;
+    ownRequests.set(request, callersOwnSetups());
 }
 
 /**

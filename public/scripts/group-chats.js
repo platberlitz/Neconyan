@@ -1807,10 +1807,10 @@ async function _save(job) {
 }
 
 // Group chats
-async function regenerateGroup() {
+async function regenerateGroup({ requestedBy } = {}) {
     if (is_group_generating) return;
     // The replies below are deleted first, so wait for extensions that are still loading before that.
-    const allowed = mayStartReply(() => `${selected_group}/${getCurrentChatId()}`);
+    const allowed = mayStartReply(() => `${selected_group}/${getCurrentChatId()}`, { requestedBy });
     if (allowed !== true && !await allowed) {
         if (!is_group_generating) setSendButtonState(false);
         return;

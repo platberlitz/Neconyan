@@ -384,7 +384,7 @@ import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
 import { loadStylesheetAsync, initDynamicStyles } from './scripts/dynamic-styles.js';
 import { waitForStartupReadiness } from './scripts/startup-readiness.js';
-import { finishStartup, holdSend, holdTapsUntilStarted, mayStartReply, settleBeforeStart } from './scripts/startup-gate.js';
+import { finishStartup, holdSend, holdTapsUntilStarted, mayStartReply } from './scripts/startup-gate.js';
 import { initStartupWaitingNotice } from './scripts/startup-waiting-notice.js';
 import { initInputMarkdown } from './scripts/input-md-formatting.js';
 import { AbortReason } from './scripts/util/AbortReason.js';
@@ -1858,7 +1858,6 @@ async function firstLoadInit() {
         void showLanguageChoicePrompt().catch(error => console.warn('Language choice unavailable.', error));
         const { initChatNavigation } = await import('./scripts/chat-navigation.js');
         await initChatNavigation();
-        await settleBeforeStart();
         finishStartup({ replay: !isChatNavigationBlocked() });
         initMewmory();
         window.dispatchEvent(new Event('neconyan:ready'));
@@ -10414,6 +10413,8 @@ function removeLastMessage(messageId = null) {
  *
  * @typedef {object} GenerateOptions
  * @property {boolean} [automatic_trigger] If the generation was triggered automatically (e.g. group auto mode).
+ * @property {boolean} [replyAllowed] The caller has already waited for extensions that are still loading, or must not wait for them.
+ * @property {object} [requestedBy] The object given to rememberCaller (startup-gate.js) when this reply was asked for.
  * @property {boolean} [force_name2] If a char name should be forced to add to the prompt's last line (Text Completion, non-Instruct only).
  * @property {string} [quiet_prompt] A system instruction to use for the quiet prompt.
  * @property {boolean} [quietToLoud] Whether the system instruction should be sent in background (quiet) or a foreground (loud) mode.
@@ -10602,11 +10603,11 @@ function getReplyPlace() {
     return `${selected_group ?? this_chid}/${getCurrentChatId()}`;
 }
 
-export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null, validateStoryRoute = null, storySwipe = false, getStoryControls = null, storyRetryPrefix = null, replyAllowed = false } = {}, dryRun = false) {
+export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null, validateStoryRoute = null, storySwipe = false, getStoryControls = null, storyRetryPrefix = null, replyAllowed = false, requestedBy = null } = {}, dryRun = false) {
     // Every reply passes here. Nothing has been read or changed yet, so it can wait for extensions that are
     // still loading. Background requests, tool passes and members of a running group turn do not wait.
     if (!(replyAllowed || dryRun || depth || type === 'quiet' || is_group_generating || isChatNavigationBlocked())) {
-        const allowed = mayStartReply(getReplyPlace, { signal, automatic: Boolean(automatic_trigger) });
+        const allowed = mayStartReply(getReplyPlace, { signal, automatic: Boolean(automatic_trigger), requestedBy });
         if (allowed !== true && !await allowed) {
             if (!activeGenerationRun && !activeRoleplayJob && !is_group_generating) {
                 unblockGeneration(type, { emitGenerationEnded: false, force: true });
@@ -21787,7 +21788,7 @@ export async function swipe(event, direction, { source, repeated, message = chat
     // A swipe past the last version writes a new one. The saved versions stay untouched while it waits.
     if (willSwipeGenerate(mesId, direction, { source, repeated, forceSwipeId })) {
         const target = chat[mesId];
-        const allowed = mayStartReply(getReplyPlace, { signal: generationOptions?.signal });
+        const allowed = mayStartReply(getReplyPlace, { signal: generationOptions?.signal, requestedBy: generationOptions?.requestedBy });
         if (allowed !== true && (!await allowed || chat[mesId] !== target || (!bypassesChecks && (isGenerating() || !isSwipingAllowed()))
             || !willSwipeGenerate(mesId, direction, { source, repeated, forceSwipeId }))) return;
         generationOptions = { ...generationOptions, replyAllowed: true };

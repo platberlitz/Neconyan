@@ -30,7 +30,7 @@ import { OVERSWIPE_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from '
 import { buildAssistantKnowledge, getAssistantKnowledgeBudget } from '../public/scripts/neconyan-assistant-knowledge.js';
 import { combineRoleplayTextPrompt } from '../public/scripts/roleplay-text-format.js';
 import { isChatNavigationBlocked } from '../public/scripts/chat-navigation-flight.js';
-import { finishStartup, mayStartReply, waitBeforeStart } from '../public/scripts/startup-gate.js';
+import { finishStartup, mayStartReply, holdRepliesFor } from '../public/scripts/startup-gate.js';
 import { getPendingChatNameCommit } from '../public/scripts/chat-label.js';
 import { isSlashCommandText } from '../public/scripts/slash-commands/SlashCommandRuntimeUtils.js';
 import { collectGenerationStream } from '../public/scripts/generation-stream-result.js';
@@ -1135,7 +1135,7 @@ describe('owned host generation flow', () => {
             globalThis.window = { removeEventListener() {} };
             finishStartup();
             delete globalThis.window;
-            waitBeforeStart(new Promise(resolve => { arrive = resolve; }), 'Slow');
+            holdRepliesFor(new Promise(resolve => { arrive = resolve; }), 'Slow');
         }
         const saved = structuredClone(context.chat[0]);
         const swiped = contextSwipe.to(null, 'right', { source: SWIPE_SOURCE.SLASH_COMMAND, forceDuration: 0, generationOptions: controls });

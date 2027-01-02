@@ -117,28 +117,6 @@ describe('taps made while extensions are still starting', () => {
         expect(control.attributes.size).toBe(0);
     });
 
-    test('waits for an extension that is still setting itself up, even when that fails', async () => {
-        let finish;
-        let settled = false;
-        gate.holdTapsUntilStarted();
-        gate.waitBeforeStart(new Promise(resolve => { finish = resolve; }));
-        gate.waitBeforeStart(Promise.reject(new Error('set-up failed')));
-        const settling = gate.settleBeforeStart().then(() => { settled = true; });
-        await new Promise(resolve => setTimeout(resolve, 20));
-        expect(settled).toBe(false);
-        finish();
-        await settling;
-        expect(settled).toBe(true);
-    });
-
-    test('stops waiting for a set-up that never ends, and does not wait when no taps are kept', async () => {
-        gate.waitBeforeStart(new Promise(() => {}));
-        await gate.settleBeforeStart(60_000);
-        gate.holdTapsUntilStarted();
-        await gate.settleBeforeStart(20);
-        expect(gate.isStarting()).toBe(true);
-    });
-
     test('never starts holding after startup ended', () => {
         gate.finishStartup();
         gate.holdTapsUntilStarted();
@@ -153,8 +131,7 @@ describe('taps made while extensions are still starting', () => {
         gate.holdTapsUntilStarted();
         expect(keepMessage()).toBe(true);
         expect(shown).toHaveBeenLastCalledWith({ send: true, reply: false, started: false, names: [] });
-        gate.waitBeforeStart(new Promise(resolve => { arrive = resolve; }), 'Late Hook', { late: true });
-        await gate.settleBeforeStart(60_000);
+        gate.holdRepliesFor(new Promise(resolve => { arrive = resolve; }), 'Late Hook');
         gate.finishStartup();
         expect(sendButton.click).not.toHaveBeenCalled();
         expect(sendButton.attributes.get('data-startup-waiting')).toBe('true');
@@ -169,7 +146,7 @@ describe('taps made while extensions are still starting', () => {
 
     test('sends without a late extension only when the person says so', () => {
         gate.holdTapsUntilStarted();
-        gate.waitBeforeStart(new Promise(() => {}), 'Late Hook', { late: true });
+        gate.holdRepliesFor(new Promise(() => {}), 'Late Hook');
         keepMessage();
         gate.sendHeldNow();
         expect(sendButton.click).not.toHaveBeenCalled();
@@ -183,7 +160,7 @@ describe('taps made while extensions are still starting', () => {
     test('a tap does not wait for a late extension', () => {
         const row = new FakeElement(['button']);
         gate.holdTapsUntilStarted();
-        gate.waitBeforeStart(new Promise(() => {}), 'Late Hook', { late: true });
+        gate.holdRepliesFor(new Promise(() => {}), 'Late Hook');
         send('click', row);
         gate.finishStartup();
         expect(row.click).toHaveBeenCalledTimes(1);
@@ -198,7 +175,7 @@ describe('taps made while extensions are still starting', () => {
         expect(sendButton.click).not.toHaveBeenCalled();
 
         let arrive;
-        gate.waitBeforeStart(new Promise(resolve => { arrive = resolve; }), 'Late Hook');
+        gate.holdRepliesFor(new Promise(resolve => { arrive = resolve; }), 'Late Hook');
         expect(keepMessage()).toBe(true);
         listeners.get('input')({ isTrusted: true, target: { id: 'send_textarea' } });
         expect(sendButton.attributes.size).toBe(0);
@@ -217,7 +194,7 @@ describe('taps made while extensions are still starting', () => {
             else void asked.then(answer => answers.push(answer));
             return answers;
         };
-        const loadSlowly = options => gate.waitBeforeStart(new Promise(resolve => { arrive = resolve; }), 'Slow', options);
+        const loadSlowly = folder => gate.holdRepliesFor(new Promise(resolve => { arrive = resolve; }), 'Slow', folder);
 
         beforeEach(() => {
             place = 'chat A';
@@ -294,8 +271,23 @@ describe('taps made while extensions are still starting', () => {
 
         test('an extension does not wait for its own set-up', async () => {
             // This file stands in for the extension, because its path is in the caller's stack.
-            loadSlowly({ folder: 'startup-gate.test.js' });
+            loadSlowly('startup-gate.test.js');
             expect(ask()).toEqual(['at once']);
+            arrive();
+        });
+
+        test('a request stays the extension\'s own after the browser has forgotten who asked', async () => {
+            loadSlowly('startup-gate.test.js');
+            const request = {};
+            gate.rememberCaller(request);
+            const RealError = globalThis.Error;
+            globalThis.Error = class { stack = ''; };
+            try {
+                expect(ask({ requestedBy: request })).toEqual(['at once']);
+                expect(ask({ requestedBy: {} })).toEqual([]);
+            } finally {
+                globalThis.Error = RealError;
+            }
             arrive();
         });
     });
