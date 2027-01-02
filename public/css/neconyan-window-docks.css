@@ -124,13 +124,45 @@ body.neco-window-resizing {
     flex: 0 0 auto;
 }
 
-/* Side windows the user has placed. Boxes come from window-docks.js. */
+.neco-popout-menu {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--neco-muted);
+    font: inherit;
+    cursor: pointer;
+}
+
+.neco-popout-menu:is(:hover, :focus-visible) {
+    background: color-mix(in srgb, var(--neco-ginger) 16%, transparent);
+    color: var(--neco-ink);
+}
+
+.neco-popout-menu:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+}
+
+@media (max-width: 768px) {
+    .neco-popout-menu {
+        display: none;
+    }
+}
+
+/* Side windows the user has placed. Boxes come from window-docks.js. `:not(#neco#dock)` matches
+   everything and only outweighs the windows' own id rules. */
 body.neconyan.neco-docks-on #sheld {
     left: calc(var(--neco-sidebar-offset, 0px) + var(--neco-dock-left, 0px)) !important;
     right: calc(var(--neco-sidebar-offset-right, 0px) + var(--neco-dock-right, 0px)) !important;
 }
 
-body.neconyan.neco-docks-on :is([data-neco-dock], .neco-dock-part) {
+body.neconyan.neco-docks-on :is([data-neco-dock], .neco-dock-part):not(#neco#dock) {
     position: fixed !important;
     z-index: 60 !important;
     top: calc(var(--sb-topbar-layout-offset, 0px) + var(--dock-y)) !important;
@@ -139,25 +171,28 @@ body.neconyan.neco-docks-on :is([data-neco-dock], .neco-dock-part) {
     width: var(--dock-width) !important;
     max-width: none !important;
     height: var(--dock-height) !important;
+    min-width: 0 !important;
     max-height: none !important;
+    margin: 0 !important;
+    resize: none !important;
 }
 
-body.neconyan.neco-docks-on :is([data-neco-dock='left'], .neco-dock-part[data-side='left']) {
+body.neconyan.neco-docks-on :is([data-neco-dock='left'], .neco-dock-part[data-side='left']):not(#neco#dock) {
     left: calc(var(--neco-sidebar-offset, 0px) + var(--dock-inset)) !important;
     right: auto !important;
 }
 
-body.neconyan.neco-docks-on :is([data-neco-dock='right'], .neco-dock-part[data-side='right']) {
+body.neconyan.neco-docks-on :is([data-neco-dock='right'], .neco-dock-part[data-side='right']):not(#neco#dock) {
     left: auto !important;
     right: calc(var(--neco-sidebar-offset-right, 0px) + var(--dock-inset)) !important;
 }
 
-body.neconyan.neco-docks-on [data-neco-dock='left'] {
+body.neconyan.neco-docks-on [data-neco-dock='left']:not(#neco#dock) {
     border-right: 1px solid var(--neco-border);
     border-left: 0;
 }
 
-body.neconyan.neco-docks-on [data-neco-dock='right'] {
+body.neconyan.neco-docks-on [data-neco-dock='right']:not(#neco#dock) {
     border-right: 0;
     border-left: 1px solid var(--neco-border);
 }
@@ -171,7 +206,7 @@ body.neconyan.neco-docks-on [data-neco-dock] > :is(.scratchpad-resizer, .notes-r
     display: none;
 }
 
-body.neconyan.neco-docks-on .neco-dock-resizer {
+body.neconyan.neco-docks-on .neco-dock-resizer:not(#neco#dock) {
     z-index: 61 !important;
 }
 
@@ -296,26 +331,26 @@ body.neconyan.neco-docks-on .neco-dock-resizer {
 }
 
 /* Floating over the chat. */
-body.neconyan.neco-docks-on :is([data-neco-dock='float'], .neco-dock-corner) {
+body.neconyan.neco-docks-on :is([data-neco-dock='float'], .neco-dock-corner):not(#neco#dock) {
     top: var(--dock-top) !important;
     right: auto !important;
     left: var(--dock-left) !important;
     z-index: var(--dock-layer) !important;
 }
 
-body.neconyan.neco-docks-on [data-neco-dock='float'] {
+body.neconyan.neco-docks-on [data-neco-dock='float']:not(#neco#dock) {
     overflow: hidden;
     border: 1px solid var(--neco-border);
     border-radius: 14px;
     box-shadow: 0 10px 28px color-mix(in srgb, var(--neco-canvas) 70%, transparent);
 }
 
-body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :not(.scratchpad-header, .notes-header, .ica--tpanel-header),
-body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :is(.scratchpad-header, .notes-header, .ica--tpanel-header) ~ * {
+body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :not(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header),
+body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :is(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header) ~ * {
     visibility: hidden;
 }
 
-body.neconyan.neco-docks-on .neco-dock-corner {
+body.neconyan.neco-docks-on .neco-dock-corner:not(#neco#dock) {
     width: 16px !important;
     height: 16px !important;
     cursor: nwse-resize;
@@ -607,7 +642,7 @@ body.neconyan.neco-window-dragging .neco-window-dragged.neco-window-dragged {
 
 @media (min-width: 769px) {
     /* A finger on a header moves the window instead of the page. */
-    body.neconyan.movingUI :is(.scratchpad-header, .notes-header, .ica--tpanel-header, .neconyan-rail-brand) {
+    body.neconyan.movingUI :is(.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header, .neconyan-rail-brand) {
         touch-action: none;
     }
 

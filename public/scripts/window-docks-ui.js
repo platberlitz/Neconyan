@@ -55,7 +55,8 @@ export function syncWindowDocks() {
     window.dispatchEvent(new CustomEvent(WINDOW_DOCKS_EVENT));
 }
 
-const WINDOW_HEADERS = '.scratchpad-header, .notes-header, .ica--tpanel-header';
+export const WINDOW_HEADERS = '.scratchpad-header, .notes-header, .ica--tpanel-header, .panelControlBar, .logprobs_panel_header';
+const FREE_STYLES = ['top', 'left', 'right', 'bottom', 'width', 'height', 'margin'];
 const phoneLayout = window.matchMedia('(max-width: 768px)');
 const SIDES = ['left', 'right'];
 /** Side windows from the least to the most recently used. */
@@ -80,6 +81,18 @@ export const besideWindows = () => [...dockWindows.values()].filter(item => item
 
 export function isFloating(id) {
     return dockStorage.read()?.[id]?.dock === 'float' && dockStorage.canFloat();
+}
+
+/** A pop-out the user has not placed yet. MovingUI and its own styles position it. */
+export function isLoose(id) {
+    if (!dockWindows.get(id)?.popout) return false;
+    const dock = dockStorage.read()?.[id]?.dock;
+    return !dock || (dock === 'float' && !dockStorage.canFloat());
+}
+
+function looseBox(id) {
+    const { left, top, width, height } = dockWindows.get(id).getElement().getBoundingClientRect();
+    return { dock: 'float', left, top, width, height };
 }
 
 export function dockSideOf(id) {
@@ -143,7 +156,8 @@ function showFloating(item, used) {
     for (const [name, value] of Object.entries({ left: box.left, top: box.top, width: box.width, height })) {
         element.style.setProperty(`--dock-${name}`, `${value}px`);
     }
-    const layer = 70 + recency.indexOf(item.id);
+    // Pop-outs also serve the full pages, so they stay above them.
+    const layer = (item.popout ? 4005 : 70) + recency.indexOf(item.id);
     element.style.setProperty('--dock-layer', String(layer));
     if (collapsed) return;
     const corner = dockPart(`corner:${item.id}`, used, () => createCorner(item.id));
@@ -365,7 +379,7 @@ export function syncSideWindows() {
         dockStorage.write(updateDockEntry(dockStorage.read(), item.id, { opening: undefined }));
         if (!item.isBeside()) item.showBeside();
     }
-    const beside = besideWindows();
+    const beside = besideWindows().filter(({ id }) => !isLoose(id));
     for (const { id } of beside) {
         if (!openWindows.has(id)) markUsed(id);
     }
@@ -383,7 +397,7 @@ export function syncSideWindows() {
         if (wasArranged && !phoneLayout.matches) {
             wasArranged = false;
             const latest = recency.findLast(id => openWindows.has(id));
-            for (const item of beside) if (item.id !== latest) item.close();
+            for (const item of beside) if (item.id !== latest && !item.popout) item.close();
         }
     } else {
         wasArranged = true;
@@ -409,6 +423,7 @@ export function syncSideWindows() {
             const element = item.getElement();
             const box = boxes[item.id];
             if (!element) continue;
+            if (item.popout && openWindows.has(item.id)) for (const name of FREE_STYLES) element.style.removeProperty(name);
             if (openWindows.has(item.id) && isFloating(item.id)) {
                 showFloating(item, used);
                 continue;
@@ -486,19 +501,20 @@ const arrangeItem = () => ({
 export function describeDockWindow(id) {
     const item = dockWindows.get(id);
     const side = dockSideOf(id);
-    const floating = isFloating(id);
+    const loose = isLoose(id);
+    const floating = loose || isFloating(id);
     const collapsed = floating && Boolean(dockStorage.read()?.[id]?.collapsed);
     const move = (dock, icon, label) => ({ action: dock, icon, label, run: () => placeWindow(id, { dock, collapsed: undefined }) });
     return {
         title: item.title(),
         items: [
-            {
+            (!loose || dockStorage.canFloat()) && {
                 action: 'collapse',
                 icon: floating ? (collapsed ? 'fa-angles-down' : 'fa-angles-up') : side === 'right' ? 'fa-angles-right' : 'fa-angles-left',
                 label: collapsed ? t`Expand` : t`Collapse`,
                 run: () => {
                     if (floating) {
-                        saveWindow(id, { collapsed: collapsed ? undefined : true });
+                        saveWindow(id, { ...(loose ? looseBox(id) : {}), collapsed: collapsed ? undefined : true });
                         return;
                     }
                     placeWindow(id, { collapsed: true });
@@ -508,13 +524,13 @@ export function describeDockWindow(id) {
             (floating || side === 'right') && move('left', 'fa-arrow-left', t`Move to left side`),
             (floating || side === 'left') && move('right', 'fa-arrow-right', t`Move to right side`),
             !floating && dockStorage.canFloat() && move('float', 'fa-window-restore', t`Float over the chat`),
-            {
+            (!loose || dockStorage.canFloat()) && {
                 action: 'normal-width',
                 icon: 'fa-arrows-left-right',
                 label: t`Normal width`,
                 detail: `${item.normalWidth}px`,
                 run: () => {
-                    if (floating) saveWindow(id, { width: item.normalWidth });
+                    if (floating) saveWindow(id, { ...(loose ? looseBox(id) : {}), width: item.normalWidth });
                     else if (isDockLayoutArranged()) setSideWidth(side, item.normalWidth);
                     else item.setWidth(item.normalWidth);
                 },
@@ -526,6 +542,7 @@ export function describeDockWindow(id) {
                 label: t`Reset this window`,
                 run: () => {
                     item.setWidth(item.normalWidth);
+                    if (item.popout) for (const name of FREE_STYLES) item.getElement().style.removeProperty(name);
                     saveWindow(id, null);
                 },
             },
@@ -817,4 +834,5 @@ export function mountSidebarControls(rail, { setCollapsed }) {
     watchDockArea();
     syncWindowDocks();
     void import('./window-docks-drag.js').then(module => module.enableWindowDragging(rail));
+    void import('./window-docks-popouts.js').then(module => module.watchPopouts());
 }

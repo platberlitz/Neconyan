@@ -5,20 +5,21 @@ import {
     floatBox,
     getSidebarSide,
     isFloating,
+    isLoose,
     measureDockArea,
     placeWindow,
     startDrag,
     syncWindowDocks,
+    WINDOW_HEADERS,
 } from './window-docks-ui.js';
 import { clampFloat, dockOnSide, dockStorage, SIDEBAR_ID, updateDockEntry } from './window-docks.js';
 
-const HEADERS = '.scratchpad-header, .notes-header, .ica--tpanel-header';
 const CONTROLS = 'button, a, input, select, textarea, label, summary, [contenteditable], [role="button"], [role="tab"]';
 const THRESHOLD = 6;
 const ZONE_GAP = 7;
 
 const windowsOnSide = side => besideWindows()
-    .filter(({ id }) => !isFloating(id) && dockSideOf(id) === side)
+    .filter(({ id }) => !isFloating(id) && !isLoose(id) && dockSideOf(id) === side)
     .map(({ id }) => id)
     .sort((a, b) => (dockStorage.read()[a]?.order ?? 0) - (dockStorage.read()[b]?.order ?? 0));
 
@@ -95,7 +96,7 @@ function dragWindow(event, item, header) {
     const element = item.getElement();
     const rect = element.getBoundingClientRect();
     const floating = isFloating(item.id);
-    const size = floating ? floatBox(item.id) : { width: rect.width, height: Math.min(rect.height, 560) };
+    const size = floating ? floatBox(item.id) : isLoose(item.id) ? { width: rect.width, height: rect.height } : { width: rect.width, height: Math.min(rect.height, 560) };
     // A tall docked window shrinks as it lifts off, so the header stays under the pointer.
     const place = (x, y) => clampFloat(
         { ...size, left: rect.left + x, top: rect.top + y },
@@ -130,7 +131,7 @@ function dragWindow(event, item, header) {
 export function enableWindowDragging(rail) {
     document.addEventListener('pointerdown', event => {
         if (event.button !== 0 || !dockStorage.canFloat() || event.target.closest?.(CONTROLS)) return;
-        const header = event.target.closest?.(HEADERS);
+        const header = event.target.closest?.(WINDOW_HEADERS);
         const item = header && besideWindows().find(({ getElement }) => getElement()?.contains(header));
         if (item) dragWindow(event, item, header);
     });

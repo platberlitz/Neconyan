@@ -1,6 +1,6 @@
 import { t } from './i18n.js';
 import { revealUi } from './ui-motion.js';
-import { dockSideOf, getSidebarSide, isFloating, placeWindow, saveWindow, WINDOW_DOCKS_EVENT } from './window-docks-ui.js';
+import { dockSideOf, getSidebarSide, isFloating, isLoose, placeWindow, saveWindow, WINDOW_DOCKS_EVENT } from './window-docks-ui.js';
 import { dockStorage, dockWindows, SIDEBAR_ID } from './window-docks.js';
 
 const NOTICE_TIME = 10_000;
@@ -11,6 +11,7 @@ const ROWS = [
     { id: 'neconyan-scratchpad', icon: 'fa-clipboard-list', title: () => t`Scratchpad` },
     { id: 'neconyan-notes', icon: 'fa-note-sticky', title: () => t`Notebooks` },
     { id: 'ica--tracker-panel', icon: 'fa-cat', title: () => t`Companions` },
+    { id: 'floatingPrompt', icon: 'fa-pencil', title: () => t`Author's Note`, popout: true },
 ];
 
 let panel = null;
@@ -22,6 +23,7 @@ const sidebarCollapsed = () => document.documentElement.dataset.neconyanSidebar 
 
 function placeOf(id) {
     if (id === SIDEBAR_ID) return getSidebarSide();
+    if (isLoose(id)) return 'float';
     if (dockWindows.has(id)) return isFloating(id) ? 'float' : dockSideOf(id);
     const dock = savedEntry(id)?.dock;
     return dock === 'float' && !dockStorage.canFloat() ? 'right' : dock ?? 'right';
