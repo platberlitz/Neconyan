@@ -306,6 +306,7 @@ describe('Chat import speaker name', () => {
             name1: 'User',
             getCharacterChatName,
             captureChatImportTarget: async () => ({ characterId: 0, avatar: 'kris.png' }),
+            readGroupChatFile: async () => null,
             importCharacterChat: async (formData) => {
                 sent.push(Object.fromEntries(formData.values));
                 return ['imported-chat'];
