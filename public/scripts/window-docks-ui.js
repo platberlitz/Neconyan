@@ -2,12 +2,17 @@ import { t } from './i18n.js';
 import { isUiClosing, revealUi } from './ui-motion.js';
 import {
     clampDockWidth,
+    clampFloat,
     clampSidebarWidth,
+    DOCK_DIVIDER,
+    DOCK_MIN_HEIGHT,
     DOCK_MIN_WIDTH,
+    DOCK_TAB_BAR,
     dockStorage,
     dockWindows,
     isDockLayoutArranged,
     layoutDocks,
+    moveDivider,
     RESIZE_STEP,
     resolveSidebar,
     SIDEBAR_ID,
@@ -25,7 +30,7 @@ export function getSidebarSide() {
     return resolveSidebar(dockStorage.read(), window.innerWidth).side;
 }
 
-function saveWindow(id, patch) {
+export function saveWindow(id, patch) {
     dockStorage.write(updateDockEntry(dockStorage.read(), id, patch));
     syncWindowDocks();
 }
@@ -50,6 +55,7 @@ export function syncWindowDocks() {
     window.dispatchEvent(new CustomEvent(WINDOW_DOCKS_EVENT));
 }
 
+const WINDOW_HEADERS = '.scratchpad-header, .notes-header, .ica--tpanel-header';
 const phoneLayout = window.matchMedia('(max-width: 768px)');
 const SIDES = ['left', 'right'];
 /** Side windows from the least to the most recently used. */
@@ -60,6 +66,8 @@ let openWindows = new Set();
 let stackedWindows = new Set();
 let wasArranged = false;
 let widthDraft = null;
+let heightDraft = null;
+let floatDraft = null;
 let dockLayout = null;
 
 function markUsed(id) {
@@ -68,14 +76,18 @@ function markUsed(id) {
     recency.push(id);
 }
 
-const besideWindows = () => [...dockWindows.values()].filter(item => item.isOpen() && item.isBeside());
+export const besideWindows = () => [...dockWindows.values()].filter(item => item.isOpen() && item.isBeside());
 
-function dockSideOf(id) {
+export function isFloating(id) {
+    return dockStorage.read()?.[id]?.dock === 'float' && dockStorage.canFloat();
+}
+
+export function dockSideOf(id) {
     const dock = dockStorage.read()?.[id]?.dock;
     return SIDES.includes(dock) ? dock : dockWindows.get(id).defaultSide();
 }
 
-function measureDockArea() {
+export function measureDockArea() {
     const offsets = getComputedStyle(document.body);
     const offset = name => Number.parseFloat(offsets.getPropertyValue(name)) || 0;
     const rail = document.getElementById(SIDEBAR_ID)?.getBoundingClientRect().width ?? 0;
@@ -95,12 +107,180 @@ function setBox(element, { inset, y, width, height }) {
     element.style.setProperty('--dock-height', `${height}px`);
 }
 
+/** Where a floating window sits: its saved place, or the middle of the chat the first time. */
+export function floatBox(id) {
+    if (floatDraft?.id === id) return floatDraft.box;
+    const item = dockWindows.get(id);
+    const entry = dockStorage.read()?.[id] ?? {};
+    const { areaHeight } = measureDockArea();
+    const chat = document.getElementById('sheld')?.getBoundingClientRect() ?? { left: 0, width: window.innerWidth };
+    const width = entry.width ?? item.getWidth();
+    const height = entry.height ?? Math.min(600, areaHeight - 80);
+    return clampFloat({
+        width,
+        height,
+        left: entry.left ?? chat.left + (chat.width - width) / 2,
+        top: entry.top ?? window.innerHeight - areaHeight + 40,
+    }, { viewportWidth: window.innerWidth, viewportHeight: window.innerHeight });
+}
+
+/** Shows a floating window at a place that is not saved yet. Call with `null` to stop. */
+export function previewFloat(draft) {
+    floatDraft = draft;
+    syncSideWindows();
+}
+
+function showFloating(item, used) {
+    const element = item.getElement();
+    const box = floatBox(item.id);
+    const collapsed = Boolean(dockStorage.read()?.[item.id]?.collapsed) && floatDraft?.id !== item.id;
+    element.dataset.necoDock = 'float';
+    element.removeAttribute('data-neco-dock-hidden');
+    element.toggleAttribute('data-neco-dock-collapsed', collapsed);
+    element.inert = false;
+    const header = element.querySelector(WINDOW_HEADERS);
+    const height = collapsed && header ? header.offsetTop + header.offsetHeight + 2 : box.height;
+    for (const [name, value] of Object.entries({ left: box.left, top: box.top, width: box.width, height })) {
+        element.style.setProperty(`--dock-${name}`, `${value}px`);
+    }
+    const layer = 70 + recency.indexOf(item.id);
+    element.style.setProperty('--dock-layer', String(layer));
+    if (collapsed) return;
+    const corner = dockPart(`corner:${item.id}`, used, () => createCorner(item.id));
+    corner.style.setProperty('--dock-left', `${box.left + box.width - 16}px`);
+    corner.style.setProperty('--dock-top', `${box.top + box.height - 16}px`);
+    corner.style.setProperty('--dock-layer', String(layer));
+}
+
+function createCorner(id) {
+    const corner = document.createElement('div');
+    corner.className = 'neco-dock-part neco-dock-corner';
+    corner.tabIndex = 0;
+    corner.setAttribute('role', 'button');
+    const label = t`Resize ${dockWindows.get(id).title()}`;
+    corner.setAttribute('aria-label', label);
+    corner.title = label;
+    const resized = (start, x, y) => clampFloat(
+        { ...start, width: start.width + x, height: start.height + y },
+        { viewportWidth: window.innerWidth, viewportHeight: window.innerHeight },
+    );
+    corner.addEventListener('pointerdown', event => {
+        const start = floatBox(id);
+        let box = start;
+        startDrag(event, corner, {
+            move: (x, y) => previewFloat({ id, box: box = resized(start, x, y) }),
+            end: save => {
+                floatDraft = null;
+                if (save && box !== start) saveWindow(id, box);
+                else syncSideWindows();
+            },
+        });
+    });
+    corner.addEventListener('keydown', event => {
+        const [x, y] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key] ?? [];
+        if (x === undefined) return;
+        event.preventDefault();
+        saveWindow(id, resized(floatBox(id), x * RESIZE_STEP, y * RESIZE_STEP));
+    });
+    return corner;
+}
+
+function createDivider(side, index) {
+    const divider = document.createElement('div');
+    divider.className = 'neco-dock-part neco-dock-divider';
+    divider.tabIndex = 0;
+    divider.setAttribute('role', 'separator');
+    divider.setAttribute('aria-orientation', 'horizontal');
+    divider.setAttribute('aria-label', t`Resize the windows above and below`);
+    divider.setAttribute('aria-valuemin', String(DOCK_MIN_HEIGHT));
+    divider.title = t`Drag to resize. Double-click to share the space evenly.`;
+    const heights = () => dockLayout.sides[side].ids.map(id => dockLayout.boxes[id].height);
+    const save = values => {
+        const state = dockLayout.sides[side].ids.reduce((next, id, position) => updateDockEntry(next, id, {
+            dock: side,
+            share: values?.[position],
+        }), dockStorage.read());
+        heightDraft = null;
+        dockStorage.write(state);
+        syncWindowDocks();
+    };
+    divider.addEventListener('pointerdown', event => {
+        const start = heights();
+        let values = start;
+        startDrag(event, divider, {
+            move: (x, y) => {
+                values = moveDivider(start, index, y);
+                heightDraft = { side, values };
+                syncSideWindows();
+            },
+            end: keep => {
+                heightDraft = null;
+                if (keep && values !== start) save(values);
+                else syncSideWindows();
+            },
+        });
+    });
+    divider.addEventListener('dblclick', () => save(null));
+    divider.addEventListener('keydown', event => {
+        const direction = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+        if (!direction) return;
+        event.preventDefault();
+        save(moveDivider(heights(), index, direction * RESIZE_STEP));
+    });
+    return divider;
+}
+
+/** One row of tabs for a side too short to stack its windows. */
+function createTabs() {
+    const tabs = document.createElement('div');
+    tabs.className = 'neco-dock-part neco-dock-tabs';
+    tabs.setAttribute('role', 'tablist');
+    const choose = (id, focus) => {
+        markUsed(id);
+        syncWindowDocks();
+        if (focus) tabs.querySelector(`[data-dock-window="${id}"]`)?.focus();
+    };
+    tabs.addEventListener('click', event => {
+        const tab = event.target.closest('[data-dock-window]');
+        if (tab) choose(tab.dataset.dockWindow, true);
+    });
+    tabs.addEventListener('keydown', event => {
+        const all = [...tabs.children];
+        const index = all.indexOf(document.activeElement);
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (index < 0 || !step) return;
+        event.preventDefault();
+        choose(all[(index + step + all.length) % all.length].dataset.dockWindow, true);
+    });
+    return tabs;
+}
+
+function fillTabs(tabs, { ids, active }) {
+    if (tabs.dataset.windows !== ids.join()) {
+        tabs.dataset.windows = ids.join();
+        tabs.replaceChildren(...ids.map(id => {
+            const tab = document.createElement('button');
+            tab.type = 'button';
+            tab.dataset.dockWindow = id;
+            tab.setAttribute('role', 'tab');
+            tab.textContent = dockWindows.get(id).title();
+            return tab;
+        }));
+    }
+    for (const tab of tabs.children) {
+        const selected = tab.dataset.dockWindow === active;
+        tab.setAttribute('aria-selected', String(selected));
+        tab.tabIndex = selected ? 0 : -1;
+    }
+}
+
 function releaseWindow(element) {
     if (!element?.dataset.necoDock) return;
     delete element.dataset.necoDock;
     delete element.dataset.necoDockHidden;
+    delete element.dataset.necoDockCollapsed;
     element.inert = false;
-    for (const name of ['--dock-inset', '--dock-y', '--dock-width', '--dock-height']) element.style.removeProperty(name);
+    for (const name of ['--dock-inset', '--dock-y', '--dock-width', '--dock-height', '--dock-left', '--dock-top', '--dock-layer']) element.style.removeProperty(name);
 }
 
 function dockPart(key, used, create) {
@@ -179,7 +359,12 @@ function clampSideWidth(side, width) {
 }
 
 /** Positions Scratchpad, Notebooks and Companions once the user has arranged them. */
-function syncSideWindows() {
+export function syncSideWindows() {
+    for (const item of dockWindows.values()) {
+        if (!item.isOpen() || !dockStorage.read()?.[item.id]?.opening) continue;
+        dockStorage.write(updateDockEntry(dockStorage.read(), item.id, { opening: undefined }));
+        if (!item.isBeside()) item.showBeside();
+    }
     const beside = besideWindows();
     for (const { id } of beside) {
         if (!openWindows.has(id)) markUsed(id);
@@ -207,11 +392,13 @@ function syncSideWindows() {
         dockLayout = layoutDocks({
             ...area,
             recency,
-            windows: beside.map(item => {
+            windows: beside.filter(item => !isFloating(item.id)).map(item => {
                 const entry = state?.[item.id] ?? {};
                 const side = dockSideOf(item.id);
                 const size = widthDraft?.side === side ? widthDraft.width : entry.size ?? item.getWidth();
-                return { id: item.id, side, order: entry.order, size, share: entry.share, collapsed: entry.collapsed };
+                const position = heightDraft?.side === side ? dockLayout.sides[side].ids.indexOf(item.id) : -1;
+                const share = position >= 0 ? heightDraft.values[position] : entry.share;
+                return { id: item.id, side, order: entry.order, size, share, collapsed: entry.collapsed };
             }),
         });
         const { boxes, sides } = dockLayout;
@@ -222,12 +409,17 @@ function syncSideWindows() {
             const element = item.getElement();
             const box = boxes[item.id];
             if (!element) continue;
+            if (openWindows.has(item.id) && isFloating(item.id)) {
+                showFloating(item, used);
+                continue;
+            }
             if (!box) {
                 if (!isUiClosing(element)) releaseWindow(element);
                 continue;
             }
             const hidden = box.mode !== 'open';
             element.dataset.necoDock = box.side;
+            element.removeAttribute('data-neco-dock-collapsed');
             element.toggleAttribute('data-neco-dock-hidden', hidden);
             element.inert = hidden;
             if (box.mode !== 'strip') {
@@ -251,6 +443,21 @@ function syncSideWindows() {
             resizer.setAttribute('aria-valuenow', String(sides[side].width));
             resizer.setAttribute('aria-valuemax', String(clampSideWidth(side, Infinity)));
             setBox(resizer, { inset: sides[side].inset + sides[side].width - 4, y: 0, width: 8, height: area.areaHeight });
+            const { ids, tabs, inset, width } = sides[side];
+            if (tabs) {
+                const row = dockPart(`tabs:${side}`, used, createTabs);
+                row.dataset.side = side;
+                fillTabs(row, sides[side]);
+                setBox(row, { inset, y: 0, width, height: DOCK_TAB_BAR });
+                continue;
+            }
+            ids.slice(0, -1).forEach((id, index) => {
+                const divider = dockPart(`divider:${side}:${index}`, used, () => createDivider(side, index));
+                divider.dataset.side = side;
+                divider.setAttribute('aria-valuenow', String(Math.round(boxes[id].height)));
+                divider.setAttribute('aria-valuemax', String(Math.round(boxes[id].height + boxes[ids[index + 1]].height - DOCK_MIN_HEIGHT)));
+                setBox(divider, { inset, y: boxes[id].y + boxes[id].height, width, height: DOCK_DIVIDER });
+            });
         }
     }
 
@@ -261,40 +468,54 @@ function syncSideWindows() {
     }
 }
 
-function placeWindow(id, patch) {
+export function placeWindow(id, patch) {
     const item = dockWindows.get(id);
     if (!item.isBeside()) item.showBeside();
     markUsed(id);
     saveWindow(id, { dock: dockSideOf(id), ...patch });
 }
 
+const arrangeItem = () => ({
+    action: 'arrange',
+    icon: 'fa-table-columns',
+    label: t`Arrange windows...`,
+    run: () => void import('./window-docks-arrange.js').then(module => module.openArrangeWindows()),
+});
+
 /** The window menu for Scratchpad, Notebooks and Companions. */
 export function describeDockWindow(id) {
     const item = dockWindows.get(id);
     const side = dockSideOf(id);
-    const move = (dock, icon, label) => ({ action: dock, icon, label, run: () => placeWindow(id, { dock }) });
+    const floating = isFloating(id);
+    const collapsed = floating && Boolean(dockStorage.read()?.[id]?.collapsed);
+    const move = (dock, icon, label) => ({ action: dock, icon, label, run: () => placeWindow(id, { dock, collapsed: undefined }) });
     return {
         title: item.title(),
         items: [
             {
                 action: 'collapse',
-                icon: side === 'right' ? 'fa-angles-right' : 'fa-angles-left',
-                label: t`Collapse`,
+                icon: floating ? (collapsed ? 'fa-angles-down' : 'fa-angles-up') : side === 'right' ? 'fa-angles-right' : 'fa-angles-left',
+                label: collapsed ? t`Expand` : t`Collapse`,
                 run: () => {
+                    if (floating) {
+                        saveWindow(id, { collapsed: collapsed ? undefined : true });
+                        return;
+                    }
                     placeWindow(id, { collapsed: true });
                     dockParts.get(`strip:${id}`)?.focus({ preventScroll: true });
                 },
             },
-            side === 'right'
-                ? move('left', 'fa-arrow-left', t`Move to left side`)
-                : move('right', 'fa-arrow-right', t`Move to right side`),
+            (floating || side === 'right') && move('left', 'fa-arrow-left', t`Move to left side`),
+            (floating || side === 'left') && move('right', 'fa-arrow-right', t`Move to right side`),
+            !floating && dockStorage.canFloat() && move('float', 'fa-window-restore', t`Float over the chat`),
             {
                 action: 'normal-width',
                 icon: 'fa-arrows-left-right',
                 label: t`Normal width`,
                 detail: `${item.normalWidth}px`,
                 run: () => {
-                    if (isDockLayoutArranged()) setSideWidth(side, item.normalWidth);
+                    if (floating) saveWindow(id, { width: item.normalWidth });
+                    else if (isDockLayoutArranged()) setSideWidth(side, item.normalWidth);
                     else item.setWidth(item.normalWidth);
                 },
             },
@@ -308,6 +529,7 @@ export function describeDockWindow(id) {
                     saveWindow(id, null);
                 },
             },
+            arrangeItem(),
         ],
     };
 }
@@ -315,6 +537,7 @@ export function describeDockWindow(id) {
 function watchDockArea() {
     const sync = () => syncSideWindows();
     window.addEventListener('resize', sync);
+    window.addEventListener('neconyan:simple-mode-changed', sync);
     document.addEventListener('neconyan:scratchpad-visibility', sync);
     document.addEventListener('neconyan:notes-visibility', sync);
     new MutationObserver(sync).observe(document.documentElement, { attributeFilter: ['data-neconyan-sidebar'] });
@@ -461,61 +684,70 @@ function toggleWindowMenu(button, content) {
     else openWindowMenu(button, content);
 }
 
+/**
+ * Follows one pointer from `handle` until it is let go. `move` gets the distance travelled and
+ * `end` gets whether to keep the result; Escape or a lost pointer means no.
+ */
+export function startDrag(event, handle, { move, end, bodyClass = '', focus = true }) {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const { pointerId, clientX, clientY } = event;
+    const controller = new AbortController();
+    const { signal } = controller;
+    if (focus) handle.focus({ preventScroll: true });
+    handle.setPointerCapture(pointerId);
+    handle.classList.add('is-dragging');
+    if (bodyClass) document.body.classList.add(bodyClass);
+    const finish = save => {
+        if (signal.aborted) return;
+        controller.abort();
+        handle.classList.remove('is-dragging');
+        if (bodyClass) document.body.classList.remove(bodyClass);
+        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+        end(save);
+    };
+    const mine = run => pointer => pointer.pointerId === pointerId && run(pointer);
+    handle.addEventListener('pointermove', mine(pointer => move(pointer.clientX - clientX, pointer.clientY - clientY, pointer)), { signal });
+    handle.addEventListener('pointerup', mine(() => finish(true)), { signal });
+    handle.addEventListener('pointercancel', mine(() => finish(false)), { signal });
+    handle.addEventListener('lostpointercapture', mine(() => finish(false)), { signal });
+    document.addEventListener('keydown', key => {
+        if (key.key !== 'Escape') return;
+        key.preventDefault();
+        key.stopPropagation();
+        finish(false);
+    }, { capture: true, signal });
+}
+
 /** A width handle on a window's inner edge: pointer, arrow keys and double-click. */
 export function bindResizeHandle(handle, { getSide, getWidth, clamp, preview, commit, reset }) {
-    let drag = null;
-    let chip = null;
-
-    const finish = save => {
-        if (!drag) return;
-        const { pointerId, startWidth, width } = drag;
-        drag = null;
-        chip?.remove();
-        chip = null;
-        document.body.classList.remove('neco-window-resizing');
-        handle.classList.remove('is-dragging');
-        document.removeEventListener('keydown', cancel, true);
-        if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
-        if (save && width !== startWidth) commit(width);
-        else preview(startWidth);
-    };
-    function cancel(event) {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        finish(false);
-    }
-
     handle.addEventListener('pointerdown', event => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        handle.focus({ preventScroll: true });
-        handle.setPointerCapture(event.pointerId);
         const startWidth = getWidth();
-        drag = { pointerId: event.pointerId, startX: event.clientX, startWidth, width: startWidth };
-        handle.classList.add('is-dragging');
-        document.body.classList.add('neco-window-resizing');
-        document.addEventListener('keydown', cancel, true);
+        let width = startWidth;
+        let chip = null;
+        startDrag(event, handle, {
+            bodyClass: 'neco-window-resizing',
+            move: (travelled, _y, { clientY }) => {
+                width = clamp(startWidth + (getSide() === 'right' ? -travelled : travelled));
+                preview(width);
+                if (!chip) {
+                    chip = document.createElement('div');
+                    chip.className = 'neco-window-width';
+                    chip.setAttribute('aria-hidden', 'true');
+                    document.body.append(chip);
+                }
+                chip.textContent = `${width}px`;
+                const edge = handle.getBoundingClientRect();
+                chip.style.top = `${Math.min(window.innerHeight - 40, Math.max(8, clientY - 14))}px`;
+                chip.style.left = getSide() === 'right' ? `${edge.left - chip.offsetWidth - 8}px` : `${edge.right + 8}px`;
+            },
+            end: save => {
+                chip?.remove();
+                if (save && width !== startWidth) commit(width);
+                else preview(startWidth);
+            },
+        });
     });
-    handle.addEventListener('pointermove', event => {
-        if (!drag || event.pointerId !== drag.pointerId) return;
-        const travelled = event.clientX - drag.startX;
-        drag.width = clamp(drag.startWidth + (getSide() === 'right' ? -travelled : travelled));
-        preview(drag.width);
-        if (!chip) {
-            chip = document.createElement('div');
-            chip.className = 'neco-window-width';
-            chip.setAttribute('aria-hidden', 'true');
-            document.body.append(chip);
-        }
-        chip.textContent = `${drag.width}px`;
-        const edge = handle.getBoundingClientRect();
-        chip.style.top = `${Math.min(window.innerHeight - 40, Math.max(8, event.clientY - 14))}px`;
-        chip.style.left = getSide() === 'right' ? `${edge.left - chip.offsetWidth - 8}px` : `${edge.right + 8}px`;
-    });
-    handle.addEventListener('pointerup', () => finish(true));
-    handle.addEventListener('pointercancel', () => finish(false));
-    handle.addEventListener('lostpointercapture', () => finish(false));
     handle.addEventListener('dblclick', reset);
     handle.addEventListener('keydown', event => {
         const direction = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -556,6 +788,7 @@ export function mountSidebarControls(rail, { setCollapsed }) {
                     { action: 'normal-width', icon: 'fa-arrows-left-right', label: t`Normal width`, detail: `${SIDEBAR_WIDTH}px`, run: () => setSize(SIDEBAR_WIDTH) },
                     'separator',
                     { action: 'reset', icon: 'fa-rotate-left', label: t`Reset this window`, run: () => saveWindow(SIDEBAR_ID, null) },
+                    arrangeItem(),
                 ],
             };
         },
@@ -583,4 +816,5 @@ export function mountSidebarControls(rail, { setCollapsed }) {
     rail.append(resizer);
     watchDockArea();
     syncWindowDocks();
+    void import('./window-docks-drag.js').then(module => module.enableWindowDragging(rail));
 }

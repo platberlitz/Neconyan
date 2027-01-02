@@ -226,6 +226,361 @@ body.neconyan.neco-docks-on .neco-dock-resizer {
     outline-offset: -2px;
 }
 
+.neco-dock-divider {
+    cursor: ns-resize;
+    touch-action: none;
+    background: var(--neco-surface);
+}
+
+.neco-dock-divider::before,
+.neco-dock-divider::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    translate: -50% -50%;
+}
+
+.neco-dock-divider::before {
+    width: 100%;
+    height: 1px;
+    background: var(--neco-border);
+}
+
+.neco-dock-divider::after {
+    width: 44px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--neco-ginger);
+}
+
+.neco-dock-divider:is(:hover, :focus-visible, .is-dragging)::before {
+    height: 4px;
+    background: var(--neco-ginger);
+}
+
+.neco-dock-divider:focus-visible {
+    outline: none;
+}
+
+.neco-dock-tabs {
+    display: flex;
+    background: var(--neco-surface);
+    border-bottom: 1px solid var(--neco-border);
+}
+
+.neco-dock-tabs > button {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    padding: 0 10px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: var(--neco-muted);
+    font: inherit;
+    font-weight: 700;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.neco-dock-tabs > button[aria-selected='true'] {
+    border-bottom-color: var(--neco-ginger);
+    color: var(--neco-ink);
+}
+
+.neco-dock-tabs > button:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: -2px;
+}
+
+/* Floating over the chat. */
+body.neconyan.neco-docks-on :is([data-neco-dock='float'], .neco-dock-corner) {
+    top: var(--dock-top) !important;
+    right: auto !important;
+    left: var(--dock-left) !important;
+    z-index: var(--dock-layer) !important;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock='float'] {
+    overflow: hidden;
+    border: 1px solid var(--neco-border);
+    border-radius: 14px;
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--neco-canvas) 70%, transparent);
+}
+
+body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :not(.scratchpad-header, .notes-header, .ica--tpanel-header),
+body.neconyan.neco-docks-on [data-neco-dock-collapsed] > :is(.scratchpad-header, .notes-header, .ica--tpanel-header) ~ * {
+    visibility: hidden;
+}
+
+body.neconyan.neco-docks-on .neco-dock-corner {
+    width: 16px !important;
+    height: 16px !important;
+    cursor: nwse-resize;
+    touch-action: none;
+}
+
+.neco-dock-corner::after {
+    content: '';
+    position: absolute;
+    right: 4px;
+    bottom: 4px;
+    width: 7px;
+    height: 7px;
+    border: solid var(--neco-muted);
+    border-width: 0 2px 2px 0;
+}
+
+.neco-dock-corner:is(:hover, :focus-visible, .is-dragging)::after {
+    border-color: var(--neco-ginger);
+}
+
+.neco-dock-corner:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+}
+
+/* While a window is being dragged. */
+body.neco-window-dragging {
+    cursor: grabbing;
+    user-select: none;
+}
+
+body.neco-window-dragging #sheld {
+    opacity: 0.35;
+}
+
+body.neconyan.neco-window-dragging .neco-window-dragged.neco-window-dragged {
+    position: fixed !important;
+    inset: var(--drag-top) auto auto var(--drag-left) !important;
+    z-index: calc(var(--sb-z-popout, 4000) + 10) !important;
+    overflow: hidden;
+    width: var(--drag-width) !important;
+    max-width: none !important;
+    height: var(--drag-height) !important;
+    border: 1px solid var(--neco-ginger);
+    border-radius: 14px;
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--neco-canvas) 80%, transparent);
+}
+
+.neco-dock-zones > * {
+    position: fixed;
+    z-index: calc(var(--sb-z-popout, 4000) + 5);
+    box-sizing: border-box;
+    margin: 0;
+    pointer-events: none;
+}
+
+.neco-dock-zones > div {
+    display: flex;
+    align-items: flex-start;
+    padding: 44px 11px;
+    border: 2px dashed var(--neco-border);
+    border-radius: 10px;
+}
+
+.neco-dock-zones > div[data-side='right'] {
+    justify-content: flex-end;
+}
+
+.neco-dock-zones :is(span, p) {
+    padding: 8px 14px;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    font-weight: 700;
+}
+
+.neco-dock-zones > p {
+    translate: -50% 0;
+    font-size: 0.85rem;
+}
+
+.neco-dock-zones > div.is-active {
+    border: 2px solid var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 34%, transparent);
+}
+
+.neco-dock-zones > div.is-active span {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+/* Arrange windows, and the notice after a reset. */
+.neco-arrange {
+    box-sizing: border-box;
+    width: min(520px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    padding: 18px;
+    border: 1px solid var(--neco-border);
+    border-radius: 14px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    box-shadow: 0 16px 40px color-mix(in srgb, var(--neco-canvas) 80%, transparent);
+}
+
+.neco-arrange::backdrop {
+    background: color-mix(in srgb, var(--neco-canvas, #000) 30%, transparent);
+}
+
+.neco-arrange-head,
+.neco-arrange-row,
+.neco-arrange-saved,
+.neco-arrange-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.neco-arrange-saved[hidden] {
+    display: none;
+}
+
+.neco-arrange-title {
+    flex: 1;
+    font-family: var(--sb-font-display, inherit);
+    font-size: 1.25rem;
+}
+
+.neco-arrange-preview {
+    display: flex;
+    gap: 6px;
+    height: 104px;
+    margin: 12px 0;
+    padding: 6px;
+    box-sizing: border-box;
+    border: 1px solid var(--neco-border);
+    border-radius: 10px;
+}
+
+.neco-arrange-preview > span {
+    display: grid;
+    flex: 2;
+    place-items: center;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--neco-border);
+    border-radius: 6px;
+    background: var(--neco-raised);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.neco-arrange-preview > span.is-placed {
+    flex: 1;
+    border-color: var(--neco-ginger);
+    background: color-mix(in srgb, var(--neco-ginger) 28%, var(--neco-surface));
+}
+
+.neco-arrange-row {
+    min-height: 47px;
+    border-top: 1px solid var(--neco-border);
+}
+
+.neco-arrange-rows {
+    border-bottom: 1px solid var(--neco-border);
+}
+
+.neco-arrange-name {
+    flex: 1;
+    min-width: 0;
+}
+
+.neco-arrange-sides {
+    display: flex;
+    overflow: hidden;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+}
+
+.neco-arrange :is(button, .neco-arrange-button),
+.neco-layout-notice button {
+    min-height: 34px;
+    margin: 0;
+    padding: 4px 12px;
+    border: 1px solid var(--neco-border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--neco-ink);
+    font: inherit;
+    cursor: pointer;
+}
+
+.neco-arrange .neco-arrange-sides > button {
+    min-height: 32px;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+}
+
+.neco-arrange .neco-arrange-sides > button:first-child {
+    border-left-width: 0;
+}
+
+.neco-arrange .neco-arrange-sides > button[aria-pressed='true'],
+.neco-arrange .neco-arrange-button.is-accent {
+    border-color: var(--neco-ginger);
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+}
+
+.neco-arrange .neco-arrange-icon {
+    width: 34px;
+    padding: 0;
+}
+
+.neco-arrange-saved {
+    padding: 10px 0;
+}
+
+.neco-arrange-saved select {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+}
+
+.neco-arrange-foot > button {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.neco-arrange button:focus-visible,
+.neco-layout-notice button:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: 2px;
+}
+
+.neco-layout-notice {
+    position: fixed;
+    z-index: calc(var(--sb-z-popout, 4000) + 20);
+    top: calc(var(--sb-topbar-layout-offset, 0px) + 12px);
+    right: calc(var(--neco-sidebar-offset-right, 0px) + 12px);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    box-sizing: border-box;
+    max-width: min(480px, calc(100vw - 24px));
+    padding: 10px 12px 10px 16px;
+    border: 1px solid var(--neco-border);
+    border-radius: 12px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--neco-canvas) 70%, transparent);
+}
+
+.neco-layout-notice button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+}
+
 /* The sidebar clips its contents, so its handle sits just inside the edge. */
 #neconyan-sidebar-resizer {
     right: 0;
@@ -251,6 +606,11 @@ body.neconyan.neco-docks-on .neco-dock-resizer {
 }
 
 @media (min-width: 769px) {
+    /* A finger on a header moves the window instead of the page. */
+    body.neconyan.movingUI :is(.scratchpad-header, .notes-header, .ica--tpanel-header, .neconyan-rail-brand) {
+        touch-action: none;
+    }
+
     :root[data-neconyan-sidebar-side='right'] body.neconyan.neconyan-rail-ready:not(.bk-at-table) {
         --neco-sidebar-offset: 0px;
         --neco-sidebar-offset-right: var(--neco-sidebar-width);

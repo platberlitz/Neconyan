@@ -19,18 +19,21 @@ export const DOCK_STRIP_WIDTH = 44;
 export const DOCK_DIVIDER = 8;
 export const DOCK_TAB_BAR = 40;
 
-/** Filled in by power-user.js (`read`, `write`, `canFloat`) and window-docks-ui.js (the rest). */
+/** Filled in by power-user.js (`read`, `write`, `canFloat`, `reset`) and window-docks-ui.js (the rest). */
 export const dockStorage = {
     read: () => ({}),
     write: () => {},
     canFloat: () => false,
+    /** Forgets every saved place and returns a function that puts them back. */
+    reset: async () => () => {},
     sync: () => {},
     openMenu: () => {},
 };
 
 /**
  * Windows that can share a side, by id. Each has `title()`, `icon`, `normalWidth`, `defaultSide()`,
- * `getElement()`, `getWidth()`, `setWidth(width)`, `isOpen()`, `isBeside()`, `showBeside()` and `close()`.
+ * `getElement()`, `getWidth()`, `setWidth(width)`, `isOpen()`, `isBeside()`, `showBeside()`,
+ * `open()` and `close()`.
  */
 export const dockWindows = new Map();
 
@@ -161,6 +164,26 @@ export function layoutDocks({ viewportWidth, sidebarWidth = 0, pinnedWidth = 0, 
         sides[side] = { total: edge + strip + width, inset, width, ids: open.map(entry => entry.id), tabs: !heights, active };
     }
     return { boxes, sides, autoCollapsed };
+}
+
+/** Moves the line between two stacked windows, keeping both tall enough to use. */
+export function moveDivider(heights, index, travelled) {
+    const both = heights[index] + heights[index + 1];
+    const upper = Math.min(both - DOCK_MIN_HEIGHT, Math.max(DOCK_MIN_HEIGHT, heights[index] + travelled));
+    return heights.with(index, upper).with(index + 1, both - upper);
+}
+
+/** Puts a window on a side, above or below the windows already there. */
+export function dockOnSide(state, id, side, others, { first = false } = {}) {
+    const ids = others.filter(other => other !== id);
+    if (first) ids.unshift(id);
+    else ids.push(id);
+    return ids.reduce((next, key, order) => updateDockEntry(next, key, {
+        dock: side,
+        order,
+        share: undefined,
+        ...(key === id ? { collapsed: undefined } : {}),
+    }), state);
 }
 
 /** The widest a side may become while the chat keeps its minimum. */

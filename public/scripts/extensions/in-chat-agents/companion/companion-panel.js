@@ -429,6 +429,7 @@ function getPanelEdge() {
     const placed = dockStorage.read()?.[PANEL_ID]?.dock;
     if (placed === 'left' || placed === 'right') return placed;
     const { edge } = (panelLauncher === 'handle' ? getStoredHandlePosition() : null) ?? { edge: 'right' };
+    if (placed === 'float') return edge === 'left' ? 'left' : 'right';
     return edge;
 }
 
@@ -3968,6 +3969,7 @@ export function initCompanionPanel() {
         isOpen: () => panelOpen,
         isBeside: () => !isPhonePanelLayout() && ['left', 'right'].includes(getPanelEdge()),
         showBeside: () => {},
+        open: openCompanionPanel,
         close: closeCompanionPanel,
     });
     observeConversationModeState();

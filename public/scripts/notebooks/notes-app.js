@@ -290,6 +290,7 @@ function buildRoot() {
             setWritingFullscreen(false);
             setLayout('beside');
         },
+        open: () => openNotes(),
         close: hideNotes,
     });
 }

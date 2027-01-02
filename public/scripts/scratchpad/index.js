@@ -893,6 +893,7 @@ function build() {
             writePrefs();
             applyLayout();
         },
+        open: () => openScratchpad(),
         close: hideScratchpad,
         // A shared side is short, so the details start folded and the message box stays in view.
         onStacked: () => {

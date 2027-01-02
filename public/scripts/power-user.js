@@ -3003,6 +3003,7 @@ async function applyMovingUIPreset(name) {
     const movingUIPreset = movingUIPresets.find(x => x.name == name);
 
     if (!movingUIPreset) {
+        dockStorage.sync();
         return;
     }
 
@@ -3722,6 +3723,18 @@ Object.assign(dockStorage, {
     write: state => {
         power_user.movingUIState = state;
         saveSettingsDebounced();
+    },
+    canFloat: () => canUseMovingUI() && !document.documentElement.classList.contains('neconyan-simple-mode'),
+    reset: async () => {
+        const { movingUIState, movingUIViewport, movingUIPreset } = power_user;
+        const saved = structuredClone({ movingUIState, movingUIViewport, movingUIPreset });
+        await resetMovablePanels('layout');
+        return () => {
+            Object.assign(power_user, saved);
+            $('#movingUIPresets').val(saved.movingUIPreset);
+            loadMovingUIState();
+            saveSettingsDebounced();
+        };
     },
 });
 
@@ -4771,7 +4784,8 @@ async function resetMovablePanels(type) {
     const keepsDocks = type === 'resize' || type === 'off';
     power_user.movingUIState = keepsDocks ? keepDockState(power_user.movingUIState) : {};
     power_user.movingUIViewport = null;
-    dockStorage.sync();
+    // A layout being applied places the windows itself; syncing now would close the ones that are open.
+    if (type !== 'quiet') dockStorage.sync();
     syncMovingUIOffscreenWarning(false);
 
     //if user manually resets panels, deselect the current preset
@@ -4786,7 +4800,7 @@ async function resetMovablePanels(type) {
     eventSource.once(event_types.SETTINGS_UPDATED, () => {
         $('.resizing').removeClass('resizing');
         //if happening as part of preset application, do it quietly.
-        if (type === 'quiet') {
+        if (type === 'quiet' || type === 'layout') {
             return;
             //if happening due to resize, tell user.
         } else if (type === 'resize') {
@@ -5391,7 +5405,8 @@ jQuery(async () => {
         saveSettingsDebounced();
     });
 
-    $('#movingUIreset, #movingUIOffscreenReset').on('click', () => resetMovablePanels());
+    $('#movingUIreset, #movingUIOffscreenReset').on('click', () => void import('./window-docks-arrange.js').then(module => module.resetLayout()));
+    $('#movingUIArrange').on('click', () => void import('./window-docks-arrange.js').then(module => module.openArrangeWindows()));
 
     $('#avatar_style').on('change', function () {
         const value = $(this).find(':selected').val();

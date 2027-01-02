@@ -24688,6 +24688,8 @@ jQuery(async function () {
             '.neco-window-menu',
             '.neco-window-resizer',
             '.neco-dock-part',
+            '.neco-arrange',
+            '.neco-layout-notice',
             // The phone menu drawer opens over the current workspace; its routes decide what replaces it.
             'body.neconyan-rail-drawer-open #neconyan-workspace-rail',
             // Gallery opens over the current page and returns to it when dismissed.

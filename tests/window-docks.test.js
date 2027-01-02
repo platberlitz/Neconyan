@@ -3,12 +3,14 @@ import {
     clampDockWidth,
     clampFloat,
     clampSidebarWidth,
+    dockOnSide,
     dockStorage,
     dockWindows,
     hasFreePositions,
     isDockLayoutArranged,
     keepDockState,
     layoutDocks,
+    moveDivider,
     registerDockWindow,
     resolveSidebar,
     SIDEBAR_ID,
@@ -141,5 +143,22 @@ describe('sharing the screen', () => {
         expect(sideWindowGivesWay('notes', 'pad')).toBe(false);
         notesBeside = false;
         expect(sideWindowGivesWay('notes', 'pad')).toBe(true);
+    });
+});
+
+describe('sharing a side', () => {
+    test('the divider keeps both windows tall enough and leaves the others alone', () => {
+        expect(moveDivider([400, 400], 0, 60)).toEqual([460, 340]);
+        expect(moveDivider([400, 400], 0, 999)).toEqual([560, 240]);
+        expect(moveDivider([400, 400, 300], 0, -999)).toEqual([240, 560, 300]);
+    });
+
+    test('a dropped window goes above or below the ones already there', () => {
+        const state = { notes: { dock: 'right', size: 440, share: 500 }, pad: { dock: 'float', left: 40, collapsed: true } };
+        const below = dockOnSide(state, 'pad', 'right', ['notes']);
+        expect(below.notes).toEqual({ dock: 'right', size: 440, order: 0 });
+        expect(below.pad).toEqual({ dock: 'right', left: 40, order: 1 });
+        const above = dockOnSide(state, 'pad', 'right', ['notes'], { first: true });
+        expect([above.pad.order, above.notes.order]).toEqual([0, 1]);
     });
 });
