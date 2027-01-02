@@ -274,6 +274,7 @@
 - In Korean, menus, settings, help texts, messages and the tours now read naturally and politely, use one word for one thing and say what the English says, and Miso, Nori and Taro each speak in their own manner; **Meownuscript** and **Boxes and Kitties** have not been read through yet, and only the words they share with the rest of the app have changed there.
 - In translated interfaces, **Test keys** in a lorebook entry now calls the chosen **Logic** option by the same name as the menu.
 - The **/secret-delete**, **/secret-rename** and **/secret-read** commands no longer fall back to the key you are using when the ID or label you typed matches nothing; they now say that no saved key was found and change nothing.
+- Fixed **Boxes & Kitties** held choices dropping when released, the **Storyteller model** button in **Setup** jumping to the top instead of showing the model picker, phone **Present** pickers clipping the last card, **Scenarios** copies not opening in the editor, **Setup** and **Workshop** art switches overwriting each other or per-story art, saved **Dialogue Colors** for the GM, missing portraits on Safari, speech and free-action bars losing typing focus, solo-layout **Persona** portraits overlapping the GM, the **End of Chapter** and **End of Act** screens failing to load without a way to try again, and top-bar **Search** losing typing focus or ignoring Enter after a quick reopen.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -582,6 +583,7 @@
 - PR #1428 (2027-01-01) `test(settings): keep search checks independent of saved drawer state`
 - PR #1429 (2027-01-01) `test(settings): cover kittyless highlight with an open import drawer`
 - PR #1430 (2027-01-01) `fix(boxes-and-kitties): let typed actions move the story forward`
+- PR #1431 (2027-01-02) `fix(boxes-and-kitties): repair nightly browser failures`
 - PR #1432 (2027-01-01) `fix(i18n): keep Korean words whole at line ends`
 - PR #1433 (2027-01-01) `fix(bk): generate live LLM choices across online choice points`
 - PR #1434 (2027-01-02) `fix(i18n): correct the Korean interface wording`
