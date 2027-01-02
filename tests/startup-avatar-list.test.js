@@ -21,9 +21,9 @@ describe('start-up avatar list prefetch', () => {
     test('getUserAvatars consumes one prefetched response and clears the slot', () => {
         expect(personas).toContain('let startupAvatarListPromise = null;');
         expect(personas).toContain('export function prefetchUserAvatars()');
-        expect(personas).toContain('startupAvatarListPromise ??= fetch(\'/api/avatars/get\'');
+        expect(personas).toContain('startupAvatarListPromise ??= fetch(\'/api/avatars/get?versions=1\'');
         expect(personas).toContain('const pendingResponse = startupAvatarListPromise;');
         expect(personas).toContain('startupAvatarListPromise = null;');
-        expect(personas).toContain('const response = await (pendingResponse ?? fetch(\'/api/avatars/get\'');
+        expect(personas).toContain('const response = await (pendingResponse ?? fetch(\'/api/avatars/get?versions=1\'');
     });
 });

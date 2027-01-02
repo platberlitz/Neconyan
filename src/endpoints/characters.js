@@ -25,7 +25,7 @@ import { deepMerge, humanizedDateTime, tryParse, MemoryLimitedMap, getConfigValu
 import { TavernCardValidator } from '../validator/TavernCardValidator.js';
 import { parse, read, write } from '../character-card-parser.js';
 import { readWorldInfoFile } from './worldinfo.js';
-import { invalidateThumbnail, generateThumbnail } from './thumbnails.js';
+import { invalidateThumbnail, generateThumbnail, thumbnailVersion, thumbnailVersions } from './thumbnails.js';
 import { importRisuSprites } from './sprites.js';
 import { getUserDirectories } from '../users.js';
 import { getChatInfo, roleplayNativeHost } from './chats.js';
@@ -3090,6 +3090,12 @@ router.post('/regenerate-thumbnail', validateAvatarUrlMiddleware, async function
     }
 });
 
+/** Adds picture labels to a list answer without storing them in the cached list. */
+function withThumbnailVersions(directories, characters) {
+    const versions = thumbnailVersions(directories, 'avatar', characters.map(character => character.avatar));
+    return characters.map(character => ({ ...character, thumbnail_version: versions[character.avatar] }));
+}
+
 /**
  * HTTP POST endpoint for the "/api/characters/all" route.
  *
@@ -3114,7 +3120,7 @@ router.post('/all', async function (request, response) {
             // refresh only the characters whose pointed chat file changed, so a chat
             // switch or a saved message never serves stale sizes.
             const data = await applyCharacterListChatOverlay(request.user.directories, cachedEntry, lastChatByFile);
-            return response.send(data);
+            return response.send(withThumbnailVersions(request.user.directories, data));
         }
         const files = fs.readdirSync(request.user.directories.characters);
         const pngFiles = files.filter(file => file.endsWith('.png'));
@@ -3163,7 +3169,7 @@ router.post('/all', async function (request, response) {
         if (useShallowCharacters) {
             setCharacterListCache(request.user.profile.handle, data, request.user.directories, initialProbes);
         }
-        return response.send(overlayCharacterListChats(data, lastChatByFile));
+        return response.send(withThumbnailVersions(request.user.directories, overlayCharacterListChats(data, lastChatByFile)));
     } catch (err) {
         console.error(err);
         const isRangeError = err instanceof RangeError;
@@ -3217,7 +3223,7 @@ router.post('/get', validateAvatarUrlMiddleware, async function (request, respon
         // Neconyan: see the sidecar overlay in POST /all.
         data.chat = getEntityLastChat(getEntityDateAddedRoot(request.user.directories), item) ?? data.chat;
 
-        return response.send(data);
+        return response.send({ ...data, thumbnail_version: thumbnailVersion(request.user.directories, 'avatar', item, fileStat) });
     } catch (err) {
         console.error(err);
         response.sendStatus(500);

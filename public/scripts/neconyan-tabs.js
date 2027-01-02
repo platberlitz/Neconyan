@@ -69,6 +69,7 @@ import { wireHomePersonaChoice } from './scratchpad/home-persona.js';
 import { setUserAvatar } from './personas.js';
 import { keepInPlace } from './scroll-place.js';
 import { styleUrl } from './style-url.js';
+import { refreshThumbnailVersions } from './thumbnail-versions.js';
 import { KAMIGE_MAKER_NAME } from './kamige-name.js';
 
 wireHomePersonaChoice();
@@ -15359,6 +15360,7 @@ async function handleServerThumbnailSave({ clearCache = false } = {}) {
             state.memoryLastModifiedMs = nextMtime;
         }
         renderServerThumbnailSettings(result);
+        await refreshThumbnailVersions(getRequestHeadersFromContext);
         setServerAdminMessage(refs.thumbnailNote, result?.message || 'Thumbnail settings saved.', 'good');
         toastr.success(result?.message || 'Thumbnail settings saved.', 'Thumbnails');
         renderServerAdminConfig(await requestServerAdmin('/api/server-admin/config/get'), { overwrite: true });
@@ -15470,6 +15472,7 @@ async function handleServerThumbnailClearCache() {
 
     try {
         const result = await requestServerAdmin('/api/server-admin/thumbnails/clear-cache');
+        await refreshThumbnailVersions(getRequestHeadersFromContext);
         setServerAdminMessage(refs.thumbnailNote, result?.message || 'Thumbnail cache cleared.', 'good');
         toastr.success(result?.message || 'Thumbnail cache cleared.', 'Thumbnails');
     } catch (error) {

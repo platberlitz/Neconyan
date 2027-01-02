@@ -54,6 +54,23 @@ function invokeExpressRouter(router, method, url, reqOverrides = {}) {
     });
 }
 
+test('a full character or persona picture is checked every time, whatever label its address carries', async t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-full-picture-cache-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const user = { directories: { characters: path.join(root, 'characters'), avatars: path.join(root, 'avatars') } };
+    for (const [directory, prefix] of [['characters', '/characters/'], ['avatars', '/User%20Avatars/']]) {
+        fs.mkdirSync(user.directories[directory], { recursive: true });
+        fs.writeFileSync(path.join(user.directories[directory], 'Nova.png'), png);
+        // `r1` is the page's stand-in for a picture it has just replaced. It starts again after a reload, so it may repeat.
+        for (const label of ['', '?v=r1', '?v=0123456789abcdef']) {
+            const response = await invokeExpressRouter(usersRouter, 'GET', `${prefix}Nova.png${label}`, { user });
+            assert.equal(response.status, 200);
+            const lifetime = response.headers.get('cache-control') ?? '';
+            assert.doesNotMatch(lifetime, /immutable|max-age=[1-9]/, `${prefix}${label}: ${lifetime}`);
+        }
+    }
+});
+
 test('only uniquely named Scenario Note pictures get a fresh, private browser cache entry', async t => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neconyan-scenario-cache-'));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));

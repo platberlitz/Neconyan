@@ -3,6 +3,7 @@ import vm from 'node:vm';
 import { parse } from 'acorn';
 import { describe, expect, jest, test } from '@jest/globals';
 import { availableCharacterChatName, normalizeCharacterChatName, resolveCharacterChatNameForLoad } from '../public/scripts/character-chat-resolver.js';
+import * as thumbnailVersions from '../public/scripts/thumbnail-versions.js';
 
 const source = fs.readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
 const opens = parse(source, { ecmaVersion: 'latest', sourceType: 'module' }).body
@@ -18,6 +19,7 @@ function setup({ shallow = true, files = ['newest', 'older'] } = {}) {
     const remembered = [];
     let generation = 0;
     const runtime = vm.createContext({
+        ...thumbnailVersions,
         console: { log() {}, debug() {} },
         characters: [{ avatar: 'dog.png', name: 'Dog', chat: 'dog-1' }, { avatar: 'cat.png', name: 'Cat', chat: 'newest', shallow }],
         this_chid: undefined, selected_group: null, chat: [], chat_metadata: {}, power_user: { auto_focus_chat_input: false },

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -7,7 +8,7 @@ import { JimpMime } from '../jimp.js';
 import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { imageSize as sizeOf } from 'image-size';
 
-import { getConfigValue, invalidateFirefoxCache, recoverFileWriteSync } from '../util.js';
+import { getConfigValue, getImages, invalidateFirefoxCache, recoverFileWriteSync } from '../util.js';
 import {
     getThumbnailResolution,
     getThumbnailMobileResolution,
@@ -182,6 +183,47 @@ export function getThumbnailMobileRuntimeSettings() {
     return { ...thumbnailMobileRuntimeSettings };
 }
 
+const describeFile = stat => stat ? [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs] : null;
+
+/**
+ * Labels the thumbnails stored for a picture now. It describes the stored files themselves and not the settings they
+ * would be made with, because changed settings leave existing thumbnails alone and a cleared one is made anew from the
+ * same picture. The picture itself is part of it, so that a replaced one has a new address before its thumbnail exists.
+ * @param {import('../users.js').UserDirectoryList} directories User directories
+ * @param {ThumbnailType} type Type of the thumbnail
+ * @param {string} file File name
+ * @param {fs.Stats} [stat] Current stat of the original file, if the caller already has it
+ * @returns {string|null} Label to send as `v` in the address, or null without an original
+ */
+export function thumbnailVersion(directories, type, file, stat = fs.statSync(path.join(getOriginalFolder(directories, type), file), { throwIfNoEntry: false })) {
+    if (!stat) return null;
+    const stored = preset => {
+        const folder = getThumbnailFolder(directories, type, preset);
+        return folder ? describeFile(fs.statSync(path.join(folder, file), { throwIfNoEntry: false })) : null;
+    };
+    return createHash('sha256').update(JSON.stringify([
+        directories.root, type, file, describeFile(stat), stored('desktop'), stored('mobile'),
+        // Without mobile thumbnails, their addresses are answered with the desktop ones.
+        thumbnailMobileRuntimeSettings.enabled,
+    ])).digest('base64url').slice(0, 16);
+}
+
+/**
+ * Labels several pictures of one kind. Files that cannot be read are left out.
+ * @param {import('../users.js').UserDirectoryList} directories User directories
+ * @param {ThumbnailType} type Type of the thumbnails
+ * @param {string[]} files File names
+ * @returns {Record<string, string>} Labels by file name
+ */
+export function thumbnailVersions(directories, type, files) {
+    const versions = Object.create(null);
+    for (const file of files) {
+        const version = thumbnailVersion(directories, type, file);
+        if (version) versions[file] = version;
+    }
+    return versions;
+}
+
 /**
  * Generates or retrieves a thumbnail for a given file.
  * @param {import('../users.js').UserDirectoryList} directories - User's directory configuration.
@@ -227,7 +269,8 @@ export async function generateThumbnail(directories, type, file, forceGenerate =
                     const originalStat = fs.statSync(pathToOriginalFile);
                     const cachedStat = fs.statSync(pathToCachedFile);
 
-                    if (originalStat.mtimeMs > cachedStat.ctimeMs) {
+                    // A restored or renamed file keeps an old modified time; its change time still moves.
+                    if (Math.max(originalStat.mtimeMs, originalStat.ctimeMs) > cachedStat.ctimeMs) {
                         // Original file changed, regenerate thumbnail
                         forceGenerate = true;
                     }
@@ -306,11 +349,20 @@ export async function generateThumbnail(directories, type, file, forceGenerate =
  * @returns {Promise<{success: boolean, filename?: string, error?: string, aspectRatio?: number, resolution?: number}>} Result of the processing.
  */
 async function processSingleImage(file, originalFolder, thumbnailFolder, type, preset = 'desktop') {
+    for (let attempt = 0; attempt < 3; attempt++) {
+        const result = await processImageOnce(file, originalFolder, thumbnailFolder, type, preset);
+        if (!result.replaced) return result;
+    }
+    return { success: false, filename: file, error: 'The picture kept changing while its thumbnail was being made' };
+}
+
+async function processImageOnce(file, originalFolder, thumbnailFolder, type, preset) {
     const pathToOriginalFile = path.join(originalFolder, file);
     const pathToCachedFile = path.join(thumbnailFolder, file);
 
     try {
         const isMobile = preset === 'mobile';
+        const originalStat = fs.statSync(pathToOriginalFile);
         const fileBuffer = fs.readFileSync(pathToOriginalFile);
         const image = await readBoundedJimp(fileBuffer);
 
@@ -348,6 +400,12 @@ async function processSingleImage(file, originalFolder, thumbnailFolder, type, p
             ? await image.getBuffer(JimpMime.png)
             : await image.getBuffer(JimpMime.jpeg, { quality: settings.quality, jpegColorSpace: 'ycbcr' });
 
+        // Saved now, a thumbnail of the previous picture would look newer than the picture that replaced it.
+        const currentStat = fs.statSync(pathToOriginalFile);
+        if (['ino', 'size', 'mtimeMs', 'ctimeMs'].some(key => currentStat[key] !== originalStat[key])) {
+            return { success: false, replaced: true };
+        }
+
         writeFileAtomicSync(pathToCachedFile, buffer);
 
         return { success: true, aspectRatio, resolution: thumbnailResolution };
@@ -358,13 +416,25 @@ async function processSingleImage(file, originalFolder, thumbnailFolder, type, p
 }
 
 /**
+ * Current labels for every avatar, persona and background picture, for a page that was left open while another browser replaced one.
+ */
+apiRouter.post('/versions', function (request, response) {
+    const { directories } = request.user;
+    return response.send({
+        avatar: thumbnailVersions(directories, 'avatar', fs.readdirSync(directories.characters).filter(file => file.endsWith('.png'))),
+        persona: thumbnailVersions(directories, 'persona', getImages(directories.avatars)),
+        bg: thumbnailVersions(directories, 'bg', getImages(directories.backgrounds)),
+    });
+});
+
+/**
  * Public endpoint for serving thumbnails.
  * @param {express.Request} request - The Express request object.
  * @param {express.Response} response - The Express response object.
  */
 publicRouter.get('/', async function (request, response) {
     try {
-        const { file: rawFile, type, animated, preset: rawPreset } = request.query;
+        const { file: rawFile, type, animated, preset: rawPreset, v: requestedVersion } = request.query;
         if (typeof rawFile !== 'string' || typeof type !== 'string') return response.sendStatus(400);
         if (!(type === 'bg' || type === 'avatar' || type === 'persona')) {
             return response.sendStatus(400);
@@ -411,6 +481,9 @@ publicRouter.get('/', async function (request, response) {
         const pathToCachedFile = resolveDirectChildPath(thumbnailFolder, file);
         if (!pathToCachedFile) return response.sendStatus(403);
 
+        const currentVersion = () => thumbnailVersion(request.user.directories, type, file);
+        const versionBefore = requestedVersion ? currentVersion() : null;
+
         // Check freshness even when a cached desktop or mobile thumbnail exists.
         const thumbResult = await generateThumbnail(request.user.directories, type, file, false, null, effectivePreset, {
             includeCachedAspectRatio: false,
@@ -424,8 +497,14 @@ publicRouter.get('/', async function (request, response) {
             const bytes = await fs.promises.readFile(pathToCachedFile);
             response.type(bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'jpg'
                 : bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png' : path.extname(file));
-            response.setHeader('Cache-Control', 'public, max-age=0');
-            invalidateFirefoxCache(pathToCachedFile, request, response);
+            if (versionBefore && requestedVersion === versionBefore && versionBefore === currentVersion()) {
+                // The stored file was the same before and after it was read, and a new one gets a new address.
+                // A thumbnail made by this very request is not labelled yet, so it is asked for once more.
+                response.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+            } else {
+                response.setHeader('Cache-Control', 'public, max-age=0');
+                invalidateFirefoxCache(pathToCachedFile, request, response);
+            }
             // Buffer responses use a content ETag, including same-size writes in one millisecond.
             return response.send(bytes);
         }

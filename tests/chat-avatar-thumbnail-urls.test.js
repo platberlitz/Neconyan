@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import * as thumbnailVersions from '../public/scripts/thumbnail-versions.js';
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const publicRoot = path.join(repoRoot, 'public');
 const scriptSource = fs.readFileSync(path.join(publicRoot, 'script.js'), 'utf8');
@@ -44,24 +46,42 @@ function loadAvatarPipeline() {
         getFunctionSource(scriptSource, 'getMobileThumbnailUrl'),
         getFunctionSource(scriptSource, 'getFullAvatarUrl'),
         getFunctionSource(scriptSource, 'getAvatarRenderSources'),
+        getFunctionSource(scriptSource, 'getLargeAvatarUrl'),
         getFunctionSource(scriptSource, 'parseAvatarSource'),
         getFunctionSource(tabsSource, 'stripAvatarOrigin'),
         getFunctionSource(tabsSource, 'isAbsoluteAvatarUrl'),
         getFunctionSource(tabsSource, 'ensureAvatarPath'),
         getFunctionSource(tabsSource, 'getChatAvatarSources'),
-        'return { getThumbnailUrl, parseAvatarSource, getAvatarRenderSources, getChatAvatarSources };',
+        'return { getThumbnailUrl, parseAvatarSource, getAvatarRenderSources, getLargeAvatarUrl, getChatAvatarSources };',
     ].join('\n\n');
 
-    const factory = new Function('window', 'isDataURL', 'default_avatar', body);
+    const factory = new Function('window', 'isDataURL', 'default_avatar', 'withThumbnailVersion', body);
 
     return factory(
         { location: { origin: 'http://localhost:8000' } },
         value => String(value).startsWith('data:'),
         '/img/ai4.png',
+        thumbnailVersions.withThumbnailVersion,
     );
 }
 
 describe('chat avatar thumbnail urls', () => {
+    test('the large picture is the one the message shows, at its current address', () => {
+        const { getLargeAvatarUrl } = loadAvatarPipeline();
+        thumbnailVersions.rememberThumbnailVersions('persona', { 'Zoom Me.png': 'personaLabel' }, thumbnailVersions.beginThumbnailVersions());
+        thumbnailVersions.rememberThumbnailVersions('avatar', { 'Zoom Card.png': 'cardLabel' }, thumbnailVersions.beginThumbnailVersions());
+
+        for (const shown of ['/User%20Avatars/Zoom%20Me.png', '/User%20Avatars/Zoom%20Me.png?v=older', '/User%20Avatars/Zoom%20Me.png?t=5', '/thumbnail?type=persona&file=Zoom%20Me.png']) {
+            expect(getLargeAvatarUrl(shown)).toBe('/User%20Avatars/Zoom%20Me.png?v=personaLabel');
+        }
+        expect(getLargeAvatarUrl('/characters/Zoom%20Card.png?v=older')).toBe('/characters/Zoom%20Card.png?v=cardLabel');
+        // A Scenario Note picture belongs to no persona file, so it stays exactly what it is.
+        for (const scenario of ['/user/images/Nova/Zoom%20Me.png', 'data:image/png;base64,AAAA']) {
+            expect(getLargeAvatarUrl(scenario)).toBe(scenario);
+        }
+        expect(getLargeAvatarUrl(undefined)).toBeUndefined();
+    });
+
     test('only script.js builds thumbnail endpoint urls', () => {
         const builders = listPublicScripts()
             .filter(file => fs.readFileSync(file, 'utf8').includes('/thumbnail?type='))

@@ -8,6 +8,7 @@ import { normalizeScenarioAvatar } from '../persona-appendix-avatar.js';
 import { loadMovingUIState, power_user } from '../power-user.js';
 import { dragElement, shouldSendOnEnter } from '../RossAscends-mods.js';
 import { shownError } from '../shown-error.js';
+import { withThumbnailVersion } from '../thumbnail-versions.js';
 import { debounce } from '../utils.js';
 import { addConversationFilesToInput, clearConversationAttachmentInput, submitAcceptedReply, submitConversationInput, updateConversationAttachmentPreview } from './attachments.js';
 import { CHROME_IDS, DEFAULT_GROUNDED_DIALOGUE_RULES, DEFAULT_CHATROOM_PROMPT, SAFE_TOAST_OPTIONS } from './constants.js';
@@ -295,10 +296,10 @@ function getConversationFullAvatarUrl(file, type) {
     }
 
     if (type === 'persona') {
-        return normalizeScenarioAvatar(file) || getUserAvatar(file);
+        return normalizeScenarioAvatar(file) || withThumbnailVersion('persona', file, getUserAvatar(file));
     }
 
-    return `/characters/${encodeURIComponent(file)}`;
+    return withThumbnailVersion('avatar', file, `/characters/${encodeURIComponent(file)}`);
 }
 
 function getConversationZoomedAvatarElement(avatarKey) {

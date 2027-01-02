@@ -1,0 +1,1 @@
+Character and persona pictures and background previews now stay in your browser until the picture changes, instead of being checked with the server every time they appear; replace one and the new picture still shows straight away.

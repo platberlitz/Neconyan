@@ -10,7 +10,7 @@ import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { getImages, tryParse } from '../util.js';
 import { getFileNameValidationFunction } from '../middleware/validateFileName.js';
 import { applyAvatarCropResize } from './characters.js';
-import { invalidateThumbnail } from './thumbnails.js';
+import { invalidateThumbnail, thumbnailVersions } from './thumbnails.js';
 import { createPersonaCard, decodePersonaImport, encodePersonaCard, MAX_PERSONA_CARD_BYTES } from '../persona-card.js';
 import { embedScenarioAvatarPaths, storeScenarioAvatarFiles } from '../scenario-avatar-files.js';
 import { retireNavigationPersona } from './chat-navigation.js';
@@ -23,6 +23,9 @@ export const router = express.Router();
 
 router.post('/get', function (request, response) {
     const images = getImages(request.user.directories.avatars);
+    if (request.query.versions === '1') {
+        return response.send({ images, versions: thumbnailVersions(request.user.directories, 'persona', images) });
+    }
     response.send(images);
 });
 

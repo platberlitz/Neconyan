@@ -197,7 +197,7 @@ describe('Conversation viewport-aware portrait URLs', () => {
 
         const chromeSource = fs.readFileSync(path.join(conversationDir, 'chrome.js'), 'utf8');
         expect(chromeSource).toContain('function getConversationFullAvatarUrl(file, type)');
-        expect(chromeSource).toContain('return normalizeScenarioAvatar(file) || getUserAvatar(file);');
-        expect(chromeSource).toContain('return `/characters/${encodeURIComponent(file)}`;');
+        expect(chromeSource).toContain('return normalizeScenarioAvatar(file) || withThumbnailVersion(\'persona\', file, getUserAvatar(file));');
+        expect(chromeSource).toContain('return withThumbnailVersion(\'avatar\', file, `/characters/${encodeURIComponent(file)}`);');
     });
 });

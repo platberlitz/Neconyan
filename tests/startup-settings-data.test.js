@@ -32,6 +32,7 @@ describe('startup bootstrap requests', () => {
             getRequestHeaders: () => ({}),
             prefetchGroups: () => undefined,
             prefetchUserAvatars: () => undefined,
+            refreshThumbnailVersionsOnReturn: () => undefined,
             prefetchExtensionDiscovery: () => undefined,
         });
         const runner = `(async () => { ${segment} return initialSettingsData; })()`;
@@ -54,6 +55,7 @@ describe('startup bootstrap requests', () => {
             getRequestHeaders: () => ({}),
             prefetchGroups: () => undefined,
             prefetchUserAvatars: () => undefined,
+            refreshThumbnailVersionsOnReturn: () => undefined,
             prefetchExtensionDiscovery: () => undefined,
         });
         await vm.runInContext(`(async () => { ${segment} })()`, context);

@@ -12,6 +12,7 @@ import { uiText } from './ui-text.js';
 import { callGenericPopup, Popup, POPUP_TYPE } from './popup.js';
 import { groups, selected_group } from './group-chats.js';
 import { humanizedDateTime } from './RossAscends-mods.js';
+import { beginThumbnailVersions, forgetThumbnailVersion, rememberThumbnailVersions, withThumbnailVersion } from './thumbnail-versions.js';
 import { deleteMediaFromServer, hasExternalCssUrl, isExternalMediaAllowed, isExternalMediaUrl } from './chats.js';
 
 const BG_METADATA_KEY = 'custom_background';
@@ -892,6 +893,7 @@ function ensureBackgroundLibrary() {
 }
 
 async function loadBackgroundLibrary() {
+    const versionsSince = beginThumbnailVersions();
     const response = await fetch('/api/backgrounds/all', {
         method: 'POST',
         headers: getRequestHeaders(),
@@ -900,6 +902,7 @@ async function loadBackgroundLibrary() {
     if (response.ok) {
         const { images, config } = await response.json();
         Object.assign(THUMBNAIL_CONFIG, config);
+        rememberThumbnailVersions('bg', Object.fromEntries(images.map(image => [image.filename, image.version])), versionsSince);
         cachedSystemBackgrounds = images;
         const existingFiles = new Set(images.map(x => x.filename));
         for (const selectedFile of selectedSystemBackgroundFiles) {
@@ -1044,7 +1047,7 @@ async function getFolderCoverUrl(folder) {
     if (isAnimatedBackgroundExtension(file) && !background_settings.animation) {
         return getThumbnailFromStorage(file, false);
     }
-    return getThumbnailUrl('bg', file);
+    return withThumbnailVersion('bg', file, getThumbnailUrl('bg', file));
 }
 
 /**
@@ -1653,7 +1656,7 @@ async function resolveImageUrl(bg, isCustom, isAnimated = null) {
         ? await getThumbnailFromStorage(bg, isCustom)
         : isCustom
             ? bg
-            : getThumbnailUrl('bg', bg);
+            : withThumbnailVersion('bg', bg, getThumbnailUrl('bg', bg));
 
     return cssUrlValue(thumbnailUrl);
 }
@@ -1795,6 +1798,7 @@ async function uploadBackground(formData) {
         const bg = await response.text();
         // A replacement can have the same name as the currently displayed file.
         displayedBackgroundRevision++;
+        forgetThumbnailVersion('bg', bg);
         setBackground(bg, generateUrlParameter(bg, false));
         renderDisplayedBackground();
         await getBackgrounds();

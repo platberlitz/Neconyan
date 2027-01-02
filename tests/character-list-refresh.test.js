@@ -2,12 +2,14 @@ import { expect, jest, test } from '@jest/globals';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { getCharacterChatName } from '../public/scripts/character-names.js';
+import * as thumbnailVersions from '../public/scripts/thumbnail-versions.js';
 
 function runtime() {
     const source = readFileSync(new URL('../public/script.js', import.meta.url), 'utf8');
     const body = source.match(/^export async function getOneCharacter\([\s\S]*?^}/m)[0];
     const card = { avatar: 'New card.png', name: '<b>New card</b>', chat: 123, data: { description: 'Saved definition' } };
     const context = vm.createContext({
+        ...thumbnailVersions,
         characters: [{ avatar: 'Assistant.png', name: 'Assistant' }], this_chid: 0, selected_group: null,
         fetch: jest.fn(async () => ({ ok: true, json: async () => structuredClone(card) })),
         getRequestHeaders: () => ({}), readCharacterName: card => card.name.replace(/<[^>]*>/g, ''),
@@ -72,6 +74,7 @@ test('keeps the current character list available until the refreshed response is
     const jsonRequested = new Promise(resolve => { reportJsonRequest = resolve; });
     const characters = [{ avatar: 'nova.png', name: 'Nova', chat: 'Current chat' }];
     const context = vm.createContext({
+        ...thumbnailVersions,
         characters, this_chid: undefined, startupCharacterListPromise: null,
         fetch: async () => ({ ok: true, json: () => { reportJsonRequest(); return json; } }),
         getRequestHeaders: () => ({}),
