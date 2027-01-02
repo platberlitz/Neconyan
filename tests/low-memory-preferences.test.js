@@ -67,6 +67,8 @@ describe('low-memory preference provenance and resolution', () => {
             explicit: {},
         });
 
+        expect(legacyDefaultTarget.chat_truncation).toBe(30);
+
         const activeDefaultPolicy = resolveLowMemoryPreferences(legacyDefaultTarget, undefined, true);
         expect(activeDefaultPolicy.fast_ui_mode).toBe(true);
         expect(activeDefaultPolicy.roleplayWindowSize).toBe(25);
@@ -155,10 +157,50 @@ describe('low-memory preference provenance and resolution', () => {
         });
     });
 
+    test('moves an unchosen 100 to the current default once and keeps every chosen number', () => {
+        const load = saved => {
+            const target = { ...LOW_MEMORY_SHIPPED_DEFAULTS, ...JSON.parse(JSON.stringify(saved)) };
+            const needsSave = initializeLowMemoryPreferences(target, saved);
+            return { target, needsSave };
+        };
+
+        for (const saved of [
+            { chat_truncation: 100 },
+            { chat_truncation: 100, low_memory_preferences: createDefaultLowMemoryPreferences() },
+        ]) {
+            const first = load(saved);
+            expect(first.needsSave).toBe(true);
+            expect(first.target.chat_truncation).toBe(30);
+            expect(first.target.low_memory_preferences.explicit).toEqual({});
+            // Reading the policy must not mistake the move for a choice.
+            expect(resolveLowMemoryPreferences(first.target, undefined, false).roleplayWindowSize).toBe(30);
+            expect(first.target.low_memory_preferences.explicit).toEqual({});
+
+            const second = load(JSON.parse(JSON.stringify(first.target)));
+            expect(second.needsSave).toBe(false);
+            expect(second.target.chat_truncation).toBe(30);
+        }
+
+        const chosenHundred = load({ chat_truncation: 100, low_memory_preferences: { version: 1, explicit: { chat_truncation: true } } });
+        expect(chosenHundred.needsSave).toBe(false);
+        expect(chosenHundred.target.chat_truncation).toBe(100);
+
+        for (const chosen of [0, 60, 200, 1000]) {
+            const { target } = load({ chat_truncation: chosen });
+            expect(target.chat_truncation).toBe(chosen);
+            expect(target.low_memory_preferences.explicit).toEqual({ chat_truncation: true });
+        }
+    });
+
+    test('new accounts start from the same message count the settings module ships', () => {
+        const source = readFileSync(path.join(repoRoot, 'public', 'scripts', 'power-user.js'), 'utf8');
+        expect(source).toContain(`    chat_truncation: ${LOW_MEMORY_SHIPPED_DEFAULTS.chat_truncation},`);
+    });
+
     test('honours explicit false for No Blur when the version-1 marker records it', () => {
         const saved = {
             fast_ui_mode: false,
-            chat_truncation: 100,
+            chat_truncation: LOW_MEMORY_SHIPPED_DEFAULTS.chat_truncation,
             aggressive_dom_unload: false,
             aggressive_dom_window_size: 5,
             low_memory_preferences: {
@@ -183,7 +225,7 @@ describe('low-memory preference provenance and resolution', () => {
     test('keeps saved base values untouched across repeated Auto, On and Off transitions and serialisation', () => {
         const saved = {
             fast_ui_mode: false,
-            chat_truncation: 100,
+            chat_truncation: LOW_MEMORY_SHIPPED_DEFAULTS.chat_truncation,
             aggressive_dom_unload: false,
             aggressive_dom_window_size: 5,
             low_memory_preferences: createDefaultLowMemoryPreferences(),
@@ -197,7 +239,7 @@ describe('low-memory preference provenance and resolution', () => {
 
         const inactive = resolveLowMemoryPreferences(target, undefined, false);
         expect(inactive.fast_ui_mode).toBe(false);
-        expect(inactive.roleplayWindowSize).toBe(100);
+        expect(inactive.roleplayWindowSize).toBe(30);
         expect(inactive.conversationWindowSize).toBe(200);
 
         const activeTwo = resolveLowMemoryPreferences(target, undefined, true);

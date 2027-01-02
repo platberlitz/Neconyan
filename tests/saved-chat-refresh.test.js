@@ -31,7 +31,7 @@ function fixture() {
         reloadChatMutex: { isBusy: false }, reloadCurrentChat: reload,
         chatElement: { 0: { querySelector: selector => selector.startsWith('.mes') ? {} : null }, find: selector => ({ remove: () => remove(selector) }) },
         getRenderedChatMessageWindow: () => ({ renderedMessageCount: 1, firstMessageId: 0, lastMessageId: 0 }),
-        getChatRenderWindowSize: () => 50, removeRenderedChatMessages: remove,
+        getChatRenderWindowSize: () => 50, power_user: {}, removeRenderedChatMessages: remove,
         cancelDebouncedMetadataSave: no, ensureMessageMediaIsArray: no,
         saveItemizedPrompts: async () => {}, loadItemizedPrompts: async () => {},
         takeChatReloadReadingAnchor: () => null, isChatScrolledNearBottom: () => true,

@@ -12,6 +12,8 @@ export const LOW_MEMORY_CONVERSATION_WINDOW_SIZE = 25;
 export const NORMAL_CONVERSATION_WINDOW_SIZE = 200;
 export const NORMAL_ROLEPLAY_WINDOW_DEFAULT = 100;
 export const NORMAL_ROLEPLAY_WINDOW_MAX = 200;
+/** The 'Messages to load' default before 30. Saved without an explicit mark, it was never chosen. */
+export const PREVIOUS_CHAT_TRUNCATION_DEFAULT = 100;
 export const AGGRESSIVE_ROLEPLAY_WINDOW_DEFAULT = 5;
 export const LOW_MEMORY_PREFERENCES_KEY = 'low_memory_preferences';
 export const LOW_MEMORY_PREFERENCES_VERSION = 1;
@@ -23,7 +25,7 @@ export const LOW_MEMORY_MANAGED_KEYS = Object.freeze([
 ]);
 export const LOW_MEMORY_SHIPPED_DEFAULTS = Object.freeze({
     fast_ui_mode: false,
-    chat_truncation: 100,
+    chat_truncation: 30,
     aggressive_dom_unload: false,
     aggressive_dom_window_size: 5,
 });
@@ -172,6 +174,15 @@ function captureManagedBaseValues(target) {
     return snapshot;
 }
 
+/** Moves an account that never chose its message count to the current default. */
+function adoptCurrentChatTruncationDefault(target, saved, explicit) {
+    if (explicit.chat_truncation || saved.chat_truncation !== PREVIOUS_CHAT_TRUNCATION_DEFAULT) {
+        return false;
+    }
+    target.chat_truncation = LOW_MEMORY_SHIPPED_DEFAULTS.chat_truncation;
+    return true;
+}
+
 export function initializeLowMemoryPreferences(target, savedSettings) {
     if (!target || typeof target !== 'object') {
         return false;
@@ -203,16 +214,19 @@ export function initializeLowMemoryPreferences(target, savedSettings) {
             version: LOW_MEMORY_PREFERENCES_VERSION,
             explicit: cleanExplicit,
         };
+        const adoptedDefault = adoptCurrentChatTruncationDefault(target, saved, cleanExplicit);
         observedBaseByTarget.set(target, captureManagedBaseValues(target));
-        return needsSanitization;
+        return needsSanitization || adoptedDefault;
     }
 
     const migratedExplicit = {};
     for (const key of LOW_MEMORY_MANAGED_KEYS) {
-        if (Object.hasOwn(saved, key) && saved[key] !== LOW_MEMORY_SHIPPED_DEFAULTS[key]) {
+        const isPreviousDefault = key === 'chat_truncation' && saved[key] === PREVIOUS_CHAT_TRUNCATION_DEFAULT;
+        if (Object.hasOwn(saved, key) && saved[key] !== LOW_MEMORY_SHIPPED_DEFAULTS[key] && !isPreviousDefault) {
             migratedExplicit[key] = true;
         }
     }
+    adoptCurrentChatTruncationDefault(target, saved, migratedExplicit);
     target[LOW_MEMORY_PREFERENCES_KEY] = {
         version: LOW_MEMORY_PREFERENCES_VERSION,
         explicit: migratedExplicit,
