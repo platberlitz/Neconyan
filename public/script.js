@@ -9165,7 +9165,7 @@ async function shouldBufferMainGenerationOutput({ type, isStreaming = false, gen
     }).shouldBuffer;
 }
 
-async function applyMainGenerationOutputInterceptors({ type, text, isStreaming = false, generationContext = null } = {}) {
+async function applyMainGenerationOutputInterceptors({ type, text, isStreaming = false, generationContext = null, getTextBeforeRegex = undefined } = {}) {
     const outputState = resolveGenerationOutputBufferState({
         type,
         isStreaming,
@@ -9173,22 +9173,29 @@ async function applyMainGenerationOutputInterceptors({ type, text, isStreaming =
     });
 
     if (!outputState.canInterceptMainOutput) {
-        return { text, cancelled: false };
+        return { text, cancelled: false, intercepted: false };
     }
 
     const eventData = {
         type,
         isStreaming: Boolean(isStreaming),
         text: String(text ?? ''),
+        getTextBeforeRegex,
         cancelled: false,
         generationContext,
         isAuxiliaryGeneration: type === 'quiet',
     };
 
     await eventSource.emit(event_types.MAIN_GENERATION_OUTPUT_READY, eventData);
+    const intercepted = Boolean(eventData.needsRegex) && !eventData.cancelled && typeof eventData.text === 'string';
+    if (intercepted) {
+        eventData.text = getRegexedString(eventData.text, regex_placement.AI_OUTPUT);
+    }
+
     return {
         text: typeof eventData.text === 'string' ? eventData.text : String(text ?? ''),
         cancelled: Boolean(eventData.cancelled),
+        intercepted,
     };
 }
 
@@ -12349,11 +12356,21 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
                     if (isStreamFinished) {
                         if (shouldBufferOutput) {
+                            const cleanOptions = {
+                                getMessage: getMessage,
+                                isImpersonate: isImpersonate,
+                                isContinue: isContinue,
+                                displayIncompleteSentences: activeStreamingProcessor.finishReason === 'length',
+                                includeUserPromptBias: !activeStreamingProcessor.structuredPrefill && !activeStreamingProcessor.assistantPrefillSkipped,
+                            };
+                            const getTextBeforeRegex = () => cleanUpMessage({ ...cleanOptions, applyRegex: false });
+                            getMessage = cleanUpMessage(cleanOptions);
                             const interceptResult = await applyMainGenerationOutputInterceptors({
                                 type,
                                 text: getMessage,
                                 isStreaming: true,
                                 generationContext: agentGenerationContext,
+                                getTextBeforeRegex,
                             });
 
                             if (interceptResult.cancelled || !isCurrent() || activeStreamingProcessor.abortController.signal.aborted) {
@@ -12363,13 +12380,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
                             }
 
                             getMessage = interceptResult.text;
-                            messageChunk = cleanUpMessage({
-                                getMessage: getMessage,
-                                isImpersonate: isImpersonate,
-                                isContinue: isContinue,
-                                displayIncompleteSentences: activeStreamingProcessor.finishReason === 'length',
-                                includeUserPromptBias: !activeStreamingProcessor.structuredPrefill && !activeStreamingProcessor.assistantPrefillSkipped,
-                            });
+                            messageChunk = getMessage;
 
                             const saveReplyType = originalType !== 'continue' ? type : 'appendFinal';
                             ({ type, getMessage } = await saveReply({
@@ -12574,19 +12585,22 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
 
             //Formating
             const displayIncomplete = type === 'quiet' && !quietToLoud;
-            getMessage = cleanUpMessage({
+            const cleanOptions = {
                 getMessage: getMessage,
                 isImpersonate: isImpersonate,
                 isContinue: isContinue,
                 displayIncompleteSentences: displayIncomplete || limitedOutput.limited,
                 includeUserPromptBias: !structuredPrefill && !assistantPrefillSkipped,
-            });
+            };
+            const getTextBeforeRegex = () => cleanUpMessage({ ...cleanOptions, applyRegex: false });
+            getMessage = cleanUpMessage(cleanOptions);
 
             const interceptResult = await applyMainGenerationOutputInterceptors({
                 type,
                 text: getMessage,
                 isStreaming: false,
                 generationContext: agentGenerationContext,
+                getTextBeforeRegex,
             });
 
             if (interceptResult.cancelled || !isCurrent()) {
@@ -12598,7 +12612,7 @@ export async function Generate(type, { automatic_trigger, force_name2, quiet_pro
             }
 
             getMessage = interceptResult.text;
-            messageChunk = cleanUpMessage({
+            messageChunk = interceptResult.intercepted ? getMessage : cleanUpMessage({
                 getMessage: getMessage,
                 isImpersonate: isImpersonate,
                 isContinue: isContinue,
@@ -13959,10 +13973,11 @@ function leavesMoreTagsOpen(text, other) {
  * @param {boolean} [options.includeUserPromptBias] Whether to permit prepending the user prompt bias at the beginning.
  * @param {boolean} [options.trimNames] Whether to allow trimming "{{char}}:" or "{{user}}:" from the beginning.
  * @param {boolean} [options.trimWrongNames] Whether to allow deleting responses prefixed by the incorrect name, depending on isImpersonate
+ * @param {boolean} [options.applyRegex] Whether to run the user's regex rules on the message
  *
  * @returns {string} The formatted message
  */
-export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayIncompleteSentences = false, stoppingStrings = null, includeUserPromptBias = true, trimNames = true, trimWrongNames = true } = {}) {
+export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayIncompleteSentences = false, stoppingStrings = null, includeUserPromptBias = true, trimNames = true, trimWrongNames = true, applyRegex = true } = {}) {
     if (arguments.length > 0 && typeof arguments[0] !== 'object') {
         console.trace('cleanUpMessage called with positional arguments. Please use an object instead.');
         [getMessage, isImpersonate, isContinue, displayIncompleteSentences, stoppingStrings, includeUserPromptBias, trimNames, trimWrongNames] = arguments;
@@ -14006,7 +14021,9 @@ export function cleanUpMessage({ getMessage, isImpersonate, isContinue, displayI
     }
 
     // Regex uses vars, so add before formatting
-    getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT);
+    if (applyRegex) {
+        getMessage = getRegexedString(getMessage, isImpersonate ? regex_placement.USER_INPUT : regex_placement.AI_OUTPUT);
+    }
 
     const group = selected_group && groups.find(group => group.id == selected_group);
     const groupNames = Array.isArray(group?.members) ? group.members.map(avatar => characters.find(character => character.avatar == avatar)?.name).filter(name => name !== undefined) : [];

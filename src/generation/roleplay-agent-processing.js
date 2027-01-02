@@ -371,7 +371,9 @@ export async function runRoleplayAgentInterceptors(context, options) {
     if (selected.some(agent => [TRACKER_STATE_MACRO, SECRETS_TRACKER_MACRO].some(macro => usesAgentMacro(agent.prompt, macro)))) {
         options = { ...options, agentReference: { ...options.agentReference, agents: readRoleplayAgents(base, snapshot, options.agentCache), records: options.metadataRecords ?? options.records } };
     }
-    let current = structuredClone(value);
+    // Agents get the reply from before the person's regex rules, which then run once on what comes back.
+    const source = options.beforeRegex ?? value;
+    let current = structuredClone(source);
     const runs = [];
     for (const agent of selected) {
         if (roleplayAgentsStopped(context)) break;
@@ -381,6 +383,7 @@ export async function runRoleplayAgentInterceptors(context, options) {
         const afterText = format === 'chat' ? JSON.stringify(current) : current;
         runs.push({ ...run, beforeText, afterText, changed: beforeText !== afterText, timing, contextFormat: format, applyMode: agent.preProcess.applyMode });
     }
+    if (options.beforeRegex !== undefined) current = current === source ? value : options.applyRegex(current);
     return savePhase(context, snapshot.account, name, { identity, value: current, runs });
 }
 

@@ -6903,7 +6903,9 @@ async function onMainGenerationOutputReady(eventData) {
         }
     }
 
-    const result = await runPostMainGenerationInterceptorsOnText(eventData.text, generationType, {
+    // Agents get the reply from before the user's regex rules; the caller runs the rules once on what they return.
+    const source = eventData.getTextBeforeRegex?.() ?? eventData.text;
+    const result = await runPostMainGenerationInterceptorsOnText(source, generationType, {
         activationSnapshot,
         skipChanges: false,
     });
@@ -6919,7 +6921,10 @@ async function onMainGenerationOutputReady(eventData) {
         return;
     }
 
-    eventData.text = result.text;
+    if (result.text !== source) {
+        eventData.text = result.text;
+        eventData.needsRegex = Boolean(eventData.getTextBeforeRegex);
+    }
 }
 
 async function onImpersonateReady(text = '', eventData = {}) {

@@ -8989,6 +8989,36 @@ describe('in-chat agent post-processing runner', () => {
         })]);
     });
 
+    test.each([
+        ['changes the reply', 'agent reply', undefined, { text: 'agent reply', needsRegex: true }],
+        ['returns the reply unchanged', 'reply before regex', undefined, { text: 'reply after regex' }],
+        ['changes the reply after review', 'agent reply', 1002, { text: 'agent reply', needsRegex: true }],
+        ['is skipped in review', 'agent reply', 1001, { text: 'reply after regex' }],
+    ])('gives a post-main intercept the reply before regex when it %s', async (_case, answer, review, expected) => {
+        enabledAgents = [createPreInterceptAgent({
+            preProcess: { interceptTiming: 'post-main-generation', applyMode: 'replace' },
+        })];
+        globalSettings.postMainInterceptShowMessageFirst = review !== undefined;
+        if (review !== undefined) callGenericPopup.mockResolvedValue(review);
+        generateQuietPrompt.mockResolvedValue(answer);
+
+        const { initAgentRunner } = await import('../public/scripts/extensions/in-chat-agents/agent-runner.js');
+        initAgentRunner();
+
+        await eventSource.emit(eventTypes.GENERATION_STARTED, 'normal', {}, false);
+        const getTextBeforeRegex = jest.fn(() => 'reply before regex');
+        const outputData = { type: 'normal', text: 'reply after regex', isStreaming: false, cancelled: false, getTextBeforeRegex };
+        await eventSource.emit(eventTypes.MAIN_GENERATION_OUTPUT_READY, outputData);
+
+        expect({ text: outputData.text, needsRegex: outputData.needsRegex }).toEqual({ needsRegex: undefined, ...expected });
+        const ran = review !== 1001;
+        const prompts = generateQuietPrompt.mock.calls.map(([call]) => call.quietPrompt);
+        expect(prompts).toHaveLength(ran ? 1 : 0);
+        expect(prompts.every(prompt => prompt.includes('reply before regex'))).toBe(true);
+        expect(prompts.join()).not.toContain('reply after regex');
+        expect(getTextBeforeRegex).toHaveBeenCalledTimes(ran ? 1 : 0);
+    });
+
     test('falls back to raw output when a post-main intercept fails', async () => {
         enabledAgents = [createPreInterceptAgent({
             preProcess: { interceptTiming: 'post-main-generation' },
