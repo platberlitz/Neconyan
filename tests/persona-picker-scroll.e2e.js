@@ -136,5 +136,25 @@ for (const phone of [true, false]) {
             await press(bubble);
             await expect(picker.getByRole('checkbox', { name: 'Alternate Scenario' })).toBeVisible();
         });
+
+        if (phone) {
+            test('reaches the Bottom Bar Buttons row below thirty personas', async ({ page }) => {
+                await page.evaluate(() => {
+                    const { powerUserSettings: settings } = window.SillyTavern.getContext();
+                    for (let i = 10; i <= 30; i++) settings.personas[`alternate-${i}.png`] = `Alternate ${i}`;
+                });
+                await press(page.locator('#sb-persona-bubble'));
+                const picker = page.getByRole('dialog', { name: 'Switch persona' });
+                await expect(picker.locator('.sb-persona-option')).toHaveCount(31);
+                const row = picker.getByRole('region', { name: 'Bottom Bar Buttons' });
+                await expect(picker.locator(':scope > :last-child')).toHaveAttribute('aria-label', 'Bottom Bar Buttons');
+                const choose = row.getByRole('button', { name: 'Choose' });
+                await choose.scrollIntoViewIfNeeded();
+                expect((await choose.boundingBox()).height).toBeGreaterThanOrEqual(44);
+                await press(choose);
+                await expect(picker).toBeHidden();
+                await expect(page.locator('#sb-mobile-bottom-bar-buttons-list')).toBeVisible();
+            });
+        }
     });
 }

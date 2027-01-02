@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import {
     BOTTOM_CHAT_BAR_ACTIONS_ORDER,
     BOTTOM_CHAT_BAR_BUTTON_LABELS,
+    BOTTOM_CHAT_BAR_DESKTOP_ONLY,
     BOTTOM_CHAT_BAR_LAYOUT_STORAGE_KEY,
     BOTTOM_CHAT_BAR_MAIN_ORDER,
     normalizeBottomChatBarLayout,
@@ -56,8 +57,18 @@ describe('bottom chat bar layout model', () => {
         });
 
         expect(layout.order.main).toEqual(['persona', 'chats', 'reasoning', 'search', 'scroll', 'collapse']);
-        expect(layout.order.actions).toEqual(['deleteChat', 'regenerate', 'scratchpad', 'purrks', 'files', 'newChat', 'massDelete', 'autoName', 'rename', 'searchToggle', 'hideBar']);
+        expect(layout.order.actions).toEqual(['deleteChat', 'regenerate', 'scratchpad', 'purrks', 'files', 'newChat', 'massDelete', 'autoName', 'rename', 'searchToggle', 'barSettings', 'hideBar']);
         expect(layout.hidden).toEqual(['massDelete', 'regenerate']);
+    });
+
+    test('an order saved before the gear existed gets it directly before the eye', () => {
+        const saved = ['hideBar', ...BOTTOM_CHAT_BAR_ACTIONS_ORDER.filter(id => !['hideBar', 'barSettings'].includes(id))];
+        const layout = normalizeBottomChatBarLayout({ order: { actions: saved }, hidden: [] });
+        expect(layout.order.actions).toEqual(['barSettings', ...saved]);
+        expect(BOTTOM_CHAT_BAR_ACTIONS_ORDER.indexOf('hideBar') - BOTTOM_CHAT_BAR_ACTIONS_ORDER.indexOf('barSettings')).toBe(1);
+
+        const moved = ['barSettings', ...BOTTOM_CHAT_BAR_ACTIONS_ORDER.filter(id => id !== 'barSettings')];
+        expect(normalizeBottomChatBarLayout({ order: { actions: moved } }).order.actions).toEqual(moved);
     });
 
     test('ignores malformed entries and parses broken JSON back to defaults', () => {
@@ -111,6 +122,15 @@ describe('bottom chat bar layout wiring in neconyan-tabs.js', () => {
         expect(buildSource).toContain('newChatButton: newBtn');
         expect(buildSource).toContain('renameButton: renameBtn');
         expect(buildSource).toContain('deleteButton: deleteBtn');
+    });
+
+    test('the gear is for computers only and the phone menu opens the same settings', () => {
+        expect(BOTTOM_CHAT_BAR_DESKTOP_ONLY).toEqual(['barSettings']);
+        expect(getTabsFunctionSource('buildBottomChatBar')).toContain('searchToggleBtn, barSettingsBtn, hideBtn, deleteBtn');
+        expect(getTabsFunctionSource('renderBottomChatBarButtonSettingsList')).toContain('!BOTTOM_CHAT_BAR_DESKTOP_ONLY.includes(id)');
+        expect(getTabsFunctionSource('applyBottomChatBarButtonLayout')).toContain('isMobileViewport() && BOTTOM_CHAT_BAR_DESKTOP_ONLY.includes(unit.id)');
+        expect(getTabsFunctionSource('renderPersonaPickerBarButtonsControls')).toContain('addEventListener(\'click\', openBottomChatBarButtonSettings)');
+        expect(readSource('public', 'css', 'neconyan-mobile-shell.css')).toMatch(/\.sb-bottom-chat-bar-settings \{\s*display: none;/);
     });
 
     test('the settings group is created for both viewports and mounted in both outlets and fallback lists', () => {

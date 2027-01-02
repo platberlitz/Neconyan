@@ -23,6 +23,7 @@ export const BOTTOM_CHAT_BAR_ACTIONS_ORDER = Object.freeze([
     'autoName',
     'rename',
     'searchToggle',
+    'barSettings',
     'hideBar',
     'deleteChat',
 ]);
@@ -43,9 +44,13 @@ export const BOTTOM_CHAT_BAR_BUTTON_LABELS = Object.freeze({
     autoName: 'Ask the LLM to name this chat',
     rename: 'Rename chat',
     searchToggle: 'Search chat',
+    barSettings: 'Choose bar buttons',
     hideBar: 'Hide bottom chat bar',
     deleteChat: 'Delete chat',
 });
+
+// The phone row is full, so phones reach these settings from the persona menu instead.
+export const BOTTOM_CHAT_BAR_DESKTOP_ONLY = Object.freeze(['barSettings']);
 
 const BOTTOM_CHAT_BAR_ZONES = {
     main: BOTTOM_CHAT_BAR_MAIN_ORDER,
@@ -82,9 +87,13 @@ export function normalizeBottomChatBarLayout(raw) {
         }
 
         for (const id of BOTTOM_CHAT_BAR_ZONES[zone]) {
-            if (!seen.has(id)) {
-                order[zone].push(id);
+            if (seen.has(id)) {
+                continue;
             }
+
+            // An order saved before the gear existed still gets it beside the eye.
+            const eyeIndex = id === 'barSettings' ? order[zone].indexOf('hideBar') : -1;
+            order[zone].splice(eyeIndex >= 0 ? eyeIndex : order[zone].length, 0, id);
         }
     }
 
