@@ -2935,7 +2935,7 @@ function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, delete
         const looseCard = card === 'loose' ? looseCardTask(lease, avatar, avatarPath) : null;
         const all = [...chats.tracked, ...chats.untracked];
         if (!item) {
-            for (const locator of all) backupChatBeforeDelete(characterBase(request), locator, { onlyIfBehind: true });
+            for (const locator of all) backupChatBeforeDelete(characterBase(request), locator);
         }
         const sidecars = [...all, ...chats.loose.map(file => ({ group: false, avatar, chat: path.parse(file).name }))];
         if (!cardTracked && !chats.tracked.length) {

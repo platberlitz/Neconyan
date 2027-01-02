@@ -717,7 +717,8 @@ function backupChatPreWrite(directory, name, data, handle = '') {
 const regularBackupStates = new Map();
 const REGULAR_BACKUP_STATES_LIMIT = 500;
 // A longer throttleInterval spaces unprotected saves only: the three pre-write copies cannot cover a longer burst.
-const regularBackupSpacing = Math.min(throttleInterval, 10_000);
+const REGULAR_BACKUP_SPACING_LIMIT = 10_000;
+const regularBackupSpacing = Math.min(throttleInterval, REGULAR_BACKUP_SPACING_LIMIT);
 
 function setRegularBackupState(filePath, state) {
     const key = path.resolve(filePath);
@@ -781,21 +782,53 @@ function keepReplacedChat(filePath, directory, name, data, handle) {
     return null;
 }
 
+function getChatInstanceId(bytes) {
+    try {
+        return JSON.parse(firstNonBlankChatLine(bytes).toString('utf8'))?.chat_metadata?.neconyan_roleplay?.instanceId ?? null;
+    } catch {
+        return null;
+    }
+}
+
 /**
- * Keeps the final text of a chat that is about to be deleted: its last regular copy may be a few saves behind.
- * `onlyIfBehind` leaves out chats not known to be behind, so deleting a character with many chats cannot use up the backup limit.
+ * Keeps the final text of a chat that is about to be deleted, if its last save went without a regular copy. A chat that
+ * has its copy, or had it until newer ones took its place, uses up none of the limited places.
+ *
+ * After a restart nothing is remembered. But a save only goes without a copy shortly after an earlier copy of the same
+ * chat, so the dates and the chat identity inside the copies still tell which chats can be behind.
  */
-export function backupChatBeforeDelete(base, locator, { onlyIfBehind = false } = {}) {
+export function backupChatBeforeDelete(base, locator) {
     if (!isBackupEnabled) {
         return;
     }
     try {
-        if (onlyIfBehind && !regularBackupStates.get(path.resolve(roleplayChatPath(base, locator)))?.behind) {
+        const filePath = roleplayChatPath(base, locator);
+        const state = regularBackupStates.get(path.resolve(filePath));
+        const stats = fs.statSync(filePath, { throwIfNoEntry: false });
+        const directory = base.directories.backups;
+        if (!stats || (state && !state.behind) || !fs.existsSync(directory)) {
             return;
         }
-        const file = readRoleplayFile(roleplayChatPath(base, locator), 64 * 1024 * 1024);
-        if (file) {
-            backupChat(base.directories.backups, locator.group ? locator.chat : roleplayAvatarOwner(locator.avatar), file.bytes, CHAT_BACKUPS_PREFIX, base.owner);
+        // A second more than the spacing itself, for file systems that round their dates.
+        const recent = listRegularChatBackups(directory).filter(({ mtimeMs }) => mtimeMs > stats.mtimeMs - REGULAR_BACKUP_SPACING_LIMIT - 1000);
+        if (!state && !recent.some(({ mtimeMs }) => mtimeMs <= stats.mtimeMs)) {
+            return;
+        }
+        const file = readRoleplayFile(filePath, 64 * 1024 * 1024);
+        if (!file) {
+            return;
+        }
+        const name = locator.group ? locator.chat : roleplayAvatarOwner(locator.avatar);
+        const prefix = `${CHAT_BACKUPS_PREFIX}${getChatBackupName(name)}_`;
+        const instanceId = getChatInstanceId(file.bytes);
+        // The copy from before a chat's first protected save carries no identity yet, so its name has to do.
+        const own = recent.filter(({ filePath: copy }) => {
+            const copyId = getChatInstanceId(fs.readFileSync(copy));
+            return copyId ? copyId === instanceId : isBackupNamed(path.basename(copy), prefix);
+        });
+        const behind = state || own.some(({ mtimeMs }) => mtimeMs <= stats.mtimeMs);
+        if (behind && !own.some(({ filePath: copy }) => isDuplicateOfBackupFile(copy, file.bytes))) {
+            backupChat(directory, name, file.bytes, CHAT_BACKUPS_PREFIX, base.owner);
         }
     } catch (error) {
         console.warn('Failed to back up a chat before deleting it; continuing with the deletion.', error);

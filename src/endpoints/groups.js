@@ -375,7 +375,7 @@ function deleteGroup(request, response, move) {
             const item = receipt ? null : move.item;
             if (item) beginGroupDeleteLocked(lease, item);
             else if (!receipt) {
-                for (const locator of locators) backupChatBeforeDelete(groupBase(request), locator, { onlyIfBehind: true });
+                for (const locator of locators) backupChatBeforeDelete(groupBase(request), locator);
             }
             const result = commitRoleplayLifecycleLocked(lease, { operationKey, action: 'group-delete', intent: { groupId: id },
                 steps: [{ op: groupTracked ? 'delete' : 'discard', kind: 'group', locator: { groupId: id } }, ...locators.map(locator => ({
@@ -412,7 +412,7 @@ function deleteGroup(request, response, move) {
                 const inLock = operation => withExistingRoleplayAccount(groupBase(request), lease => operation(lease, move.item));
                 if (move.item) inLock(beginGroupDeleteLocked);
                 else {
-                    for (const chatFile of chatFiles) backupChatBeforeDelete(groupBase(request), { group: true, chat: path.parse(chatFile).name }, { onlyIfBehind: true });
+                    for (const chatFile of chatFiles) backupChatBeforeDelete(groupBase(request), { group: true, chat: path.parse(chatFile).name });
                 }
                 recoveryTargets = chatFiles.map(chatFile => createGroupChatTarget({
                     groupChatsDirectory: request.user.directories.groupChats,

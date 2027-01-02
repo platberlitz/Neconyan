@@ -211,11 +211,11 @@ test('the final text of a chat is copied before it is deleted for good', t => {
     const chat = chatOf(f);
     reply(chat, 'First reply');
     const base = { owner: f.scope.owner, directories: f.scope.directories };
-    backupChatBeforeDelete(base, chat.locator, { onlyIfBehind: true });
+    backupChatBeforeDelete(base, chat.locator);
     assert.equal(backupsOf(f).length, 1, 'A chat whose copy is up to date needs no other');
     reply(chat, 'Last reply');
     assert.equal(holds(f, 'Last reply'), false);
-    backupChatBeforeDelete(base, chat.locator, { onlyIfBehind: true });
+    backupChatBeforeDelete(base, chat.locator);
     assert.ok(holds(f, 'Last reply'));
 });
 
