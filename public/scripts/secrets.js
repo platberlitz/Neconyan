@@ -773,6 +773,19 @@ async function openKeyManagerDialog(key) {
     }
 }
 
+/**
+ * Finds the saved key a slash command refers to. Only a missing ID means the active key.
+ * @param {import('../../src/endpoints/secrets.js').SecretState[]} secrets Saved keys to search
+ * @param {string} [id] ID or label given to the command
+ * @returns {import('../../src/endpoints/secrets.js').SecretState|undefined} The saved key, if there is one
+ */
+function findSavedSecret(secrets, id) {
+    if (!id) {
+        return secrets.find(s => s.active);
+    }
+    return secrets.find(s => s.id === id) ?? secrets.find(s => s.id && s.label === id);
+}
+
 function registerSecretSlashCommands() {
     const secretKeyEnumProvider = () => Object.values(SECRET_KEYS).map(key => new SlashCommandEnumValue(key, FRIENDLY_NAMES[key] || key, enumTypes.name, enumIcons.key));
     const secretIdEnumProvider = (/** @type {SlashCommandExecutor} */ executor, /** @type {SlashCommandScope} */ _scope) => {
@@ -893,7 +906,7 @@ function registerSecretSlashCommands() {
         ],
         callback: async (args, value) => {
             const quiet = isTrueBoolean(args?.quiet?.toString());
-            const id = value?.toString()?.trim();
+            const id = args?.id?.toString()?.trim() || value?.toString()?.trim();
             const key = args?.key?.toString()?.trim() || resolveSecretKey();
 
             if (!key) {
@@ -911,10 +924,21 @@ function registerSecretSlashCommands() {
                 return '';
             }
 
-            const savedSecret = secrets.find(s => s.id === id) ?? secrets.find(s => s.label === id) ?? secrets.find(s => s.active);
+            // Neither an unknown argument, such as label=Work, nor an ID that came out empty, such as an unset variable,
+            // means the active key. Names that start with "_" are added by the command runner.
+            const unknownArgument = Object.entries(args ?? {}).find(([name]) => !name.startsWith('_') && !['quiet', 'key', 'id'].includes(name));
+            const isEmptyId = args?.id !== undefined ? !args.id?.toString()?.trim() : !id && args?._hasUnnamedArgument;
+            if (unknownArgument || isEmptyId) {
+                if (!quiet) {
+                    toastr.error(t`No saved key found with ID ${unknownArgument?.join('=') ?? '""'} for ${key}`);
+                }
+                return '';
+            }
+
+            const savedSecret = findSavedSecret(secrets, id);
             if (!savedSecret) {
                 if (!quiet) {
-                    toastr.error(t`No saved key found with ID ${id} for ${key}`);
+                    toastr.error(id ? t`No saved key found with ID ${id} for ${key}` : t`No active key found for ${key}`);
                 }
                 return '';
             }
@@ -922,7 +946,7 @@ function registerSecretSlashCommands() {
             // Delete the secret
             await deleteSecret(key, savedSecret.id);
             if (!quiet) {
-                toastr.success(t`Secret with ID: ${id} has been deleted for the key: ${key}`);
+                toastr.success(t`Secret with ID: ${savedSecret.id} has been deleted for the key: ${key}`);
             }
 
             return savedSecret.id;
@@ -1068,10 +1092,10 @@ function registerSecretSlashCommands() {
                 return '';
             }
 
-            const savedSecret = secrets.find(s => s.id === id) ?? secrets.find(s => s.label === id) ?? secrets.find(s => s.active);
+            const savedSecret = findSavedSecret(secrets, id);
             if (!savedSecret) {
                 if (!quiet) {
-                    toastr.error(t`No saved key found with ID ${id} for ${key}`);
+                    toastr.error(id ? t`No saved key found with ID ${id} for ${key}` : t`No active key found for ${key}`);
                 }
                 return '';
             }
@@ -1079,7 +1103,7 @@ function registerSecretSlashCommands() {
             // Rename the secret
             await renameSecret(key, savedSecret.id, newLabel);
             if (!quiet) {
-                toastr.success(t`Secret with ID: ${id} has been renamed to "${newLabel}" for the key: ${key}`);
+                toastr.success(t`Secret with ID: ${savedSecret.id} has been renamed to "${newLabel}" for the key: ${key}`);
             }
 
             return savedSecret.id;
@@ -1118,7 +1142,7 @@ function registerSecretSlashCommands() {
         callback: async (args, value) => {
             const quiet = isTrueBoolean(args?.quiet?.toString());
             const key = args?.key?.toString()?.trim() || resolveSecretKey();
-            const id = value?.toString()?.trim();
+            const id = args?.id?.toString()?.trim() || value?.toString()?.trim();
 
             if (!key) {
                 if (!quiet) {
@@ -1135,10 +1159,10 @@ function registerSecretSlashCommands() {
                 return '';
             }
 
-            const savedSecret = secrets.find(s => s.id === id) ?? secrets.find(s => s.label === id) ?? secrets.find(s => s.active);
+            const savedSecret = findSavedSecret(secrets, id);
             if (!savedSecret) {
                 if (!quiet) {
-                    toastr.error(t`No saved key found with ID ${id} for ${key}`);
+                    toastr.error(id ? t`No saved key found with ID ${id} for ${key}` : t`No active key found for ${key}`);
                 }
                 return '';
             }
