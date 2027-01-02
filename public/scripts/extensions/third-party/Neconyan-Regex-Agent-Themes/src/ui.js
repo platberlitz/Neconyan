@@ -1841,10 +1841,6 @@ function watchViewVisibility(container) {
     }
     viewVisibilityObserver = new IntersectionObserver((entries) => {
         viewOnScreen = entries[entries.length - 1].isIntersecting;
-        if (viewOnScreen) {
-            // Opening the drawer comes next, so have its sections ready. A failure shows there.
-            loadThemeTools().catch(() => {});
-        }
         if (viewOnScreen && viewRenderPending) {
             viewRenderPending = false;
             refresh();
