@@ -1413,12 +1413,12 @@ const interfaceCounts = {
         other: translate => translate('Put back ${0} notes.', 'scoped.count.ica_put_back_notes_other'),
     },
     mewmory_details_review: {
-        zero: translate => translate('${0} details need review.', 'scoped.count.mewmory_details_review_zero'),
-        one: translate => translate('${0} detail needs review.', 'scoped.count.mewmory_details_review_one'),
-        two: translate => translate('${0} details need review.', 'scoped.count.mewmory_details_review_two'),
-        few: translate => translate('${0} details need review.', 'scoped.count.mewmory_details_review_few'),
-        many: translate => translate('${0} details need review.', 'scoped.count.mewmory_details_review_many'),
-        other: translate => translate('${0} details need review.', 'scoped.count.mewmory_details_review_other'),
+        zero: translate => translate('${0} unclear details set aside.', 'scoped.count.mewmory_details_review_zero'),
+        one: translate => translate('${0} unclear detail set aside.', 'scoped.count.mewmory_details_review_one'),
+        two: translate => translate('${0} unclear details set aside.', 'scoped.count.mewmory_details_review_two'),
+        few: translate => translate('${0} unclear details set aside.', 'scoped.count.mewmory_details_review_few'),
+        many: translate => translate('${0} unclear details set aside.', 'scoped.count.mewmory_details_review_many'),
+        other: translate => translate('${0} unclear details set aside.', 'scoped.count.mewmory_details_review_other'),
     },
     mewmory_hid: {
         zero: translate => translate('Hid ${0} older messages from the prompt.', 'scoped.count.mewmory_hid_zero'),

@@ -3235,7 +3235,7 @@ function queueRender() {
 export function panelStatus({
     error = '', restoreMessage = '', restorationStatus = '',
     loading = false, busy = false, preparing = false, running = false,
-    enabled = false, extractorOn = false, waiting = false, pendingReview = 0, readyStatus = '',
+    enabled = false, extractorOn = false, waiting = false, readyStatus = '',
 } = {}) {
     const text = error || restoreMessage || (loading ? 'Loading this chat’s memory…'
         : busy || preparing ? 'Updating memories…'
@@ -3243,7 +3243,7 @@ export function panelStatus({
                 : enabled ? readyStatus : 'Off');
     const state = error || restorationStatus === 'failed' ? 'error'
         : loading || busy || preparing || restorationStatus === 'pending' || running ? 'busy'
-            : enabled ? extractorOn && !waiting && !pendingReview ? 'ready' : 'warning' : 'off';
+            : enabled ? extractorOn && !waiting ? 'ready' : 'warning' : 'off';
     return { text, state };
 }
 
@@ -3360,7 +3360,6 @@ function render() {
         enabled: Boolean(mewmory.view?.enabled),
         extractorOn: Boolean(extractorOn),
         waiting,
-        pendingReview,
         readyStatus,
     });
     const status = node('p', 'mewmory-status', headerStatus.text);
