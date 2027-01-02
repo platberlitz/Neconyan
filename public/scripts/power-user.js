@@ -91,6 +91,7 @@ import { structuredPrefillSettings, structuredPrefillStatus } from './structured
 import { persona_description_positions as _persona_description_positions } from './personas.js';
 import { populateConnectionProfileSelect } from './extensions/in-chat-agents/profile-utils.js';
 import { resolveMovingUIViewportState, matchesMovingUIViewport, readMovingUIDevice } from './moving-ui-viewport.js';
+import { dockStorage, hasFreePositions, keepDockState } from './window-docks.js';
 import { ANDROID_STREAMING_SETTING_DEFAULTS, ANDROID_STREAMING_SETTINGS_INITIALIZED_KEY, initializeAndroidStreamingSettings } from './mobile-streaming.js';
 import {
     createDefaultLowMemoryPreferences,
@@ -1706,11 +1707,12 @@ function switchMovingUI() {
             loadMovingUIState();
         }
     } else {
-        if (Object.keys(power_user.movingUIState).length !== 0) {
-            power_user.movingUIState = {};
-            resetMovablePanels();
+        if (hasFreePositions(power_user.movingUIState)) {
+            power_user.movingUIState = keepDockState(power_user.movingUIState);
+            resetMovablePanels('off');
             saveSettingsDebounced();
         }
+        dockStorage.sync();
     }
 }
 
@@ -3710,10 +3712,18 @@ export function canUseMovingUI() {
 export function rememberMovingUIEdit() {
     const viewport = getMovingUIViewport();
     if (!matchesMovingUIViewport(power_user.movingUIViewport, viewport)) {
-        power_user.movingUIState = {};
+        power_user.movingUIState = keepDockState(power_user.movingUIState);
     }
     power_user.movingUIViewport = viewport;
 }
+
+Object.assign(dockStorage, {
+    read: () => power_user.movingUIState ?? {},
+    write: state => {
+        power_user.movingUIState = state;
+        saveSettingsDebounced();
+    },
+});
 
 function normalizeMovingUIStateStyle(property, value) {
     if (value === null || value === undefined || value === '') {
@@ -3821,7 +3831,8 @@ function syncMovingUIOffscreenWarning(showWarning) {
 }
 
 export function loadMovingUIState() {
-    const states = power_user.movingUIState ?? {};
+    dockStorage.sync();
+    const states = Object.fromEntries(Object.entries(power_user.movingUIState ?? {}).filter(([, state]) => !state?.dock));
     const targetIds = name => name === 'nav-panel-shared-size' ? ['left-nav-panel', 'right-nav-panel'] : [name];
     const targets = new Set([...appliedMovingUIElements, ...Object.keys(states).flatMap(targetIds)]);
     targets.forEach(id => resetMovableStyles(id));
@@ -3832,6 +3843,7 @@ export function loadMovingUIState() {
         console.debug('loading movingUI state');
         let hasOffscreenPanel = false;
         for (var elmntName of Object.keys(power_user.movingUIState)) {
+            if (power_user.movingUIState[elmntName]?.dock) continue;
             // Automatic containment is temporary, never written into the saved layout.
             var elmntState = { ...power_user.movingUIState[elmntName] };
             try {
@@ -4755,8 +4767,11 @@ async function resetMovablePanels(type) {
     $('[data-dragged="true"]').removeAttr('data-dragged');
     await delay(50);
 
-    power_user.movingUIState = {};
+    // Docked windows fit any browser size, so only a reset asked for by the user forgets them.
+    const keepsDocks = type === 'resize' || type === 'off';
+    power_user.movingUIState = keepsDocks ? keepDockState(power_user.movingUIState) : {};
     power_user.movingUIViewport = null;
+    dockStorage.sync();
     syncMovingUIOffscreenWarning(false);
 
     //if user manually resets panels, deselect the current preset

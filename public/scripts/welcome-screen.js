@@ -20,6 +20,7 @@ import { accountStorage } from './util/AccountStorage.js';
 import { getAssistantGender, getAssistantTourSrc, setAssistantGender } from './neconyan-assistant-art.js';
 import { clamp, escapeHtml, flashHighlight, getSortableDelay, isElementInViewport, sortMoments, timestampToMoment } from './utils.js';
 import { revealChat, revealUi } from './ui-motion.js';
+import { getSidebarSide, mountSidebarControls, WINDOW_DOCKS_EVENT } from './window-docks-ui.js';
 import { createForegroundRefreshCoalescer } from './mobile-shell-lifecycle/index.js';
 import { applySimpleMode, getSimpleModePreference, isSimpleModeEnabled, setSimpleModeEnabled, SIMPLE_MODE_CLASS, SIMPLE_MODE_EVENT, SIMPLE_MODE_RAIL_LABELS } from './neconyan-simple-mode.js';
 import { KAMIGE_MAKER_NAME } from './kamige-name.js';
@@ -2617,8 +2618,15 @@ function setNeconyanRailCollapsed(collapsed) {
     toggle?.setAttribute('aria-label', nextCollapsed ? t`Expand sidebar` : t`Collapse sidebar`);
     if (toggle instanceof HTMLButtonElement) {
         toggle.title = nextCollapsed ? t`Expand sidebar` : t`Collapse sidebar`;
-        toggle.innerHTML = `<i class="fa-solid ${nextCollapsed ? 'fa-angles-right' : 'fa-angles-left'}" aria-hidden="true"></i>`;
+        syncNeconyanRailToggleIcon();
     }
+}
+
+/** The arrow points the way the sidebar will move, so it mirrors on the right side. */
+function syncNeconyanRailToggleIcon() {
+    const collapsed = document.documentElement.dataset.neconyanSidebar === 'closed';
+    const icon = collapsed === (getSidebarSide() === 'right') ? 'fa-angles-left' : 'fa-angles-right';
+    document.getElementById('neconyan-sidebar-toggle')?.replaceChildren(Object.assign(document.createElement('i'), { className: `fa-solid ${icon}`, ariaHidden: 'true' }));
 }
 
 // Rail routes that open a bundled extension; the shell hides each button until its extension is installed.
@@ -3238,6 +3246,8 @@ function ensureNeconyanRail() {
         const collapsed = document.documentElement.dataset.neconyanSidebar === 'closed';
         setNeconyanRailCollapsed(!collapsed);
     });
+    mountSidebarControls(rail, { setCollapsed: setNeconyanRailCollapsed });
+    window.addEventListener(WINDOW_DOCKS_EVENT, syncNeconyanRailToggleIcon);
 
     document.body.insertBefore(rail, document.getElementById('sheld') || document.body.firstChild);
     initializeNeconyanRailSections(rail);

@@ -22,14 +22,17 @@ const HOLD_CAP_MS = 1200;
 const HOLD_LIMIT_MS = 2000;
 let preferencesBound = false;
 // A page follows the control that opened it: down from the top bar, out of the sidebar.
-const ORIGIN_EDGES = [['#top-bar', 'top'], ['#neconyan-workspace-rail', 'left']];
+const originEdges = () => [
+    ['#top-bar', 'top'],
+    ['#neconyan-workspace-rail', document.documentElement?.dataset?.neconyanSidebarSide === 'right' ? 'right' : 'left'],
+];
 // Some controls open their page after an import or a settled state, so the tap stays valid briefly.
 const ORIGIN_WINDOW_MS = 1000;
 let lastOrigin = null;
 
 function rememberOrigin(event) {
     const target = typeof event.target?.closest === 'function' ? event.target : null;
-    const edge = target ? ORIGIN_EDGES.find(([selector]) => target.closest(selector))?.[1] : null;
+    const edge = target ? originEdges().find(([selector]) => target.closest(selector))?.[1] : null;
     lastOrigin = edge ? { edge, at: performance.now() } : null;
 }
 
@@ -58,7 +61,7 @@ export function getUiDrawerEdge(element, open, fallback) {
  */
 function raiseOriginBar(element, edge) {
     if (element.dataset?.uiMotionEdge !== edge) return () => {};
-    const bar = document.querySelector(ORIGIN_EDGES.find(([, side]) => side === edge)?.[0] ?? null);
+    const bar = document.querySelector(originEdges().find(([, side]) => side === edge)?.[0] ?? null);
     if (!bar || bar.contains(element)) return () => {};
     let layer = element;
     for (let node = element; node && node !== document.body; node = node.parentElement) {

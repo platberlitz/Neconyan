@@ -1,0 +1,171 @@
+/* Movable windows: the window menu, width handles and the sidebar on the right. */
+
+.neco-window-menu {
+    position: fixed;
+    z-index: calc(var(--sb-z-popout, 4000) + 20);
+    display: flex;
+    flex-direction: column;
+    box-sizing: border-box;
+    width: 250px;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100dvh - 16px);
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid var(--neco-border);
+    border-radius: 10px;
+    background: var(--neco-surface);
+    color: var(--neco-ink);
+    box-shadow: 0 10px 28px color-mix(in srgb, var(--neco-canvas) 70%, transparent);
+}
+
+.neco-window-menu-title {
+    padding: 6px 10px 4px;
+    color: var(--neco-muted);
+    font-size: 0.8rem;
+    font-weight: 700;
+}
+
+.neco-window-menu-line {
+    height: 1px;
+    margin: 6px 4px;
+    background: var(--neco-border);
+}
+
+.neco-window-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 40px;
+    margin: 0;
+    padding: 6px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+}
+
+.neco-window-menu-item i {
+    color: var(--neco-muted);
+}
+
+.neco-window-menu-item span {
+    flex: 1;
+    min-width: 0;
+}
+
+.neco-window-menu-item small {
+    color: var(--neco-muted);
+}
+
+.neco-window-menu-item:hover,
+.neco-window-menu-item:focus-visible {
+    background: color-mix(in srgb, var(--neco-ginger) 16%, transparent);
+}
+
+.neco-window-menu-item:focus-visible {
+    outline: 2px solid var(--neco-ginger);
+    outline-offset: -2px;
+}
+
+.neco-window-resizer {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    bottom: 0;
+    width: 8px;
+    cursor: ew-resize;
+    touch-action: none;
+}
+
+.neco-window-resizer::after {
+    content: '';
+    position: absolute;
+    inset: 0 1px;
+    background: var(--neco-ginger);
+    opacity: 0;
+}
+
+.neco-window-resizer:is(:hover, :focus-visible, .is-dragging)::after {
+    opacity: 1;
+}
+
+.neco-window-resizer:focus-visible {
+    outline: none;
+}
+
+.neco-window-width {
+    position: fixed;
+    z-index: calc(var(--sb-z-popout, 4000) + 20);
+    padding: 4px 9px;
+    border-radius: 8px;
+    background: var(--neco-ginger);
+    color: var(--neco-on-accent);
+    font-size: 0.85rem;
+    font-weight: 700;
+    pointer-events: none;
+}
+
+body.neco-window-resizing {
+    cursor: ew-resize;
+    user-select: none;
+}
+
+/* The sidebar clips its contents, so its handle sits just inside the edge. */
+#neconyan-sidebar-resizer {
+    right: 0;
+    width: 6px;
+}
+
+#neconyan-sidebar-resizer::after {
+    inset: 0;
+}
+
+#neconyan-sidebar-menu + #neconyan-sidebar-toggle {
+    margin-left: -7px;
+}
+
+:root[data-neconyan-sidebar='closed'] :is(#neconyan-sidebar-menu, #neconyan-sidebar-resizer) {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    body.neconyan #neconyan-workspace-rail :is(#neconyan-sidebar-menu, #neconyan-sidebar-resizer) {
+        display: none;
+    }
+}
+
+@media (min-width: 769px) {
+    :root[data-neconyan-sidebar-side='right'] body.neconyan.neconyan-rail-ready:not(.bk-at-table) {
+        --neco-sidebar-offset: 0px;
+        --neco-sidebar-offset-right: var(--neco-sidebar-width);
+    }
+
+    :root[data-neconyan-sidebar-side='right'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail {
+        inset: 0 0 0 auto;
+        border-right-width: 0;
+        border-left: 1px solid var(--neco-border);
+    }
+
+    :root[data-neconyan-sidebar-side='right'] #neconyan-sidebar-resizer {
+        right: auto;
+        left: 0;
+    }
+
+    :root[data-neconyan-sidebar-side='right'][data-sb-theme='kittyless'] body.neconyan #neconyan-workspace-rail.neconyan-workspace-rail {
+        border-left-color: var(--kittyless-line);
+    }
+
+    :root[data-neconyan-sidebar-side='right'][data-sb-theme='hypr-glow'] body.neconyan:not(.sbterm) #neconyan-workspace-rail.neconyan-workspace-rail {
+        inset: 8px 8px 8px auto;
+        border: 2px solid transparent;
+    }
+
+    :root[data-neconyan-sidebar-side='right'][data-neconyan-sidebar='closed'][data-sb-theme='hypr-glow'] body.neconyan:not(.sbterm) #neconyan-workspace-rail.neconyan-workspace-rail {
+        right: 4px;
+        left: auto;
+    }
+}

@@ -24684,6 +24684,9 @@ jQuery(async function () {
             '#neconyan-chat-widgets',
             // Neconyan: resizing the sidebar must keep the current workspace open.
             '#neconyan-sidebar-toggle',
+            '.neco-window-menu-button',
+            '.neco-window-menu',
+            '.neco-window-resizer',
             // The phone menu drawer opens over the current workspace; its routes decide what replaces it.
             'body.neconyan-rail-drawer-open #neconyan-workspace-rail',
             // Gallery opens over the current page and returns to it when dismissed.
