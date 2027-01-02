@@ -22419,9 +22419,12 @@ async function importCharacter(file, { preserveFileName = '', importTags = false
         if (data.file_name !== undefined) {
             let avatarFileName = `${data.file_name}.png`;
 
+            if (exists) {
+                forgetThumbnailVersion('avatar', avatarFileName);
+            }
+
             // Refresh existing thumbnail
             if (exists && this_chid !== undefined) {
-                forgetThumbnailVersion('avatar', avatarFileName);
                 await fetch(getThumbnailUrl('avatar', avatarFileName), { cache: 'reload' });
             }
 
