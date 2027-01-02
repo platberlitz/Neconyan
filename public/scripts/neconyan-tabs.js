@@ -4218,7 +4218,7 @@ function getManagedScrollContainer(target) {
     return target.closest('.sb-shell-panel-scroller, .scrollableInner, .scrollableInnerFull, .sb-search-results, #chat');
 }
 
-function scrollElementIntoManagedView(target, { block = 'nearest', behavior = 'auto' } = {}) {
+function scrollElementIntoManagedView(target, { block = 'nearest', behavior = 'auto', offset = 0 } = {}) {
     if (!(target instanceof HTMLElement)) {
         return false;
     }
@@ -4243,7 +4243,7 @@ function scrollElementIntoManagedView(target, { block = 'nearest', behavior = 'a
     } else if (block === 'end') {
         delta = bottomOverflow;
     } else if (block === 'start') {
-        delta = topOverflow;
+        delta = topOverflow - offset;
     } else if (topOverflow < 0) {
         delta = topOverflow;
     } else if (bottomOverflow > 0) {
@@ -19968,8 +19968,14 @@ function revealSettingsCategoryFor(target) {
 }
 
 async function openExtensionSettings(id) {
-    const selector = { regex: '#open_regex_editor', expressions: '#expression_tab_sprites' }[id];
+    const selector = {
+        regex: '#open_regex_editor',
+        expressions: '#expression_tab_sprites',
+        'guided-generations': '#extension_settings_guided-generations .inline-drawer-content > *',
+    }[id];
     if (!selector) return false;
+    // The Guided Generations drawer is taller than a screen, so its heading lands at the top.
+    const scroll = id === 'guided-generations' ? { block: 'start', offset: 72 } : undefined;
     closeMobileNav();
     const extension = findExtension(id);
     const element = extension?.enabled && await waitForNeconyanNativeReady(selector, 4000);
@@ -19979,7 +19985,7 @@ async function openExtensionSettings(id) {
             : 'Enable this tool in Manage extensions, then reload.', 'Extensions');
         return openNeconyanNativeManage();
     }
-    revealSearchMatch('right', { tabId: 'extensions', element });
+    revealSearchMatch('right', { tabId: 'extensions', element, scroll });
     return true;
 }
 
@@ -20018,7 +20024,7 @@ function revealSearchMatch(shellKey, match) {
     window.setTimeout(() => {
         revealSettingsCategoryFor(match.element);
         expandHiddenAccordions(match.element);
-        scrollRevealedElementWhenSettled(match.element, getRevealScrollOptions());
+        scrollRevealedElementWhenSettled(match.element, { ...getRevealScrollOptions(), ...match.scroll });
         pulseSearchTarget(match.element);
     }, 40);
 }

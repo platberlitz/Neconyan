@@ -151,7 +151,7 @@ describe('Neconyan workspace rail behavior', () => {
         const runtime = vm.createContext({ HTMLElement, closeMobileNav: () => actions.push('close'),
             findExtension: () => ({ enabled }),
             waitForNeconyanNativeReady: async selector => { actions.push(selector); await Promise.resolve(); return element; },
-            revealSearchMatch: (side, match) => actions.push([side, match.tabId, match.element]),
+            revealSearchMatch: (side, match) => actions.push([side, match.tabId, match.element, ...(match.scroll ? [match.scroll.block] : [])]),
             openNeconyanNativeManage: () => actions.push('manage'),
         });
         vm.runInContext(tabsSource.match(/^async function openExtensionSettings\([\s\S]*?^}/m)[0], runtime);
@@ -159,6 +159,9 @@ describe('Neconyan workspace rail behavior', () => {
         await runtime.openExtensionSettings('expressions');
         expect(actions).toEqual(['close', '#open_regex_editor', ['right', 'extensions', element],
             'close', '#expression_tab_sprites', ['right', 'extensions', element]]);
+        actions.length = 0;
+        await runtime.openExtensionSettings('guided-generations');
+        expect(actions).toEqual(['close', '#extension_settings_guided-generations .inline-drawer-content > *', ['right', 'extensions', element, 'start']]);
         actions.length = 0;
         enabled = false;
         await runtime.openExtensionSettings('expressions');

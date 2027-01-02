@@ -7838,6 +7838,7 @@
   "Guided Swipe Error: Could not verify instruction injection. Aborting swipe generation.": "Guided Swipe Error: Could not verify instruction injection. Aborting swipe generation.",
   "The guided workflow could not be started.": "The guided workflow could not be started.",
   "Guided Generations": "Guided Generations",
+  "Guided Generations settings": "Guided Generations settings",
   "Flush Guides button": "Flush Guides button",
   "Simple Send button": "Simple Send button",
   "Simple formatting while streaming": "Simple formatting while streaming",

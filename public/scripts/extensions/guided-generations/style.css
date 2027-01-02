@@ -41,6 +41,8 @@
     flex: 0 0 var(--bottomFormBlockSize);
 }
 
+#gg_settings_button[hidden] { display: none; }
+
 /*
  * The flush button is an empty FA-icon button exactly like its siblings so
  * theme icon-button sizing applies uniformly; do not add size or icon
@@ -120,6 +122,11 @@
     margin-top: 0 !important;
     max-width: 100%;
     min-width: 0;
+}
+
+/* Phones have no spare room in this row; the wand menu and sidebar lead to the settings there. */
+@media screen and (max-width: 768px) {
+    #gg_settings_button { display: none; }
 }
 
 @media screen and (max-width: 600px) {

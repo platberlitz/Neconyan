@@ -130,7 +130,7 @@ describe('revealing a setting waits for its drawer to finish opening', () => {
 
     test('settings and character search results both scroll only once the drawer has opened', () => {
         const revealSource = getFunctionSource('revealSearchMatch');
-        const settledScrolls = revealSource.match(/scrollRevealedElementWhenSettled\(match\.element, getRevealScrollOptions\(\)\);/g) ?? [];
+        const settledScrolls = revealSource.match(/scrollRevealedElementWhenSettled\(match\.element, (?:getRevealScrollOptions\(\)|\{ \.\.\.getRevealScrollOptions\(\), \.\.\.match\.scroll \})\);/g) ?? [];
 
         expect(settledScrolls).toHaveLength(2);
         expect(revealSource).not.toContain('scrollElementIntoManagedView(');
