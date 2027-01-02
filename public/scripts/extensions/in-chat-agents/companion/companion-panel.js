@@ -442,9 +442,9 @@ function getLayoutViewportWidth() {
 
 function getCompanionReservedWidth() {
     const body = globalThis.document?.body;
-    const sidebar = body && typeof globalThis.getComputedStyle === 'function'
-        ? Number.parseFloat(globalThis.getComputedStyle(body).getPropertyValue('--neco-sidebar-offset')) || 0
-        : 0;
+    const style = body && typeof globalThis.getComputedStyle === 'function' ? globalThis.getComputedStyle(body) : null;
+    const sidebar = ['--neco-sidebar-offset', '--neco-sidebar-offset-right']
+        .reduce((total, name) => total + (Number.parseFloat(style?.getPropertyValue(name)) || 0), 0);
     const pinned = globalThis.document?.querySelector?.('#right-nav-panel.openDrawer.pinnedOpen:not(.sb-character-editor-fullscreen)');
     const pinnedWidth = pinned && typeof pinned.getBoundingClientRect === 'function'
         ? (pinned.getBoundingClientRect().width || 0)

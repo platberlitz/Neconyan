@@ -30,7 +30,7 @@ const BK_CSS_1 = Object.freeze({
 const STABLE_HOOKS = ['bk-stage', 'bk-plate', 'bk-story', 'bk-plaque', 'bk-seal', 'bk-tray', 'bk-stamp', 'bk-crest', 'bk-clock', 'bk-token', 'bk-ruling', 'bk-sheet', 'bk-chronicle', 'bk-colophon'];
 const ALLOWED_SOURCE_TOKENS = new Set([
     '--neco-canvas', '--neco-surface', '--neco-raised', '--neco-rail', '--neco-ink', '--neco-muted', '--neco-border',
-    '--neco-ginger', '--neco-ginger-hover', '--neco-on-accent', '--neco-sidebar-offset', '--neco-svg-paw',
+    '--neco-ginger', '--neco-ginger-hover', '--neco-on-accent', '--neco-sidebar-offset', '--neco-sidebar-offset-right', '--neco-svg-paw',
 ]);
 
 function kebab(name) {

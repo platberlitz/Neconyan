@@ -669,7 +669,9 @@ function renderFollowUps() {
 }
 
 function dockedWidth() {
-    const sidebar = Number.parseFloat(getComputedStyle(document.body).getPropertyValue('--neco-sidebar-offset')) || 0;
+    const style = getComputedStyle(document.body);
+    const sidebar = ['--neco-sidebar-offset', '--neco-sidebar-offset-right']
+        .reduce((total, name) => total + (Number.parseFloat(style.getPropertyValue(name)) || 0), 0);
     const pinned = document.querySelector('#right-nav-panel.openDrawer.pinnedOpen');
     return sidebar + (pinned instanceof HTMLElement ? pinned.getBoundingClientRect().width : 0);
 }

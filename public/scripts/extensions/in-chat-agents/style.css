@@ -1546,15 +1546,19 @@ button.ica--card-pill--version-update {
    #top-settings-holder, not body, so page changes do not restyle everything. */
 @media (min-width: 769px) {
     body.neconyan.neconyan-companion-beside-right #sheld {
-        right: min(var(--neco-companion-width, 420px), 94vw);
+        right: calc(min(var(--neco-companion-width, 420px), 94vw) + var(--neco-sidebar-offset-right, 0px));
     }
 
     body.neconyan.neconyan-companion-beside-right #top-settings-holder:has(> * > #right-nav-panel.openDrawer.pinnedOpen:not(.sb-character-editor-fullscreen)) ~ #ica--tracker-panel[data-edge="right"] {
-        right: min(400px, 38vw);
+        right: calc(min(400px, 38vw) + var(--neco-sidebar-offset-right, 0px));
     }
 
     body.neconyan.neconyan-companion-beside-right #top-settings-holder:has(> * > #right-nav-panel.openDrawer.pinnedOpen:not(.sb-character-editor-fullscreen)) ~ #sheld {
-        right: calc(min(400px, 38vw) + min(var(--neco-companion-width, 420px), 94vw));
+        right: calc(min(400px, 38vw) + min(var(--neco-companion-width, 420px), 94vw) + var(--neco-sidebar-offset-right, 0px));
+    }
+
+    body.neconyan.neconyan-companion-beside-right #ica--tracker-panel[data-edge="right"] {
+        right: var(--neco-sidebar-offset-right, 0px);
     }
 
     body.neconyan.neconyan-companion-beside-left #sheld {
