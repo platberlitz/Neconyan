@@ -82,7 +82,7 @@ for (const phone of [true, false]) {
     });
 
     test(`Pawthfinder opens once Agents has finished its own set-up on ${device}`, async ({ app }) => {
-        const { page, release } = await reloadWithSlowExtension(app, { phone, extension: AGENTS_PANEL });
+        const { page, release } = await reloadWithSlowExtension(app, { phone, extension: AGENTS_PANEL, holdsStartup: false });
         const settings = page.locator('.neconyan-included-tool-content .pf--inline-mount');
         try {
             await expect.poll(() => isReady(page), { timeout: 60000 }).toBe(true);

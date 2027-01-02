@@ -38,7 +38,7 @@ export async function installLateHook(app) {
 }
 
 /** Reloads Home with one extension still on its way, and returns the page and a way to let it arrive or fail. */
-export async function reloadWithSlowExtension(app, { phone, activeConnection = false, extension = LATE_HOOK, configure = () => {} }) {
+export async function reloadWithSlowExtension(app, { phone, activeConnection = false, extension = LATE_HOOK, holdsStartup = true, configure = () => {} }) {
     const account = await app.account({ phone, activeConnection, seedConversation: false, configureSettings(settings) {
         settings.accountStorage = { ...settings.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped', 'NeconyanTutorialHidden.v1': 'true' };
         settings.power_user.auto_load_chat = false;
@@ -58,7 +58,8 @@ export async function reloadWithSlowExtension(app, { phone, activeConnection = f
     await page.goto('/', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('.welcomePanel .recentChat .recentChatOpen').first()).toBeVisible({ timeout: 60000 });
     await expect.poll(() => held).toBeGreaterThan(0);
-    expect(await isReady(page)).toBe(false);
+    // An extension's own set-up, unlike its script, does not delay startup.
+    expect(holdsStartup && await isReady(page)).toBe(false);
     // Home has no message box, so the first message can only follow an opened chat.
     await expect(page.locator('#send_textarea')).toBeHidden();
     await page.evaluate(() => {
