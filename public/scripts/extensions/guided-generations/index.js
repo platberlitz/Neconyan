@@ -23,6 +23,7 @@ import { simpleSend } from './scripts/simpleSend.js';
 const oldExtensionKey = 'GuidedGenerations-Extension';
 const oldExtensionName = 'third-party/GuidedGenerations-Extension';
 const legacySystemPromptPresetNames = new Set(['GGSystemPrompt', 'GGSytemPrompt']);
+const settingsTitle = 'Guided Generations settings';
 const swipeButton = ['gg_swipe_button', 'Guided Swipe', 'fa-solid fa-forward', guidedSwipe];
 const impersonateButton = ['gg_impersonate_button', 'Guided Impersonate', 'fa-solid fa-user-pen', guidedImpersonate];
 
@@ -53,6 +54,7 @@ const defaultSettings = {
 };
 
 let qrObserver;
+let settingsButtonObserver;
 let qrPollTimer;
 let flushGuideUpdateTimer;
 let flushGuideUpdatesStarted = false;
@@ -451,6 +453,59 @@ function ensureButtonContainer() {
     return container;
 }
 
+function openGuidedSettings() {
+    void globalThis.NeconyanShell?.openExtensionSettings?.(extensionName);
+}
+
+function fitSettingsButton() {
+    const container = document.getElementById('gg-action-button-container');
+    const button = document.getElementById('gg_settings_button');
+    if (!container || !button) return;
+
+    button.hidden = true;
+    const height = container.offsetHeight;
+    button.hidden = false;
+    button.hidden = container.offsetHeight > height;
+}
+
+// The gear only takes spare room: it steps aside rather than start a second line above the composer.
+function watchSettingsButtonFit(container) {
+    settingsButtonObserver?.disconnect();
+    settingsButtonObserver = null;
+    fitSettingsButton();
+    if (typeof ResizeObserver !== 'function' || !document.getElementById('gg_settings_button')) return;
+    settingsButtonObserver = new ResizeObserver(() => window.requestAnimationFrame(fitSettingsButton));
+    settingsButtonObserver.observe(container);
+    settingsButtonObserver.observe(container.firstElementChild);
+}
+
+function ensureSettingsMenuItem() {
+    const menu = document.getElementById('extensionsMenu');
+    if (!menu || document.getElementById('gg_settings_wand_button')) return;
+
+    const item = document.createElement('div');
+    item.id = 'gg_settings_wand_button';
+    item.className = 'list-group-item flex-container flexGap5 interactable';
+    item.title = settingsTitle;
+    item.tabIndex = 0;
+    item.setAttribute('role', 'button');
+    const icon = document.createElement('span');
+    icon.className = 'fa-solid fa-gear extensionsMenuExtensionButton';
+    icon.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = settingsTitle;
+    item.append(icon, label);
+    item.addEventListener('click', openGuidedSettings);
+    menu.prepend(item);
+}
+
+function removeSettingsShortcuts() {
+    settingsButtonObserver?.disconnect();
+    settingsButtonObserver = null;
+    document.getElementById('gg_settings_button')?.remove();
+    document.getElementById('gg_settings_wand_button')?.remove();
+}
+
 function updateSimpleModeButtons() {
     const slot = document.getElementById('sb-bottom-chat-guided-actions');
     if (!slot) return;
@@ -495,11 +550,15 @@ function updateExtensionButtons() {
         settings.showGuidedCorrection && createActionButton('gg_correction_button', 'Guided Correction', 'fa-solid fa-pen-to-square', guidedCorrection),
         settings.showGuidedResponse && createActionButton('gg_response_button', 'Guided Response', 'fa-solid fa-compass', guidedResponse),
     ].filter(Boolean);
+    if (buttons.length) {
+        buttons.push(createActionButton('gg_settings_button', settingsTitle, 'fa-solid fa-gear', openGuidedSettings));
+    }
 
     actionsContainer.append(...buttons);
     updateSimpleModeButtons();
     updateFlushGuideButton();
     integrateQrBar();
+    watchSettingsButtonFit(container);
 }
 
 function integrateQrBar() {
@@ -558,8 +617,11 @@ export async function init() {
     await loadSettingsPanel();
     document.addEventListener('neconyan:bottom-chat-bar-built', updateSimpleModeButtons);
     eventSource.on(event_types.EXTENSION_DISABLED, name => {
-        if (name === extensionName) updateSimpleModeButtons();
+        if (name !== extensionName) return;
+        updateSimpleModeButtons();
+        removeSettingsShortcuts();
     });
+    ensureSettingsMenuItem();
     updateExtensionButtons();
     startFlushGuideButtonUpdates();
     startQrIntegration();

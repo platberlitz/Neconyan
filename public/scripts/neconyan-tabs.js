@@ -1544,6 +1544,7 @@ const NN_SEARCH_PAGES = Object.freeze([
     { route: 'extensions', label: 'Extensions', description: 'Turn tools on and off, and install new ones.', keywords: ['plugins', 'add-ons', 'install extension', 'manage extensions'] },
     { route: 'presets', label: 'Presets', description: 'Saved bundles of prompts and reply settings.', keywords: ['prompt manager', 'chat completion preset'] },
     { route: 'sampling', label: 'Sampling', description: 'How the model picks its words: temperature, penalties and more.', keywords: ['temperature', 'top p', 'top k', 'penalty', 'samplers', 'seed', 'logit bias'] },
+    { route: 'guided-generations', label: 'Guided Generations', description: 'Settings for the buttons that steer replies, swipes and your own lines.', keywords: ['guided swipe', 'guided response', 'guided impersonate', 'guides', 'steer replies'] },
     { route: 'formatting', label: 'Formatting', description: 'Templates and system prompts sent to the model.', keywords: ['advanced formatting', 'context template', 'instruct', 'system prompt', 'tokenizer'] },
     { route: 'regex', label: 'Regexes', description: 'Find-and-replace rules for messages and prompts.', keywords: ['regex', 'find and replace', 'scripts'] },
     { route: 'expressions', label: 'Character Expressions', description: 'Character pictures that change with the mood of each reply.', keywords: ['sprites', 'emotions', 'classifier'] },
@@ -3667,6 +3668,9 @@ function mountNeconyanNativeTools() {
         }
         if (!off) badge?.remove();
     }
+    for (const button of document.querySelectorAll('#neconyan-workspace-rail [data-neconyan-rail-extension]')) {
+        button.hidden = !findExtension(button.dataset.neconyanRailExtension)?.enabled;
+    }
 }
 
 function bindNeconyanNativeToolEvents() {
@@ -4218,7 +4222,7 @@ function getManagedScrollContainer(target) {
     return target.closest('.sb-shell-panel-scroller, .scrollableInner, .scrollableInnerFull, .sb-search-results, #chat');
 }
 
-function scrollElementIntoManagedView(target, { block = 'nearest', behavior = 'auto' } = {}) {
+function scrollElementIntoManagedView(target, { block = 'nearest', behavior = 'auto', offset = 0 } = {}) {
     if (!(target instanceof HTMLElement)) {
         return false;
     }
@@ -4243,7 +4247,7 @@ function scrollElementIntoManagedView(target, { block = 'nearest', behavior = 'a
     } else if (block === 'end') {
         delta = bottomOverflow;
     } else if (block === 'start') {
-        delta = topOverflow;
+        delta = topOverflow - offset;
     } else if (topOverflow < 0) {
         delta = topOverflow;
     } else if (bottomOverflow > 0) {
@@ -19968,8 +19972,14 @@ function revealSettingsCategoryFor(target) {
 }
 
 async function openExtensionSettings(id) {
-    const selector = { regex: '#open_regex_editor', expressions: '#expression_tab_sprites' }[id];
+    const selector = {
+        regex: '#open_regex_editor',
+        expressions: '#expression_tab_sprites',
+        'guided-generations': '#extension_settings_guided-generations .inline-drawer-content > *',
+    }[id];
     if (!selector) return false;
+    // The Guided Generations drawer is taller than a screen, so its heading lands at the top.
+    const scroll = id === 'guided-generations' ? { block: 'start', offset: 108 } : undefined;
     closeMobileNav();
     const extension = findExtension(id);
     const element = extension?.enabled && await waitForNeconyanNativeReady(selector, 4000);
@@ -19979,7 +19989,7 @@ async function openExtensionSettings(id) {
             : 'Enable this tool in Manage extensions, then reload.', 'Extensions');
         return openNeconyanNativeManage();
     }
-    revealSearchMatch('right', { tabId: 'extensions', element });
+    revealSearchMatch('right', { tabId: 'extensions', element, scroll });
     return true;
 }
 
@@ -20018,7 +20028,7 @@ function revealSearchMatch(shellKey, match) {
     window.setTimeout(() => {
         revealSettingsCategoryFor(match.element);
         expandHiddenAccordions(match.element);
-        scrollRevealedElementWhenSettled(match.element, getRevealScrollOptions());
+        scrollRevealedElementWhenSettled(match.element, { ...getRevealScrollOptions(), ...match.scroll });
         pulseSearchTarget(match.element);
     }, 40);
 }

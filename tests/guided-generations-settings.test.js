@@ -1,4 +1,5 @@
-import { describe, test, expect, jest, beforeEach } from '@jest/globals';
+/* global globalThis */
+import { describe, test, expect, jest, beforeEach, afterEach } from '@jest/globals';
 
 describe('Guided Generations settings migration', () => {
     let extensionSettings;
@@ -119,5 +120,87 @@ describe('Guided Generations settings migration', () => {
         expect(extensionSettings['guided-generations'].promptGuidedRegenerate).toContain('{{input}}');
         expect(extensionSettings['guided-generations'].depthPromptGuidedRegenerate).toBe(0);
         expect(saveSettingsDebounced).not.toHaveBeenCalled();
+    });
+
+    describe('settings shortcuts', () => {
+        let elements;
+        let handlers;
+
+        class FakeElement {
+            constructor() { Object.assign(this, { children: [], dataset: {}, attributes: {}, listeners: {}, classList: { toggle() {} } }); }
+            get firstElementChild() { return this.children[0] ?? null; }
+            set innerHTML(_value) { this.children = []; }
+            append(...children) { this.children.push(...children); children.forEach(child => { child.parentElement = this; }); }
+            prepend(child) { this.children.unshift(child); child.parentElement = this; }
+            replaceChildren(...children) { this.children = children; }
+            insertAdjacentElement(_position, element) { elements.push(element); }
+            setAttribute(name, value) { this.attributes[name] = value; }
+            getAttribute(name) { return this.attributes[name] ?? null; }
+            addEventListener(name, listener) { this.listeners[name] = listener; }
+            remove() { this.parentElement.children = this.parentElement.children.filter(child => child !== this); }
+            contains() { return false; }
+        }
+
+        const find = (id, list = elements) => list.reduce((found, element) => found ?? (element.id === id ? element : find(id, element.children)), null);
+
+        beforeEach(async () => {
+            const named = id => Object.assign(new FakeElement(), { id });
+            elements = ['send_form', 'nonQRFormItems', 'extensionsMenu', 'extensions_settings'].map(named);
+            find('extensionsMenu').append(named('another_entry'));
+            handlers = {};
+            globalThis.document = {
+                body: {},
+                createElement: () => new FakeElement(),
+                getElementById: id => find(id),
+                addEventListener() {},
+            };
+            globalThis.HTMLButtonElement = FakeElement;
+            globalThis.window = { setTimeout() {} };
+            globalThis.NeconyanShell = { openExtensionSettings: jest.fn() };
+            const { eventSource, event_types } = await import('../public/script.js');
+            event_types.EXTENSION_DISABLED = 'extension_disabled';
+            eventSource.on.mockImplementation((name, handler) => { handlers[name] = handler; });
+        });
+
+        afterEach(() => {
+            delete globalThis.document;
+            delete globalThis.HTMLButtonElement;
+            delete globalThis.window;
+            delete globalThis.NeconyanShell;
+        });
+
+        const rowIds = () => find('gg-action-button-container').children[1].children.map(button => button.id);
+
+        test('a named gear is the last Guided button and goes when every button is hidden', async () => {
+            const { loadSettings, updateExtensionButtons } = await import('../public/scripts/extensions/guided-generations/index.js');
+            loadSettings();
+            updateExtensionButtons();
+
+            expect(rowIds().slice(-2)).toEqual(['gg_response_button', 'gg_settings_button']);
+            const gear = find('gg_settings_button');
+            expect([gear.title, gear.attributes['aria-label']]).toEqual(['Guided Generations settings', 'Guided Generations settings']);
+            gear.listeners.click({ preventDefault() {} });
+            expect(globalThis.NeconyanShell.openExtensionSettings).toHaveBeenCalledWith('guided-generations');
+
+            const settings = extensionSettings['guided-generations'];
+            for (const key of Object.keys(settings).filter(key => key.startsWith('show'))) settings[key] = false;
+            updateExtensionButtons();
+            expect(rowIds()).toEqual([]);
+        });
+
+        test('the gear steps aside when it would start a second line', async () => {
+            const { loadSettings, updateExtensionButtons } = await import('../public/scripts/extensions/guided-generations/index.js');
+            loadSettings();
+            const container = Object.assign(new FakeElement(), { id: 'gg-action-button-container' });
+            elements.push(container);
+            let room = false;
+            Object.defineProperty(container, 'offsetHeight', { get: () => find('gg_settings_button').hidden || room ? 36 : 72 });
+
+            updateExtensionButtons();
+            expect(find('gg_settings_button').hidden).toBe(true);
+            room = true;
+            updateExtensionButtons();
+            expect(find('gg_settings_button').hidden).toBe(false);
+        });
     });
 });

@@ -1,0 +1,1 @@
+**Guided Generations** settings are now one press away: use the gear at the end of the Guided buttons on a computer, **Guided Generations settings** in the wand menu, or **Guided Generations** under **Fine-tuning** in the sidebar.

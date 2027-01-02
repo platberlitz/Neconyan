@@ -2656,6 +2656,10 @@ function appendNeconyanRailButtons(host, routes) {
             button.dataset.neconyanRailTool = toolId;
             button.hidden = true;
         }
+        if (route === 'guided-generations') {
+            button.dataset.neconyanRailExtension = route;
+            button.hidden = true;
+        }
         host.appendChild(button);
     }
 }
@@ -2901,6 +2905,9 @@ function activateNeconyanRailRoute(route) {
         case 'expressions':
         case 'regex':
             if (shell?.openIncludedTool?.(route)) break;
+            void shell?.openExtensionSettings?.(route);
+            break;
+        case 'guided-generations':
             void shell?.openExtensionSettings?.(route);
             break;
         case 'agents':
@@ -3182,6 +3189,7 @@ function ensureNeconyanRail() {
     appendNeconyanRailButtons(rail.querySelector('[data-neconyan-advanced-nav]'), [
         ['presets', 'Presets', 'fa-sliders'],
         ['sampling', 'Sampling', 'fa-wave-square'],
+        ['guided-generations', 'Guided Generations', 'fa-compass'],
         ['formatting', 'Formatting', 'fa-text-height'],
         ['regex', translate('Regexes', 'ext_regex_title'), 'fa-code'],
         ['preset-tools', 'Preset Tools', 'fa-toolbox'],
