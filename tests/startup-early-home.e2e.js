@@ -248,6 +248,8 @@ for (const phone of [true, false]) {
                 release();
             }
             await expectSentOnce(page);
+            // The saved chat holds one reply. The extension's arrival must not stop the new one.
+            await expect(page.locator('#chat .mes[is_user="false"]')).toHaveCount(2, { timeout: 60000 });
             await expect(notice).toHaveCount(0);
             const hooks = choice === 'waits' ? [1, 1] : [0, 0];
             await expect.poll(() => page.evaluate(() => window.lateHook && [window.lateHook.sent, window.lateHook.generated])).toEqual(hooks);

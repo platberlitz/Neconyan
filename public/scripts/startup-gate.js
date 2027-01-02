@@ -205,12 +205,18 @@ export function holdRepliesFor(setup, name, folder = '') {
     unfinishedSetups.set(finished, { name, folder });
 }
 
-/** The unfinished set-ups of the extension whose code is running right now. */
-function callersOwnSetups() {
+/** The files whose code is running right now. */
+export function callerStack() {
     const limit = Error.stackTraceLimit;
     Error.stackTraceLimit = 50;
-    const caller = String(new Error().stack);
+    const stack = String(new Error().stack);
     Error.stackTraceLimit = limit;
+    return stack;
+}
+
+/** The unfinished set-ups of the extension whose code is running right now. */
+function callersOwnSetups() {
+    const caller = callerStack();
     return [...unfinishedSetups].filter(([, { folder }]) => folder && caller.includes(folder)).map(([setup]) => setup);
 }
 

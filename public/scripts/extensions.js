@@ -22,6 +22,7 @@ import {
     sortExtensionBootEntries,
     waitForExtensionActivations,
 } from './extension-boot-lifecycle/index.js';
+import { watchLateListeners } from './extension-boot-lifecycle/late-listeners.js';
 import { NECONYAN_COMPATIBLE_ST_VERSION } from './neconyan-version-map.js';
 import {
     bindExtensionManager,
@@ -1101,12 +1102,10 @@ function showExtensionLoadErrors() {
 }
 
 /**
- * Tells listeners that were added after startup went on which chat is open, as they missed its opening.
- * @param {Set<Function>} known Listeners that were there before, and were told. New ones are added.
+ * Tells a late extension which chat is open, as it missed the opening.
+ * @param {Function[]} added The extension's own chat listeners
  */
-async function announceOpenChat(known) {
-    const added = (eventSource.events?.[event_types.CHAT_CHANGED] ?? []).filter(listener => !known.has(listener));
-    added.forEach(listener => known.add(listener));
+async function announceOpenChat(added) {
     const { chatId } = getContext();
     if (!chatId) return;
     for (const listener of added) {
@@ -1224,9 +1223,10 @@ async function activateExtensions() {
     }
 
     await waitForActivations([...activationPromises.keys()]);
-    const chatListeners = new Set(eventSource.events?.[event_types.CHAT_CHANGED]);
-    for (const name of stalled) {
-        if (finished.has(name)) continue;
+    const late = [...stalled].filter(name => !finished.has(name));
+    const getFolder = name => `/extensions/${name}/`;
+    const takeChatListeners = late.length ? watchLateListeners(eventSource, event_types.CHAT_CHANGED, late.map(getFolder)) : null;
+    for (const name of late) {
         const displayName = manifests[name]?.display_name || name;
         const loadError = t`it did not answer in time`;
         const message = t`Extension "${displayName}" failed to load: ${loadError}`;
@@ -1236,9 +1236,9 @@ async function activateExtensions() {
         const arrival = activationPromises.get(name).then(async () => {
             extensionLoadErrors.delete(message);
             showExtensionLoadErrors();
-            await announceOpenChat(chatListeners);
+            await announceOpenChat(takeChatListeners(getFolder(name)));
         });
-        holdRepliesFor(arrival, displayName, `/extensions/${name}/`);
+        holdRepliesFor(arrival, displayName, getFolder(name));
     }
     showExtensionLoadErrors();
 }
