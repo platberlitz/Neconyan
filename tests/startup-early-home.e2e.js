@@ -10,6 +10,7 @@ test.skip(process.env.NECONYAN_CONVERSATION_TEST_DISPOSABLE !== '1', 'Requires t
 
 const IMAGE_EXTENSION = /\/quick-image-gen\/index\.js/;
 const LATE_HOOK = /\/third-party\/late-hook\/index\.js/;
+const DIALOGUE_COLORS = /\/sillytavern-character-colors\/index\.js/;
 const isReady = page => page.evaluate(() => window.durableFixtureAppReady === true);
 const currentChat = page => page.evaluate(async () => (await import('/script.js')).getCurrentChatId() ?? null);
 
@@ -40,10 +41,11 @@ async function installLateHook(app) {
 }
 
 /** Reloads Home with one extension still on its way, and returns the page and a way to let it arrive or fail. */
-async function reloadWithSlowExtension(app, { phone, activeConnection = false, extension = LATE_HOOK }) {
+async function reloadWithSlowExtension(app, { phone, activeConnection = false, extension = LATE_HOOK, configure = () => {} }) {
     const account = await app.account({ phone, activeConnection, seedConversation: false, configureSettings(settings) {
         settings.accountStorage = { ...settings.accountStorage, 'NeconyanTutorialStatus.v1': 'skipped', 'NeconyanTutorialHidden.v1': 'true' };
         settings.power_user.auto_load_chat = false;
+        configure(settings);
     } });
     await seedChat(app, account, 'Early A');
     await seedChat(app, account, 'Early B');
@@ -67,7 +69,7 @@ async function reloadWithSlowExtension(app, { phone, activeConnection = false, e
             if (event.target.closest('.recentChatOpen')) window.chatTaps++;
         }, true);
     });
-    return { page, release };
+    return { page, release, account };
 }
 
 async function tapChatTwice(page, phone) {
@@ -202,27 +204,103 @@ for (const phone of [true, false]) {
         expect(app.navigationErrors).toEqual([]);
     });
 
-    for (const outcome of ['fails', 'never answers']) {
-        test(`an early tap still opens its chat when an extension ${outcome} on ${device}`, async ({ app }) => {
-            const { page, release } = await reloadWithSlowExtension(app, { phone });
-            try {
-                await tapChatTwice(page, phone);
-                if (outcome === 'fails') release('fail');
-                await expectChatOpenedOnce(page);
-            } finally {
-                release('fail');
-            }
-        });
+    test(`an early message carries the Dialogue Colors prompt on ${device}`, async ({ app }) => {
+        const { page, release } = await reloadWithSlowExtension(app, { phone, activeConnection: true, extension: DIALOGUE_COLORS, configure(settings) {
+            settings.extension_settings['dialogue-colors'] = { ...settings.extension_settings['dialogue-colors'], enabled: true, coloringEngine: 'llm', promptMode: 'inject' };
+        } });
+        try {
+            await sendTwice(page);
+        } finally {
+            release();
+        }
+        await expectSentOnce(page);
+        const replies = () => app.provider.calls.map(call => JSON.stringify(call)).filter(call => call.includes('Early hello'));
+        await expect.poll(() => replies().length).toBeGreaterThan(0);
+        expect(replies()[0]).toContain('[Dialogue Colors');
+        expect(app.navigationErrors).toEqual([]);
+    });
 
-        test(`an early message still goes out once when an extension ${outcome} on ${device}`, async ({ app }) => {
+    test(`typed text survives a reload and a failed start on ${device}`, async ({ app }) => {
+        const { page, release, account } = await reloadWithSlowExtension(app, { phone, activeConnection: true });
+        const composer = page.locator('#send_textarea');
+        await composer.fill('Early hello');
+        await composer.press('Enter');
+        await expect(page.locator('#toast-container')).toContainText('Your message is kept');
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect(page.locator('#chat .recentChat .recentChatOpen').first()).toBeVisible({ timeout: 60000 });
+        await expect(composer).toHaveValue(/^Early hello\s*$/);
+        expect(await isReady(page)).toBe(false);
+
+        await account.context.route(/\/scripts\/chat-navigation\.js/, route => route.abort());
+        await composer.fill('Early hello again');
+        await composer.press('Enter');
+        release();
+        await expect(page.locator('#neconyan-startup-failure')).toBeVisible({ timeout: 60000 });
+        await expect(page.locator('#chat .mes[is_user="true"]')).toHaveCount(0);
+        await account.context.unroute(/\/scripts\/chat-navigation\.js/);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await expect.poll(() => isReady(page), { timeout: 60000 }).toBe(true);
+        await expect(composer).toHaveValue(/^Early hello again\s*$/);
+        await expect(page.locator('#chat .mes[is_user="true"]')).toHaveCount(0);
+    });
+
+    test(`an early tap still opens its chat when an extension fails on ${device}`, async ({ app }) => {
+        const { page, release } = await reloadWithSlowExtension(app, { phone });
+        try {
+            await tapChatTwice(page, phone);
+        } finally {
+            release('fail');
+        }
+        await expectChatOpenedOnce(page);
+    });
+
+    test(`an early message still goes out once when an extension fails on ${device}`, async ({ app }) => {
+        const { page, release } = await reloadWithSlowExtension(app, { phone, activeConnection: true });
+        try {
+            await sendTwice(page);
+        } finally {
+            release('fail');
+        }
+        await expectSentOnce(page);
+    });
+
+    test(`a tap opens its chat without an extension that is still loading, which then works on ${device}`, async ({ app }) => {
+        const { page, release } = await reloadWithSlowExtension(app, { phone });
+        try {
+            await tapChatTwice(page, phone);
+            await expectChatOpenedOnce(page);
+            expect(await page.evaluate(() => window.lateHook)).toBeUndefined();
+        } finally {
+            release();
+        }
+        await expect.poll(() => page.evaluate(() => window.lateHook?.opened)).toEqual(['Early A']);
+        expect(app.navigationErrors).toEqual([]);
+    });
+
+    for (const choice of ['waits', 'sends anyway']) {
+        test(`a message is kept while an extension is still loading and the person ${choice} on ${device}`, async ({ app }) => {
             const { page, release } = await reloadWithSlowExtension(app, { phone, activeConnection: true });
+            const notice = page.locator('#toast-container .toast').filter({ hasText: 'Late Hook' });
             try {
                 await sendTwice(page);
-                if (outcome === 'fails') release('fail');
-                await expectSentOnce(page);
+                await expect(notice).toBeVisible({ timeout: 90000 });
+                await expect.poll(() => isReady(page)).toBe(true);
+                await expect(page.locator('#send_textarea')).toHaveValue(/^Early hello\s*$/);
+                await expect(page.locator('#chat .mes[is_user="true"]')).toHaveCount(0);
+                if (choice === 'sends anyway') {
+                    const button = notice.getByRole('button', { name: 'Send anyway' });
+                    await (phone ? button.tap() : button.click());
+                    await expectSentOnce(page);
+                    expect(await page.evaluate(() => window.lateHook)).toBeUndefined();
+                }
             } finally {
-                release('fail');
+                release();
             }
+            await expectSentOnce(page);
+            await expect(notice).toHaveCount(0);
+            const hooks = choice === 'waits' ? [1, 1] : [0, 0];
+            await expect.poll(() => page.evaluate(() => window.lateHook && [window.lateHook.sent, window.lateHook.generated])).toEqual(hooks);
+            expect(app.navigationErrors).toEqual([]);
         });
     }
 }
