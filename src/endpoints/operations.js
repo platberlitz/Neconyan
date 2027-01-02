@@ -19,6 +19,7 @@ import '../operations/litterbox-restore.js';
 import '../operations/quiet-generation.js';
 import '../operations/raw-generation.js';
 import '../operations/time-machine.js';
+import { tidyTimeMachineFiles } from '../operations/time-machine-tidy.js';
 import { hasUploadedArchiveRecord, pruneUploadedArchives, readUploadedArchive, releaseUploadedArchive, retainUploadedArchive } from '../operations/input-files.js';
 import { roleplayStoreDirectory } from '../roleplay-store.js';
 import { beginServerWork } from '../android-wake.js';
@@ -171,6 +172,9 @@ router.get('/records/:key/archive/:hash', route((request, response) => {
 }));
 router.post('/records/:key/recover', route((request, response) => {
     response.json(publicRecord(recoverApplicationPublication(operationAccount(request).base, request.params.key)));
+}));
+router.post('/time-machine/tidy', route(async (request, response) => {
+    response.json(await tidyTimeMachineFiles(operationAccount(request).base, { lastCommit: request.body?.lastCommit }));
 }));
 router.post('/records/:key/browser-result', route((request, response) => {
     response.json(publicRecord(completeBrowserWork(operationAccount(request).base, request.params.key, request.body)));
