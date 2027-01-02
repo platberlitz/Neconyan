@@ -72,7 +72,7 @@ for (const device of ['phone', 'desktop']) {
         await press(page, sheet.locator('label[for$=\'-think\']'), phone);
         await expect(sheet.locator('[data-bk-builder-think]')).toBeChecked();
         await expect.poll(async () => (await builderSetting(page)).thinking).toBe(true);
-        await expect(sheet).toContainText('Used for the questions, the chapters and the check.');
+        await expect(sheet).toContainText('Gives the questions, the chapters and the check longer.');
         await settle(page);
         await screenshot(page, info, `after-${device}-builder-models-sheet`);
         await closeSheet(page, phone);

@@ -227,23 +227,24 @@ function narratorMacroEnvironment() {
 }
 
 /**
- * Request options that switch model reasoning off for every binding kind.
- * With `think` (a Campaign Builder planning step with 'Let the model think
- * while planning' on) there is no override, so the connection's own thinking
- * level applies; the app never picks an effort level of its own.
+ * Boxes & Kitties never picks a reasoning level of its own and never turns
+ * reasoning off: every step uses the level saved on the bound connection
+ * (active settings, connection profile or preset), so a saved Medium, High
+ * or Minimum applies here exactly as it does in chat. The `think` flag
+ * callers pass (Campaign Builder planning steps) is accepted for
+ * compatibility; it no longer changes the effort, only the builder's
+ * deadlines in builder/plan.js.
  */
-export function reasoningOptions(binding, { think = false } = {}) {
-    if (think === true) return {};
-    if (binding?.backend && binding.backend !== 'chat') return {};
-    if (binding?.kind === 'active') return { rawOptions: { reasoningEffort: 'none' } };
-    return { overridePayload: { reasoning_effort: 'none' } };
+export function reasoningOptions(binding, options = {}) {
+    void binding;
+    void options;
+    return {};
 }
 
 /**
- * Every request option a Boxes & Kitties call adds: reasoning off (unless the
- * step may think), and Merge in place of `Single user message` so the story
- * rules stay a system message. Only this request changes; the saved profile
- * keeps its own setting.
+ * Every request option a Boxes & Kitties call adds: Merge in place of
+ * `Single user message` so the story rules stay a system message. No
+ * reasoning override is added; the saved profile keeps its own setting.
  */
 export function modelRequestOptions(binding, promptMode = '', { think = false } = {}) {
     const options = reasoningOptions(binding, { think });
@@ -699,9 +700,10 @@ export async function runBkRewrite(jobContext, {
 
 /**
  * Runs one module as a model step across the role's bounded candidate chain.
- * Never clamps maxTokens below BK_OUTPUT_FLOOR (16,384). `think` lifts the
- * reasoning override for every candidate in the chain (builder/plan.js
- * decides it); the output budget is the same either way.
+ * Never clamps maxTokens below BK_OUTPUT_FLOOR (16,384). Every candidate uses
+ * the reasoning level saved on its connection; `think` (builder/plan.js
+ * decides it for planning steps) only affects deadlines elsewhere, and the
+ * output budget is the same either way.
  */
 export async function runBkModelStep(jobContext, {
     module,

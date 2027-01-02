@@ -1,11 +1,13 @@
 // 'Let the model think while planning' (plan 3.9, decision 9; milestone M5):
-// a validated account setting, off by default, that lifts the reasoning
-// override for build-questions, build-core and build-review only. Every other
-// builder step and every Boxes & Kitties call outside the builder keeps
-// reasoning switched off. The plan's figures are pinned in
-// boxes-and-kitties-build-compile.node.js; the M6a section below pins what a
-// running build job does with them: attempt and step deadlines, the job
-// deadline, the stall timer and replies that held only reasoning.
+// a validated account setting, off by default. Boxes & Kitties steps never
+// add a reasoning override any more, so the level saved on each connection
+// applies to every builder step and every other Boxes & Kitties call; the
+// switch now only extends the deadlines of the planning steps
+// (build-questions, build-core, build-scenes, build-review). The plan's
+// figures are pinned in boxes-and-kitties-build-compile.node.js; the M6a
+// section below pins what a running build job does with them: attempt and
+// step deadlines, the job deadline, the stall timer and replies that held
+// only reasoning.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -28,7 +30,6 @@ after(() => {
 });
 
 const BUILD_MODULE_IDS = [...Object.values(PART_MODULES), 'build-questions', 'build-ask', 'build-revise', 'build-review'];
-const OFF_PROFILE = { reasoning_effort: 'none' };
 const BINDINGS = {
     profile: { kind: 'profile', profileId: 'kimi', backend: 'chat', fingerprint: 'fp-kimi' },
     active: { kind: 'active', profileId: null, backend: 'chat', fingerprint: 'fp-current' },
@@ -66,9 +67,6 @@ async function requestFor(values, moduleId, binding = BINDINGS.profile) {
     return { think, request: calls[0] };
 }
 
-const sendsReasoningOff = (request, binding) => (binding.kind === 'active'
-    ? request.rawOptions?.reasoningEffort === 'none'
-    : request.overridePayload?.reasoning_effort === 'none');
 const sendsNoOverride = request => request.rawOptions?.reasoningEffort === undefined && request.overridePayload?.reasoning_effort === undefined;
 
 describe('Campaign Builder thinking: the request', () => {
@@ -76,56 +74,55 @@ describe('Campaign Builder thinking: the request', () => {
         assert.deepEqual([...THINKING_MODULES], ['build-questions', 'build-core', 'build-scenes', 'build-review']);
     });
 
-    it('reasoningOptions keeps reasoning off unless the step may think', () => {
-        assert.deepEqual(reasoningOptions(BINDINGS.profile), { overridePayload: OFF_PROFILE });
-        assert.deepEqual(reasoningOptions(BINDINGS.active), { rawOptions: { reasoningEffort: 'none' } });
-        assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: false }), { overridePayload: OFF_PROFILE });
+    it('reasoningOptions adds no override for any binding, with or without think', () => {
+        assert.deepEqual(reasoningOptions(BINDINGS.profile), {});
+        assert.deepEqual(reasoningOptions(BINDINGS.active), {});
+        assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: false }), {});
         assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: true }), {});
         assert.deepEqual(reasoningOptions(BINDINGS.active, { think: true }), {});
-        assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: 'yes' }), { overridePayload: OFF_PROFILE }, 'only true lifts it');
+        assert.deepEqual(reasoningOptions(BINDINGS.profile, { think: 'yes' }), {});
         assert.deepEqual(modelRequestOptions(BINDINGS.profile, 'single', { think: true }), { overridePayload: { custom_prompt_post_processing: 'merge' } }, 'Merge still applies while thinking');
-        assert.deepEqual(modelRequestOptions(BINDINGS.profile, 'single'), { overridePayload: { reasoning_effort: 'none', custom_prompt_post_processing: 'merge' } });
+        assert.deepEqual(modelRequestOptions(BINDINGS.profile, 'single'), { overridePayload: { custom_prompt_post_processing: 'merge' } });
     });
 
     for (const [kind, binding] of Object.entries(BINDINGS)) {
-        it(`with the switch off every builder step sends reasoning off (${kind} connection)`, async () => {
+        it(`with the switch off every builder step still uses the saved level (${kind} connection)`, async () => {
             for (const thinking of [undefined, false]) {
                 const values = { builder: thinking === undefined ? undefined : { thinking } };
                 for (const moduleId of BUILD_MODULE_IDS) {
                     const { think, request } = await requestFor(values, moduleId, binding);
                     assert.equal(think, false, moduleId);
-                    assert.ok(sendsReasoningOff(request, binding), `${moduleId}: ${JSON.stringify(request.overridePayload ?? request.rawOptions)}`);
+                    assert.ok(sendsNoOverride(request), `${moduleId}: ${JSON.stringify(request.overridePayload ?? request.rawOptions)}`);
                 }
             }
         });
 
-        it(`with the switch on only the four planning steps go without the override (${kind} connection)`, async () => {
+        it(`with the switch on every builder step goes without the override (${kind} connection)`, async () => {
             const values = { builder: { thinking: true } };
             for (const moduleId of BUILD_MODULE_IDS) {
                 const { think, request } = await requestFor(values, moduleId, binding);
                 const listed = THINKING_MODULES.includes(moduleId);
                 assert.equal(think, listed, moduleId);
-                if (listed) assert.ok(sendsNoOverride(request), `${moduleId} follows the connection's own thinking level`);
-                else assert.ok(sendsReasoningOff(request, binding), `${moduleId} keeps reasoning off`);
+                assert.ok(sendsNoOverride(request), `${moduleId} follows the connection's own thinking level`);
                 assert.ok(request.maxTokens >= 16384, `${moduleId} keeps the output floor`);
             }
         });
     }
 
-    it('the Game Master\'s wording of the questions never thinks', async () => {
+    it('the Game Master\'s wording of the questions is not a planning step', async () => {
         const { think, request } = await requestFor({ builder: { mode: 'several', thinking: true } }, 'build-ask');
         assert.equal(think, false);
-        assert.ok(sendsReasoningOff(request, BINDINGS.profile));
+        assert.ok(sendsNoOverride(request));
     });
 
-    it('calls outside the builder keep reasoning off with the switch on', async () => {
+    it('calls outside the builder use the saved level with the switch on', async () => {
         const values = { builder: { thinking: true } };
         for (const moduleId of ['worldgen-core', 'worldgen-cast', 'surprise', 'narration', 'setup-field', 'gm-voice']) {
             const { think, request } = await requestFor(values, moduleId);
             assert.equal(think, false, moduleId);
-            assert.ok(sendsReasoningOff(request, BINDINGS.profile), moduleId);
+            assert.ok(sendsNoOverride(request), moduleId);
         }
-        // A step that is not given `think` (every existing caller) is unchanged.
+        // A step that is not given `think` (every existing caller) sends no override either.
         const calls = [];
         await runBkModelStep(createStepContext(), {
             module: fakeModule('build-core'),
@@ -137,7 +134,7 @@ describe('Campaign Builder thinking: the request', () => {
                 return { text: '{"ok":true}' };
             },
         });
-        assert.deepEqual(calls[0].overridePayload, OFF_PROFILE);
+        assert.equal(calls[0].overridePayload?.reasoning_effort, undefined);
     });
 
     it('treats every candidate in the chain the same way', async () => {
@@ -412,6 +409,6 @@ describe('Campaign Builder thinking: the job', () => {
         assert.ok(coreCalls.length >= 1);
         assert.ok(coreCalls.every(call => sendsNoOverride(call.request)), 'every core request keeps the connection\'s own thinking');
         const premiseCall = only.calls.find(call => call.moduleId === 'build-premise');
-        assert.ok(sendsReasoningOff(premiseCall.request, BINDINGS.profile));
+        assert.ok(sendsNoOverride(premiseCall.request), 'every step uses the saved level now');
     });
 });

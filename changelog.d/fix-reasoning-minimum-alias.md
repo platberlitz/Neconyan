@@ -1,1 +1,1 @@
-Sending with **Minimum** reasoning no longer fails on models that reject the `minimal` level, including **Boxes & Kitties** powers; models without a known level list are sent **Low** instead.
+**Boxes & Kitties** steps now use the reasoning level saved on your connection, such as **Medium** or **High**, instead of turning reasoning off; and **Minimum** no longer fails on models that reject the `minimal` level, because models without a known level list are sent **Low** instead.

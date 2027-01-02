@@ -84,7 +84,7 @@ describe('Campaign Builder model choice', () => {
         const think = choice.element.querySelector('[data-bk-builder-think]');
         expect(think.checked).toBe(false);
         expect(choice.element.textContent).toContain('Let the model think while planning');
-        expect(choice.element.textContent).toContain('Used for the questions, the chapters and the check. It follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.');
+        expect(choice.element.textContent).toContain('Gives the questions, the chapters and the check longer. Every step follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.');
         expect(choice.element.textContent).toContain('Fallbacks are the ones set in Models & global settings.');
     });
 

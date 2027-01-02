@@ -29,7 +29,7 @@ export const needsWords = state => toWrite(state).filter(part => !['ally', 'bibl
 /** The model jobs only a kamige has. */
 export const models = state => ({
     jobs: [['scenes', 'Scenes and choices'], ['testimony', 'Testimony and puzzles'], ['routes', 'Routes and bonds'], ...(state.brief().kamige?.script === 'ahead' ? [['script', 'Full script']] : [])],
-    think: 'Used for the questions, the chapters, the scenes and the check. It follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.',
+    think: 'Gives the questions, the chapters, the scenes and the check longer. Every step follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.',
 });
 
 /** The progress line; lines and scripts take several steps each, so steps are counted. */

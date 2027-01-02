@@ -619,7 +619,7 @@ export default [
             bk + 'components/models-profiles.js',
         ],
         anchors: ['Let the model think while planning'],
-        content: 'Let the model think while planning is off by default. Turned on, it lets the model reason before three jobs only: the questions, the chapters and truth of the campaign, and the check. Everything else is written without it. It follows the thinking level set on each connection profile, takes longer, and can cost more if your provider charges for thinking. The number of requests is shown before you start. If a step fails with \'The reply held only reasoning and no text\', the model spent its whole reply thinking: raise that connection profile\'s output limit or turn this switch off, then write the part again. Simple Mode hides the switch.',
+        content: 'Let the model think while planning is off by default. Every Boxes & Kitties step follows the thinking level set on each connection profile, including Minimum, Medium and High, with no override from the game. Turned on, this switch gives the planning steps (the questions, the chapters and truth of the campaign, and the check) longer to answer, and can cost more if your provider charges for thinking. The number of requests is shown before you start. If a step fails with \'The reply held only reasoning and no text\', the model spent its whole reply thinking: raise that connection profile\'s output limit, lower its thinking level, then write the part again. Simple Mode hides the switch.',
     },
     {
         id: 'bk.builder-questions',
