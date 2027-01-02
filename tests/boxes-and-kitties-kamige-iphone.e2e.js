@@ -315,6 +315,56 @@ async function breakStatement(app, page, show) {
     await show('broken');
 }
 
+async function actBreakRecovers(app, page, show) {
+    await beginStory(page, SUPPER.scenario.title, true);
+    const id = await liveId(page);
+    const run = openTelling(rootOf(app), id);
+    playKamige(run, player(run.world, { npc: null }), {
+        solve: true,
+        tell: false,
+        until: state => state.phase === 'awaiting-advance',
+    });
+    expect(run.state.status).toBe('active');
+    expect(run.state.phase).toBe('awaiting-advance');
+
+    const requested = [];
+    let aborted = false;
+    await page.route('**/act-break.js*', async route => {
+        requested.push(route.request().url());
+        if (!aborted) {
+            aborted = true;
+            return route.abort('failed');
+        }
+        return route.continue();
+    });
+
+    await openGame(page, id);
+    const error = page.locator(`${ROOT} .bk-act-break-error`);
+    const retry = page.locator(`${ROOT} .bk-act-break-retry`);
+    await expect(error).toBeAttached({ timeout: 30000 });
+    await goToChoicesPage(page, true);
+    await expect(error).toBeVisible();
+    await expect(error).toContainText('The next step did not load.');
+    await expect(retry).toBeVisible();
+    await expect(page.locator(`${ROOT} .bk-act-break`)).toHaveCount(0);
+    await show('act-break-error');
+
+    await tap(page, retry);
+    const actBreak = page.locator(`${ROOT} .bk-act-break`);
+    const offers = page.locator(`${ROOT} .bk-offer`);
+    await expect(actBreak).toBeAttached({ timeout: 30000 });
+    await expect(offers.first()).toBeAttached({ timeout: 30000 });
+    await goToChoicesPage(page, true);
+    await expect(actBreak).toBeVisible();
+    await expect(offers.first()).toBeVisible();
+    await expect(error).toHaveCount(0);
+    await expect(retry).toHaveCount(0);
+    expect(requested).toHaveLength(2);
+    expect(requested[1]).not.toBe(requested[0]);
+    expect(requested[1]).toMatch(/\?retry=1$/);
+    await show('act-break-recovered');
+}
+
 async function reachEnding(app, page, show) {
     await beginStory(page, BAKERY.scenario.title, true);
     const id = await liveId(page);
@@ -396,6 +446,7 @@ const WALKS = {
     'a kamige is opened, read, saved and loaded': readSaveAndLoad,
     'the route is chosen': chooseRoute,
     'a statement is pressed and broken': breakStatement,
+    'an act break that fails to load can be tried again': actBreakRecovers,
     'the last card ends the story and the Album keeps it': reachEnding,
     'a finished build is opened in the Maker and played': playBuild,
 };

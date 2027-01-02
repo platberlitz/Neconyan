@@ -72,6 +72,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
     let destroyed = false;
     let actBreak = null;
     let actBreakKey = '';
+    let actBreakLoading = false;
+    let actBreakRun = 0;
+    let actBreakRetry = 0;
+    let actBreakModules = null;
     let stances = {};
     let stanceKey = '';
     let battleView = null;
@@ -1087,6 +1091,8 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
         actBreak = null;
         actBreakKey = '';
+        actBreakLoading = false;
+        actBreakRun += 1;
         clear(choicesBox);
         if (isOpeningWaiting()) return;
         if (state.phase === 'paused-error') {
@@ -1238,15 +1244,49 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         }
     }
 
-    async function renderActBreak() {
+    async function renderActBreak(retry = false) {
+        if (destroyed || view.state.phase !== 'awaiting-advance') return;
         const key = `${view.state.seq}:${view.state.advance?.act}`;
-        if (actBreak && actBreakKey === key) return;
+        if (!retry && actBreak && actBreakKey === key) return;
+        if (actBreakLoading && actBreakKey === key) return;
         actBreakKey = key;
-        const [{ renderActBreak: draw }, { partyPicker }] = await Promise.all([
-            import('./act-break.js'),
-            import('../components/party.js'),
-        ]);
-        if (destroyed || actBreakKey !== key || view.state.phase !== 'awaiting-advance') return;
+        actBreak = null;
+        let modules = actBreakModules;
+        if (!modules) {
+            actBreakLoading = true;
+            const run = ++actBreakRun;
+            const attempt = actBreakRetry;
+            try {
+                modules = attempt
+                    ? await Promise.all([
+                        import(`./act-break.js?retry=${attempt}`),
+                        import(`../components/party.js?retry=${attempt}`),
+                    ])
+                    : await Promise.all([
+                        import('./act-break.js'),
+                        import('../components/party.js'),
+                    ]);
+            } catch {
+                actBreakRetry += 1;
+                if (destroyed || actBreakRun !== run || actBreakKey !== key || view.state.phase !== 'awaiting-advance') return;
+                clear(choicesBox);
+                actBreak = h('p', { class: 'bk-quiet bk-act-break-error', role: 'status' }, [
+                    'The next step did not load. ',
+                    button('Try again', {
+                        className: 'bk-act-break-retry',
+                        onclick: () => { void renderActBreak(true); },
+                    }),
+                ]);
+                choicesBox.append(actBreak);
+                if (currentFlow === 'pages') renderStory();
+                return;
+            } finally {
+                if (actBreakRun === run) actBreakLoading = false;
+            }
+            if (destroyed || actBreakRun !== run || actBreakKey !== key || view.state.phase !== 'awaiting-advance') return;
+            actBreakModules = modules;
+        }
+        const [{ renderActBreak: draw }, { partyPicker }] = modules;
         clear(choicesBox);
         actBreak = draw(view, { onAdvance: advance, onParty: setParty, partyPicker });
         choicesBox.append(actBreak);
@@ -1724,6 +1764,10 @@ export function createTable({ api, view: firstView, kittyless = false, perf = 'b
         releaseCache,
         destroy() {
             destroyed = true;
+            actBreak = null;
+            actBreakKey = '';
+            actBreakLoading = false;
+            actBreakRun += 1;
             clearPress();
             owed = false;
             heldStory = false;
