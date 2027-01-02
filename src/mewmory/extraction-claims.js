@@ -346,7 +346,7 @@ export function pendingNpcClaim(proposed, claim, active) {
     return {
         kind: 'npc_claim', recordId, key: hash(['npc_claim', recordId, field, normal(value), normal(replaces || '')]),
         proposal: { id: recordId, entityId, kind, name, isCharacter, subjectIds, active, claim: { field, value, replaces } },
-        reason: uiText('The cited passage did not establish this detail for the proposed character.'),
+        reason: uiText('The message it read does not clearly say this about that character.'),
     };
 }
 

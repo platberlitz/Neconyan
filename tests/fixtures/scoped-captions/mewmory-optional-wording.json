@@ -1,0 +1,16 @@
+{
+  "keys": [
+    "scoped.count.mewmory_details_aside_few",
+    "scoped.count.mewmory_details_aside_many",
+    "scoped.count.mewmory_details_aside_one",
+    "scoped.count.mewmory_details_aside_other",
+    "scoped.count.mewmory_details_aside_two",
+    "scoped.count.mewmory_details_aside_zero",
+    "scoped.mewmory.from_messages",
+    "scoped.mewmory.leave_out"
+  ],
+  "existingExact": [],
+  "retiredScoped": {
+    "scoped.mewmory.dismiss_review": "Dismiss"
+  }
+}

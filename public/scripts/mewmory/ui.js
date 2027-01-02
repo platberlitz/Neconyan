@@ -78,7 +78,7 @@ const ui = { root: null, tab: 'now', owner: '', subject: '', significance: '', s
     sort: 'story', flag: '', importance: '', state: '', from: '', to: '', moreFilters: false, selected: new Set(), history: null, duplicates: null,
     estimate: null, loreName: '', loreNote: '', transferNote: '',
     layout: 'list', message: null, person: '', question: '', answer: null, askError: '', conflicts: null, conflictError: '', shareNote: '',
-    settingsQuery: '', settingsOpen: null, dismissReview: '', reviewSources: '', editorError: '', savedNpcId: '', archiveRecord: null };
+    settingsQuery: '', settingsOpen: null, dismissReview: '', reviewSources: '', unclearOpen: false, editorError: '', savedNpcId: '', archiveRecord: null };
 const keyEndpoints = new WeakMap();
 let pendingKeyEdits = new WeakSet();
 
@@ -323,6 +323,89 @@ function sourceButtons(refs) {
             panel?.scrollIntoView({ block: 'nearest' });
         }), { localized: true }));
     }
+    return row;
+}
+
+/** Says which messages a detail came from, or nothing when none of them is a chat message. */
+function messageRange(refs) {
+    const numbers = refs.map(ref => mewmory.view?.sources.find(source => source.id === ref.id && source.revision === ref.revision))
+        .filter(source => source?.type === 'chat').map(source => source.sequence + 1);
+    if (!numbers.length) return '';
+    const from = Math.min(...numbers);
+    const to = Math.max(...numbers);
+    return from === to ? formatLocaleSlots(translate('From message ${0}', 'scoped.mewmory.from_message'), from)
+        : formatLocaleSlots(translate('From messages ${0} to ${1}', 'scoped.mewmory.from_messages'), from, to);
+}
+
+/** Keeps keyboard focus near the list of unclear details, or on the section title once the list has gone. */
+function focusUnclear(id = '') {
+    const target = [document.getElementById(id), document.getElementById('mewmory-unclear-title'),
+        document.querySelector('#mewmory-settings-upkeep > summary')].find(element => element && !element.disabled);
+    target?.focus({ preventScroll: true });
+}
+
+/** One closed list for the details Mewmory could not place. Nothing in it has to be settled. */
+function unclearDetails(items) {
+    const list = node('details', 'mewmory-record mewmory-unclear');
+    list.open = ui.unclearOpen;
+    list.addEventListener('toggle', () => { if (list.isConnected) ui.unclearOpen = list.open; });
+    const summary = node('summary');
+    summary.id = 'mewmory-unclear-title';
+    summary.append(localizedNode('span', '', countCaption('mewmory_details_aside', items.length)), badge('Optional', 'muted'));
+    const body = node('div', 'mewmory-unclear-body');
+    body.append(node('p', '', 'Mewmory was not sure about these, so it left your memories as they were. Nothing is broken, and you can carry on chatting.'),
+        node('p', 'mewmory-caption', mewmory.config?.autoUpdate
+            ? 'Mewmory checks them again by itself. The messages they came from stay visible until this is settled.'
+            : 'They can stay here as long as you like. The messages they came from stay visible until this is settled.'));
+    for (const item of items) body.append(unclearDetail(item));
+    list.append(summary, body);
+    return list;
+}
+
+function unclearDetail(item) {
+    const row = node('div', 'mewmory-unclear-detail');
+    const refs = item.sourceRefs || [];
+    const range = messageRange(refs);
+    const control = (name, label, handler, options) => {
+        const element = button(label, handler, options);
+        element.id = 'mewmory-unclear-' + name + '-' + item.id;
+        return element;
+    };
+    // A finished request leaves focus on nothing, because its button was disabled while it ran.
+    const run = (path, name) => act(async () => {
+        await changeMewmory(path, { id: item.id });
+        if (path === 'review/dismiss') ui.dismissReview = '';
+    }).then(() => {
+        if (document.activeElement === document.body) focusUnclear('mewmory-unclear-' + name + '-' + item.id);
+    });
+    const ask = (id, name) => {
+        ui.dismissReview = id;
+        render();
+        focusUnclear('mewmory-unclear-' + name + '-' + item.id);
+    };
+    row.append(localizedNode('p', '', item.reason ? mewmoryReason(item.reason) : t`Mewmory was not sure about a detail here.`));
+    if (range) row.append(localizedNode('p', 'mewmory-caption', range));
+    if (item.status === 'running') row.append(node('p', 'mewmory-caption', 'Checking again...'));
+    const actions = node('div', 'mewmory-actions');
+    if (ui.dismissReview === item.id) {
+        const confirm = node('div', 'mewmory-unclear-confirm');
+        const question = node('p', '', inBlankStory()
+            ? 'Leave this detail out? Mewmory stops checking it, and your usual history settings can leave those passages out of replies again.'
+            : 'Leave this detail out? Mewmory stops checking it, and your usual history settings can hide those messages again.');
+        question.setAttribute('role', 'status');
+        actions.append(control('confirm', translate('Leave it out', 'scoped.mewmory.leave_out'), () => run('review/dismiss', 'confirm'), { localized: true }),
+            control('keep', 'Keep it here', () => ask('', 'leave')));
+        confirm.append(question, actions);
+        row.append(confirm);
+    } else {
+        const check = control('check', 'Check again', () => run('review/retry', 'check'), { disabled: item.status === 'running' });
+        check.title = t`Uses one model request.`;
+        actions.append(check,
+            control('sources', 'See the messages', () => { ui.reviewSources = ui.reviewSources === item.id ? '' : item.id; render(); }),
+            control('leave', translate('Leave it out', 'scoped.mewmory.leave_out'), () => ask(item.id, 'keep'), { localized: true }));
+        row.append(actions);
+    }
+    if (ui.reviewSources === item.id) row.append(sourceButtons(refs));
     return row;
 }
 
@@ -2840,32 +2923,11 @@ function renderHealth(root) {
         if (['failed', 'interrupted', 'completed', 'cancelled'].includes(job.state)) health.append(button(actions?.dismiss() ?? 'Dismiss', () => act(() => dismissJob(job.id))));
     }
     if (view.health.jobs.length) health.append(node('h4', '', 'Recent updates'));
-    for (const item of view.health.pendingReviews || []) {
-        const row = node('div', 'mewmory-record');
-        const reason = item.reason ? mewmoryReason(item.reason) : t`Some details need another look.`;
-        row.append(localizedNode('p', '', [t`Memory needs review: ${reason}`, item.status === 'running' ? t`Retrying…` : ''].filter(Boolean).join(' ')));
-        const controls = node('div', 'mewmory-actions');
-        controls.append(button('Retry', () => act(() => changeMewmory('review/retry', { id: item.id })), { disabled: item.status === 'running' }),
-            button('Review sources', () => { ui.reviewSources = ui.reviewSources === item.id ? '' : item.id; render(); }),
-            button(translate('Dismiss', 'scoped.mewmory.dismiss_review'), () => { ui.dismissReview = item.id; render(); }, { localized: true }));
-        row.append(controls);
-        if (ui.reviewSources === item.id) row.append(sourceButtons(item.sourceRefs || []));
-        if (ui.dismissReview === item.id) {
-            const warning = node('p', 'mewmory-notice', inBlankStory()
-                ? 'Dismiss stops retries. Usual history settings can then leave these passages out of the prompt.'
-                : 'Dismiss stops retries. Usual history settings can then hide these messages from the transcript or leave them out of replies.');
-            warning.setAttribute('role', 'status');
-            row.append(warning, button('Dismiss and stop retries', () => act(async () => {
-                await changeMewmory('review/dismiss', { id: item.id });
-                ui.dismissReview = '';
-            })), button('Keep for review', () => { ui.dismissReview = ''; render(); }));
-        }
-        health.append(row);
-    }
+    if (view.health.pendingReviews?.length) health.append(unclearDetails(view.health.pendingReviews));
     for (const item of view.health.legacyReviews || []) {
         const row = node('div', 'mewmory-record');
         row.append(node('p', '', countCaption('mewmory_legacy_review', item.skipped, item.fromMessage, item.toMessage)),
-            sourceButtons(item.sourceRefs || []), button('Review this range', () => act(() => changeMewmory('review/retry', { id: item.id, sourceRefs: item.sourceRefs }))));
+            sourceButtons(item.sourceRefs || []), button('Read these messages again', () => act(() => changeMewmory('review/retry', { id: item.id, sourceRefs: item.sourceRefs }))));
         health.append(row);
     }
     for (const outcome of view.health.reviewOutcomes || []) {
@@ -3275,6 +3337,7 @@ function render() {
         ui.archiveRecord = null;
         ui.dismissReview = '';
         ui.reviewSources = '';
+        ui.unclearOpen = false;
         ui.source = null;
         ui.restore = null;
         ui.owner = '';
@@ -3420,7 +3483,8 @@ function render() {
             target.value = active.value;
             pendingKeyEdits.add(target);
         }
-        target?.focus({ preventScroll: true });
+        if (target) target.focus({ preventScroll: true });
+        else if (focusId.startsWith('mewmory-unclear-')) focusUnclear();
         if (selection && target?.setSelectionRange) target.setSelectionRange(...selection);
     }
 }

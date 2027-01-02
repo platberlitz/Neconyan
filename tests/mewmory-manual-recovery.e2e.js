@@ -242,33 +242,67 @@ for (const phone of [true, false]) {
         await expect.poll(async () => (await inspect()).health.pendingReview, { timeout: 90000 }).toBeGreaterThan(0);
         await page.evaluate(() => window.NeconyanShell.openTab('left', 'mewmory'));
         const workspace = page.locator('#mewmory-workspace');
-        await expect(workspace.locator('.mewmory-status')).toContainText('need');
+        const status = workspace.locator('.mewmory-heading .mewmory-status');
+        const calm = count => `Messages read. ${count} unclear ${count === 1 ? 'detail' : 'details'} set aside.`;
         const reviewCount = (await inspect()).health.pendingReview;
         expect(reviewCount).toBeGreaterThan(0);
-        await expect(workspace.locator('.mewmory-heading .mewmory-status')).toContainText(String(reviewCount));
+        // An unclear detail is optional, so the line under the chat's name keeps the ordinary ready dot.
+        await expect(status).toHaveText(calm(reviewCount));
+        await expect(status).toHaveAttribute('data-state', 'ready');
         await fs.mkdir(fileURLToPath(new URL('../screenshots/m151-story-memory/', import.meta.url)), { recursive: true });
         await page.screenshot({ path: fileURLToPath(new URL(`../screenshots/m151-story-memory/${phone ? 'phone' : 'desktop'}-pending-status.png`, import.meta.url)) });
+        // A real failure still looks like one while those details wait.
+        const answer = app.provider.mode.reply;
+        Object.assign(app.provider.mode, { reply: null, fail: true, failStatus: 401 });
+        await page.evaluate(async () => {
+            await window.SillyTavern.getContext().executeSlashCommandsWithOptions('/sendas name=Nova The bell on the tide tower rings twice.');
+            await (await import('/script.js')).flushPendingChatSaves({ silent: true });
+        });
+        await expect.poll(async () => (await inspect()).health.pending).toBeTruthy();
+        await workspace.getByRole('button', { name: 'Update now', exact: true }).click();
+        await expect(status).toHaveAttribute('data-state', 'error', { timeout: 90000 });
+        await expect(status).toContainText('error code 401');
+        expect((await inspect()).health.pendingReview).toBe(reviewCount);
+        Object.assign(app.provider.mode, { reply: answer, fail: false });
+        await workspace.getByRole('button', { name: 'Update now', exact: true }).click();
+        await expect(status).toHaveText(calm(reviewCount), { timeout: 90000 });
         await workspace.getByRole('tab', { name: 'Settings', exact: true }).click();
         const upkeep = workspace.locator('#mewmory-settings-upkeep');
-        if (!await upkeep.evaluate(element => element.open)) await upkeep.locator('summary').click();
-        await upkeep.getByRole('button', { name: 'Review sources' }).first().click();
+        if (!await upkeep.evaluate(element => element.open)) await upkeep.locator(':scope > summary').click();
+        const title = upkeep.locator('#mewmory-unclear-title');
+        const check = upkeep.getByRole('button', { name: 'Check again', exact: true }).first();
+        await expect(title).toContainText('set aside');
+        await expect(title).toContainText('Optional');
+        await expect(check).toBeHidden();
+        if (phone) await title.tap();
+        else {
+            await title.focus();
+            await page.keyboard.press('Enter');
+        }
+        await expect(upkeep.getByText('Nothing is broken, and you can carry on chatting.')).toBeVisible();
+        await expect(upkeep.getByText('The message it read does not clearly say this about that character.').first()).toBeVisible();
+        await expect(upkeep.getByText('From message 1', { exact: true }).first()).toBeVisible();
+        await upkeep.getByRole('button', { name: 'See the messages' }).first().click();
         await expect(upkeep.getByRole('button', { name: /revision/ }).first()).toBeVisible();
-        const retry = upkeep.getByRole('button', { name: 'Retry', exact: true }).first();
-        await expect(retry).toBeEnabled({ timeout: 90000 });
+        await expect(check).toBeEnabled({ timeout: 90000 });
         const retryResponse = page.waitForResponse('**/api/mewmory/review/retry');
-        await retry.click(); expect((await retryResponse).ok()).toBe(true);
-        await expect(upkeep.getByRole('button', { name: 'Dismiss', exact: true }).first()).toBeEnabled({ timeout: 90000 });
-        await upkeep.getByRole('button', { name: 'Dismiss', exact: true }).first().click();
-        await expect(upkeep.getByText(/Dismiss stops retries/)).toBeVisible();
-        await expect.poll(async () => (await inspect()).health.pendingReview).toBeGreaterThan(0);
-        await upkeep.getByRole('button', { name: 'Dismiss and stop retries' }).click();
-        await expect.poll(async () => (await inspect()).health.pendingReview).toBe(reviewCount - 1);
-        for (let left = reviewCount - 1; left > 0; left--) {
-            await expect(workspace.locator('.mewmory-heading .mewmory-status')).toContainText('need');
-            await upkeep.getByRole('button', { name: 'Dismiss', exact: true }).first().click();
-            await upkeep.getByRole('button', { name: 'Dismiss and stop retries' }).click();
+        await check.click(); expect((await retryResponse).ok()).toBe(true);
+        const leave = upkeep.getByRole('button', { name: 'Leave it out', exact: true });
+        await expect(leave.first()).toBeEnabled({ timeout: 90000 });
+        await leave.first().click();
+        await expect(upkeep.getByText(/^Leave this detail out\?/)).toBeVisible();
+        await expect(upkeep.getByRole('button', { name: 'Keep it here' })).toBeFocused();
+        await upkeep.getByRole('button', { name: 'Keep it here' }).click();
+        await expect(upkeep.getByText(/^Leave this detail out\?/)).toHaveCount(0);
+        await expect.poll(async () => (await inspect()).health.pendingReview).toBe(reviewCount);
+        for (let left = reviewCount; left > 0; left--) {
+            await expect(status).toHaveText(calm(left));
+            await leave.first().click();
+            await upkeep.locator('.mewmory-unclear-confirm').getByRole('button', { name: 'Leave it out', exact: true }).click();
             await expect.poll(async () => (await inspect()).health.pendingReview).toBe(left - 1);
         }
+        await expect(title).toHaveCount(0);
+        await expect(upkeep.locator(':scope > summary')).toBeFocused();
         await expect(workspace.locator('.mewmory-heading .mewmory-status')).toHaveText('Up to date');
     });
 }

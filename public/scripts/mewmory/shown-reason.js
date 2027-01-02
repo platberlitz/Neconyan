@@ -9,8 +9,16 @@ const NOTES = / (?=The fallback connection also failed\.|All \d+ fallback connec
 const SAVE_REASON = /could not save: (.+?) Nothing from these messages was kept\./s;
 const SETTING = /^(.+?) (?:must be (?:between|text of at most) |is empty or too long\.$)/;
 const PAUSE = /(?<=pausing requests to it for |Mewmory will wait )(\d+) (second|minute)s?/;
+// Chats keep the reason an unclear detail was saved with, so older ones still hold the earlier wording.
+const REWORDED = new Map([
+    ['The cited passage did not establish this detail for the proposed character.', 'The message it read does not clearly say this about that character.'],
+    ['A related event may complete this promise. Its outcome still needs review.', 'A later event may have settled this promise. Mewmory is not sure yet.'],
+    ['The cited source did not establish the outcome of this promise.', 'The message it read does not clearly say how this promise ended.'],
+    ['The update left out a valid decision for this open promise.', 'The last update did not say whether this promise is still open.'],
+]);
 
 function sentence(text) {
+    text = REWORDED.get(text) ?? text;
     const role = ROLES.find(name => text.startsWith(`${name}: `));
     if (role) return `${translate(role)}: ${sentence(text.slice(role.length + 2))}`;
     let shown = shownError(text);

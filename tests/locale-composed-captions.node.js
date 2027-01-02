@@ -43,3 +43,11 @@ test('the counts of open macros and of updated agents are whole sentences in Eng
     assert.equal(say('ica_updated_rewrite_limit', 1), '1 agent moved to the new 8192-token limit for rewritten messages');
     assert.equal(say('ica_updated_rewrite_limit', 2), '2 agents moved to the new 8192-token limit for rewritten messages');
 });
+
+test('the counts of unclear Mewmory details are whole sentences in English', () => {
+    const say = (sense, ...values) => formatInterfaceCount(sense, ...values, { getCurrentLocale: () => 'en', translate: text => text });
+    assert.equal(say('mewmory_details_aside', 1), '1 unclear detail set aside');
+    assert.equal(say('mewmory_details_aside', 2), '2 unclear details set aside');
+    assert.equal(say('mewmory_details_review', 1), '1 unclear detail set aside.');
+    assert.equal(say('mewmory_details_review', 2), '2 unclear details set aside.');
+});

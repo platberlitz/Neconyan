@@ -1,0 +1,1 @@
+**Mewmory** no longer makes an unclear detail look like an error: it says the detail was set aside, keeps your memories as they were and tucks the optional choices into one closed line under **Upkeep for this chat**.

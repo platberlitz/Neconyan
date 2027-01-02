@@ -234,7 +234,7 @@ export async function dismissPendingReview(directories, locator, id) {
         const batch = lookupReview(current, id);
         if (!batch) {
             if (current.reviewOutcomes?.some(item => item.id === id && item.status === 'dismissed')) return;
-            fail('That memory no longer needs review. Reload Mewmory.', 409);
+            fail('That detail is already settled. Reload Mewmory.', 409);
         }
         const item = batch.items.find(item => item.id === id);
         if (item.kind === 'legacy') {

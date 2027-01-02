@@ -187,6 +187,8 @@ export const refreshedKnowledgeCases = [
     ['How does Mewmory keep ten recent messages in groups of five?', 'mewmory.preservation', 'At 15 messages, five can leave once recorded and ten stay'],
     ['What does Mewmory do when memory is behind?', 'mewmory.preservation', 'Reply immediately keeps extra older messages by default'],
     ['Does turning off Mewmory show the messages it hid?', 'mewmory.hide-overflow', 'messages you hid yourself stay hidden'],
+    ['Mewmory says 2 unclear details set aside. Do I have to fix them?', 'mewmory.unclear-details', 'nothing has to be done'],
+    ['Why does Mewmory say a memory needs review?', 'mewmory.unclear-details', 'older versions called this needs review'],
     ['Does Mewmory recall passages already in recent chat?', 'mewmory.search', 'a conservative fallback can include them'],
     ['What happens to my finished reply when an Agent fails?', 'chat.agent-failure-reply', 'never throws it away'],
     ['Do I need to regenerate after an Agent failed?', 'chat.agent-failure-reply', 'You do not need to regenerate'],
