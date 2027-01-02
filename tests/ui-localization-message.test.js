@@ -589,7 +589,7 @@ describe('M102a plural templates, Lorebook tooltip, and Pawthfinder diagnostics'
 
     test('pinned M102a de-de, ko-kr, es-es, fr-fr, ru-ru, uk-ua, and ar-sa outputs are leak-free', () => {
         expect(localizeString('Delete 3 selected agents?', loadShippedLocale('de-de').dictionary)).toBe('3 ausgewählte Agenten löschen?');
-        expect(localizeString('Delete 3 selected agents?', loadShippedLocale('ko-kr').dictionary)).toBe('선택한 3개의 에이전트를 삭제할까요?');
+        expect(localizeString('Delete 3 selected agents?', loadShippedLocale('ko-kr').dictionary)).toBe('선택한 에이전트 3개를 삭제할까요?');
         expect(localizeString('Added 3 lorebook entries to "Book".', loadShippedLocale('es-es').dictionary)).toBe('Se agregaron 3 entradas de lorebook a "Book".');
         expect(localizeString('Delete 3 selected agents?', loadShippedLocale('fr-fr').dictionary)).toBe('Supprimer 3 agents sélectionnés\u00a0?');
         expect(localizeString('Stored 3 snapshots; 2 failed.', loadShippedLocale('ru-ru').dictionary)).toBe('Сохранено снимков: 3; с ошибкой: 2.');

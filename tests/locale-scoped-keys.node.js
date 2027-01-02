@@ -283,7 +283,7 @@ test('Story Mode word-count and Hopper timeline scoped keys stay isolated across
 
 test('all 17 non-English locales isolate Follow, Enter, Change, Contrastive_search_txt and align hotkeys', () => {
     assert.equal(ALL_LOCALES.length, 17);
-    const badHopperFollow = new Set(['OpenAI API 키를 얻으려면', '按照', '遵循', 'Следуйте', 'Дотримуйтесь', 'اتبع']);
+    const badHopperFollow = new Set(['OpenAI API 키는', '按照', '遵循', 'Следуйте', 'Дотримуйтесь', 'اتبع']);
     const expectedFollow = { 'ar-sa': 'متابعة', 'zh-cn': '关注', 'zh-tw': '追蹤', 'ko-kr': '팔로우', 'ru-ru': 'Подписаться', 'uk-ua': 'Підписатися' };
     const expectedKeyEnter = { 'fr-fr': 'Entrée', 'it-it': 'Invio' };
     const expectedCtrlEnter = { 'de-de': 'Strg+Enter', 'fr-fr': 'Ctrl+Entrée', 'it-it': 'Ctrl+Invio' };
