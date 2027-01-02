@@ -99,12 +99,9 @@ export function reviewCountLabel(count) {
 
 export function notifyMewmory() {
     window.dispatchEvent(new CustomEvent('mewmory:updated'));
-    const review = !mewmory.error && !mewmory.loading && !mewmory.busy && !mewmory.preparing && mewmory.view?.enabled && mewmory.view.health?.pendingReview
-        ? reviewCountLabel(mewmory.view.health.pendingReview) : '';
-    const state = review || (mewmory.error ? 'Needs attention' : mewmory.loading ? 'Loading' : mewmory.busy || mewmory.preparing ? 'Updating memories'
-        : mewmory.view?.enabled ? mewmory.view?.health?.pending ? 'Messages waiting for a memory update' : 'Up to date' : 'Off');
-    // The review count is a finished caption already.
-    const label = t`Mewmory: ${review || translate(state)}`;
+    const state = mewmory.error ? 'Needs attention' : mewmory.loading ? 'Loading' : mewmory.busy || mewmory.preparing ? 'Updating memories'
+        : mewmory.view?.enabled ? mewmory.view?.health?.pending ? 'Messages waiting for a memory update' : 'Up to date' : 'Off';
+    const label = t`Mewmory: ${translate(state)}`;
     for (const button of document.querySelectorAll('[data-neconyan-route="mewmory"], [data-sb-tab="mewmory"]')) {
         button.dataset.mewmoryStatus = state;
         button.title = label;

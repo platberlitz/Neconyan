@@ -362,8 +362,8 @@ function applyCommitmentDecisions(state, output, input, context) {
         const resolution = commitmentResolution(decision, previous, sources, shown);
         if (!resolution) {
             const reason = decision?.outcome === 'open'
-                ? uiText('A related event may complete this promise. Its outcome still needs review.') : decision
-                    ? uiText('The cited source did not establish the outcome of this promise.') : uiText('The update left out a valid decision for this open promise.');
+                ? uiText('A later event may have settled this promise. Mewmory is not sure yet.') : decision
+                    ? uiText('The message it read does not clearly say how this promise ended.') : uiText('The last update did not say whether this promise is still open.');
             unresolved.push(pendingCommitment(previous, reason));
             continue;
         }
@@ -849,7 +849,7 @@ export function admitReviewAttempt(directories, locator, state, config, { id, au
         const batch = automatic ? current.reviewBatches?.find(batch => batch.id === id && batch.automatic)
             : lookupReview(current, id) || admitLegacyReview(current, config, id, reviewedRefs);
         if (!batch) {
-            if (!automatic) fail(uiText('That memory no longer needs review. Reload Mewmory.'), 409);
+            if (!automatic) fail(uiText('That detail is already settled. Reload Mewmory.'), 409);
             return;
         }
         const items = automatic ? batch.items : batch.items.filter(item => item.id === id);

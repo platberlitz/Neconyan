@@ -81,3 +81,14 @@ test.each(reasons)('%s stays as it is in English', (_name, english) => {
     dictionary = {};
     expect(mewmoryReason(english)).toBe(english);
 });
+
+test.each([
+    ['The cited passage did not establish this detail for the proposed character.', 'The message it read does not clearly say this about that character.'],
+    ['A related event may complete this promise. Its outcome still needs review.', 'A later event may have settled this promise. Mewmory is not sure yet.'],
+    ['The cited source did not establish the outcome of this promise.', 'The message it read does not clearly say how this promise ended.'],
+    ['The update left out a valid decision for this open promise.', 'The last update did not say whether this promise is still open.'],
+])('a reason saved before the wording changed is shown in the new wording: %s', (saved, shown) => {
+    expect(mewmoryReason(saved)).toBe(shown);
+    dictionary = { ...german, [shown]: 'Neu' };
+    expect(mewmoryReason(saved)).toBe('Neu');
+});

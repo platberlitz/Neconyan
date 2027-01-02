@@ -217,7 +217,7 @@ export async function prepareMewmoryPrompt(directories, body, signal, {
     if (excludedIndices.some(index => {
         const ref = currentState.timeline[index + offset];
         return ref && currentHolds.has(refKey(ref));
-    })) rejectPreparation(uiText('An older message needs review. Send again to include it in the reply.'));
+    })) rejectPreparation(uiText('An older message is needed for this reply. Send again to include it.'));
     return {
         ...context, excludedIndices,
         history: historyUsage,

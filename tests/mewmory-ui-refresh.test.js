@@ -501,6 +501,15 @@ test('panelStatus shows busy Working... while an action runs even when Mewmory i
     expect(panelStatus({ preparing: true, running: true })).toEqual({ text: 'Updating memories…', state: 'busy' });
 });
 
+test('unclear details keep the ready dot, while a waiting message or a real failure keeps its warning', () => {
+    const calm = { enabled: true, extractorOn: true, readyStatus: 'Messages read. 2 unclear details set aside.' };
+    expect(panelStatus(calm)).toEqual({ text: 'Messages read. 2 unclear details set aside.', state: 'ready' });
+    expect(panelStatus({ ...calm, waiting: true }).state).toBe('warning');
+    expect(panelStatus({ ...calm, extractorOn: false }).state).toBe('warning');
+    expect(panelStatus({ ...calm, error: 'The model service could not be reached.' }))
+        .toEqual({ text: 'The model service could not be reached.', state: 'error' });
+});
+
 test('switching tabs while an earlier tab refresh is in flight does not block the later tab', async () => {
     initMewmory();
     const first = switchTab('archive');
