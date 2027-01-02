@@ -56,6 +56,7 @@ import { shownError } from './shown-error.js';
 import { uiText } from './ui-text.js';
 import {
     BOTTOM_CHAT_BAR_BUTTON_LABELS,
+    BOTTOM_CHAT_BAR_DESKTOP_ONLY,
     readBottomChatBarLayout,
     writeBottomChatBarLayout,
 } from './neconyan-bottom-bar-layout.js';
@@ -4218,7 +4219,7 @@ function getManagedScrollContainer(target) {
     return target.closest('.sb-shell-panel-scroller, .scrollableInner, .scrollableInnerFull, .sb-search-results, #chat');
 }
 
-function scrollElementIntoManagedView(target, { block = 'nearest', behavior = 'auto' } = {}) {
+function scrollElementIntoManagedView(target, { block = 'nearest', behavior = 'auto', offset = 0 } = {}) {
     if (!(target instanceof HTMLElement)) {
         return false;
     }
@@ -4243,7 +4244,7 @@ function scrollElementIntoManagedView(target, { block = 'nearest', behavior = 'a
     } else if (block === 'end') {
         delta = bottomOverflow;
     } else if (block === 'start') {
-        delta = topOverflow;
+        delta = topOverflow - offset;
     } else if (topOverflow < 0) {
         delta = topOverflow;
     } else if (bottomOverflow > 0) {
@@ -12260,6 +12261,8 @@ window.matchMedia(NN_MOBILE_MEDIA_QUERY).addEventListener('change', () => {
     queueComposerControlPlacement();
     // ...and where the character library's Create/Import buttons live.
     ensureCharacterListToolbarLayout();
+    // ...and whether the bar's gear counts as a visible chat action.
+    applyBottomChatBarButtonLayout();
 });
 
 document.addEventListener('click', (e) => {
@@ -17996,14 +17999,14 @@ function resetBottomChatBarButtonLayout() {
     refreshBottomChatBarButtonSettingsLists();
 }
 
-function renderBottomChatBarButtonSettingsList(list) {
+function renderBottomChatBarButtonSettingsList(list, mode) {
     list.replaceChildren();
     const layout = readBottomChatBarLayout(globalThis.localStorage);
 
     for (const [zone, zoneTitle] of [['main', 'Main bar'], ['actions', 'Chat actions']]) {
         list.append(createElement('strong', { text: zoneTitle }));
 
-        const order = layout.order[zone];
+        const order = layout.order[zone].filter(id => mode === 'desktop' || !BOTTOM_CHAT_BAR_DESKTOP_ONLY.includes(id));
         order.forEach((id, index) => {
             const labelText = BOTTOM_CHAT_BAR_BUTTON_LABELS[id] || id;
             const row = createElement('div', {
@@ -18037,11 +18040,8 @@ function renderBottomChatBarButtonSettingsList(list) {
             moveUp.addEventListener('click', () => {
                 updateBottomChatBarButtonLayout(current => {
                     const entries = current.order[zone];
-                    const position = entries.indexOf(id);
-                    if (position > 0) {
-                        entries.splice(position, 1);
-                        entries.splice(position - 1, 0, id);
-                    }
+                    entries.splice(entries.indexOf(id), 1);
+                    entries.splice(entries.indexOf(order[index - 1]), 0, id);
                 });
             });
 
@@ -18054,11 +18054,8 @@ function renderBottomChatBarButtonSettingsList(list) {
             moveDown.addEventListener('click', () => {
                 updateBottomChatBarButtonLayout(current => {
                     const entries = current.order[zone];
-                    const position = entries.indexOf(id);
-                    if (position >= 0 && position < entries.length - 1) {
-                        entries.splice(position, 1);
-                        entries.splice(position + 1, 0, id);
-                    }
+                    entries.splice(entries.indexOf(id), 1);
+                    entries.splice(entries.indexOf(order[index + 1]) + 1, 0, id);
                 });
             });
 
@@ -18097,13 +18094,13 @@ function createBottomChatBarButtonSettingsGroup(mode = 'mobile') {
     });
     const refresh = () => {
         if (list.isConnected) {
-            renderBottomChatBarButtonSettingsList(list);
+            renderBottomChatBarButtonSettingsList(list, mode);
         } else {
             bottomChatBarButtonSettingsRefreshers.delete(refresh);
         }
     };
     bottomChatBarButtonSettingsRefreshers.add(refresh);
-    renderBottomChatBarButtonSettingsList(list);
+    renderBottomChatBarButtonSettingsList(list, mode);
 
     group.append(header, list);
     return group;
@@ -19916,12 +19913,12 @@ function getRevealScrollOptions() {
 const NN_SEARCH_HIGHLIGHT_CLASS = 'highlighted-drawer';
 const NN_SEARCH_HIGHLIGHT_DURATION_MS = 1800;
 
-function pulseSearchTarget(target) {
+function pulseSearchTarget(target, { exact = false } = {}) {
     if (!(target instanceof HTMLElement)) {
         return;
     }
 
-    const drawer = target.closest('.inline-drawer');
+    const drawer = exact ? null : target.closest('.inline-drawer');
     const highlightTarget = drawer instanceof HTMLElement ? drawer : target;
 
     document.querySelectorAll('.' + NN_SEARCH_HIGHLIGHT_CLASS)
@@ -20018,9 +20015,21 @@ function revealSearchMatch(shellKey, match) {
     window.setTimeout(() => {
         revealSettingsCategoryFor(match.element);
         expandHiddenAccordions(match.element);
-        scrollRevealedElementWhenSettled(match.element, getRevealScrollOptions());
-        pulseSearchTarget(match.element);
+        scrollRevealedElementWhenSettled(match.element, { ...getRevealScrollOptions(), ...match.scroll });
+        pulseSearchTarget(match.element, { exact: match.highlightExact });
     }, 40);
+}
+
+// The list is taller than a phone screen, so it lands with its heading at the top rather than centred.
+function openBottomChatBarButtonSettings() {
+    closePersonaPicker();
+    const mode = isMobileViewport() ? 'mobile' : 'desktop';
+    revealSearchMatch('right', {
+        tabId: 'settings',
+        element: document.getElementById(`sb-${mode}-bottom-bar-buttons-list`)?.closest('.sb-bottom-bar-buttons-group'),
+        scroll: { block: 'start', offset: 24 },
+        highlightExact: true,
+    });
 }
 
 function setActiveTab(shellKey, tabId, { focusButton = false } = {}) {
@@ -22421,6 +22430,11 @@ const BOTTOM_CHAT_BAR_UNITS = [
         elements: () => [getBottomChatBarState().searchToggleButton],
     },
     {
+        id: 'barSettings',
+        zone: 'actions',
+        elements: () => [getBottomChatBarState().barSettingsButton],
+    },
+    {
         id: 'hideBar',
         zone: 'actions',
         elements: () => [getBottomChatBarState().hideButton],
@@ -22488,7 +22502,7 @@ function applyBottomChatBarButtonLayout() {
     // An empty actions row looks broken, so the row and its collapse toggle
     // hide themselves whenever every chat action is hidden.
     const hasVisibleActions = [...unitById.values()]
-        .filter(unit => unit.zone === 'actions')
+        .filter(unit => unit.zone === 'actions' && !(isMobileViewport() && BOTTOM_CHAT_BAR_DESKTOP_ONLY.includes(unit.id)))
         .some(unit => visibleIds.has(unit.id));
 
     if (state.secondaryRow instanceof HTMLElement) {
@@ -22598,13 +22612,14 @@ function buildBottomChatBar() {
     purrksBtn.id = 'sb-bottom-chat-purrks-btn';
     purrksBtn.setAttribute('aria-haspopup', 'dialog');
     purrksBtn.setAttribute('aria-expanded', 'false');
+    const barSettingsBtn = createBottomChatButton({ icon: 'fa-gear', title: 'Choose bar buttons', className: 'sb-bottom-chat-bar-settings' }, openBottomChatBarButtonSettings);
     const hideBtn = createBottomChatButton({ icon: 'fa-eye-slash', title: 'Hide bottom chat bar' }, () => {
         setBottomChatBarVisible(false);
     });
     const deleteBtn = createBottomChatButton({ icon: 'fa-trash', title: 'Delete chat' }, () => { void handleDeleteChat(); });
 
     navCluster.append(topBtn, bottomBtn);
-    managementCluster.append(regenerateBtn, scratchpadBtn, purrksBtn, chatManagerBtn, newBtn, massDeleteBtn, autoNameBtn, renameBtn, searchToggleBtn, hideBtn, deleteBtn);
+    managementCluster.append(regenerateBtn, scratchpadBtn, purrksBtn, chatManagerBtn, newBtn, massDeleteBtn, autoNameBtn, renameBtn, searchToggleBtn, barSettingsBtn, hideBtn, deleteBtn);
     secondaryRow.append(managementCluster);
     container.append(personaBubble, reasoningButton, chatSelect, chatPickerButton, search.field, navCluster, collapseToggleBtn, secondaryRow);
 
@@ -22634,6 +22649,7 @@ function buildBottomChatBar() {
         managerButton: chatManagerBtn,
         massDeleteButton: massDeleteBtn,
         autoNameButton: autoNameBtn,
+        barSettingsButton: barSettingsBtn,
         hideButton: hideBtn,
     });
     applyBottomChatBarButtonLayout();

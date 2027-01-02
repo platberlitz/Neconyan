@@ -3064,6 +3064,11 @@ html.sb-ios-keyboard-inset-active #right-nav-panel.openDrawer > .scrollableInner
         touch-action: pan-x;
     }
 
+    /* The phone row is full; its gear lives in the persona menu. */
+    #sb-bottom-chat-secondary-row .sb-bottom-chat-bar-settings {
+        display: none;
+    }
+
     #chat {
         padding-inline: max(18px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)) !important;
     }
