@@ -9,7 +9,7 @@ import { fixture, png } from './roleplay-transactions-fixture.js';
 const { commitSingleChatWrite, settleRoleplayPendingLocked } = await import('../src/roleplay-lifecycle.js');
 const { withRoleplayAccount } = await import('../src/roleplay-store.js');
 const { patchFor, savedMessageLines } = await import('./chat-patch-helpers.js');
-const { roleplayBrowserHost, backupChatBeforeDelete } = await import('../src/endpoints/chats.js');
+const { roleplayBrowserHost, backupUncopiedChat } = await import('../src/endpoints/chats.js');
 const { captureRoleplaySource } = await import('../src/generation/roleplay-source.js');
 const { write: writeCard } = await import('../src/character-card-parser.js');
 
@@ -157,6 +157,21 @@ for (const [name, shift] of [['back', 3600], ['forward', -86400]]) {
         assert.ok(holds(f, 'Edit 1'));
     });
 }
+
+test('a copy an edit relies on lasts as long as one written by that edit', t => {
+    const f = fixture(t);
+    const chat = chatOf(f);
+    const pass = clock(t, f);
+    reply(chat, 'Good reply');
+    pass(3600 * SECOND);
+    for (let index = 0; index < 24; index++) fakeCopy(f, `chat_other_${stamp(index)}.jsonl`, { ageSeconds: 60 });
+    edit(chat, 'Bad edit');
+    for (let index = 0; index < 20; index++) {
+        pass(20 * SECOND);
+        reply(chatOf(f, `Other ${index}`), `Other reply ${index}`);
+    }
+    assert.ok(holds(f, 'Good reply'), 'saves in other chats do not push it out before their time');
+});
 
 test('a cut-off newest copy never counts as the old text', t => {
     const f = fixture(t);
@@ -339,11 +354,11 @@ test('the final text of a chat is copied before it is deleted for good', t => {
     const chat = chatOf(f);
     reply(chat, 'First reply');
     const base = { owner: f.scope.owner, directories: f.scope.directories };
-    backupChatBeforeDelete(base, chat.locator);
+    backupUncopiedChat(base, chat.locator);
     assert.equal(backupsOf(f).length, 1, 'A chat whose copy is up to date needs no other');
     reply(chat, 'Last reply');
     assert.equal(holds(f, 'Last reply'), false);
-    backupChatBeforeDelete(base, chat.locator);
+    backupUncopiedChat(base, chat.locator);
     assert.ok(holds(f, 'Last reply'));
 });
 

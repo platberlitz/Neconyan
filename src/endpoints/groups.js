@@ -13,7 +13,7 @@ import { getFileNameValidationFunction } from '../middleware/validateFileName.js
 import { clearChatRecoveryState, createGroupChatTarget, markChatDeleted, runChatRecoveryBestEffort } from '../chat-recovery.js';
 import { ensureEntityDateAdded, reconcileEntityDateAdded, removeEntityDateAdded } from '../entity-date-added.js';
 import { removeChatMemory } from '../mewmory/store.js';
-import { backupChatBeforeDelete, roleplayNativeHost } from './chats.js';
+import { backupUncopiedChat, roleplayNativeHost } from './chats.js';
 import { deleteGroupStoryStudioSidecars } from './story-studio.js';
 import { disposalOf, operationKeyOf, receiptOfOperation, sendLitterboxError, withMove } from '../litterbox/disposal.js';
 import { beginGroupDeleteLocked, captureGroup, finishGroupDeleteLocked, groupExists, LITTERBOX_KIND_HOOKS } from '../litterbox/kinds.js';
@@ -373,10 +373,10 @@ function deleteGroup(request, response, move) {
             if (!receipt && !groupTracked && !locators.some(locator => roleplayTrackedInstance(lease, 'chat', locator))) return null;
             // A repeated request deletes nothing, so its copy is not a move.
             const item = receipt ? null : move.item;
-            if (item) beginGroupDeleteLocked(lease, item);
-            else if (!receipt) {
-                for (const locator of locators) backupChatBeforeDelete(groupBase(request), locator);
+            if (!receipt) {
+                for (const locator of locators) backupUncopiedChat(groupBase(request), locator);
             }
+            if (item) beginGroupDeleteLocked(lease, item);
             const result = commitRoleplayLifecycleLocked(lease, { operationKey, action: 'group-delete', intent: { groupId: id },
                 steps: [{ op: groupTracked ? 'delete' : 'discard', kind: 'group', locator: { groupId: id } }, ...locators.map(locator => ({
                     op: roleplayTrackedInstance(lease, 'chat', locator) ? 'delete' : 'discard', kind: 'chat', locator }))],
@@ -410,10 +410,8 @@ function deleteGroup(request, response, move) {
         withUntrackedRoleplayFiles(groupBase(request),
             [pathToGroup, ...chatFiles.map(chatFile => path.join(request.user.directories.groupChats, chatFile))], () => {
                 const inLock = operation => withExistingRoleplayAccount(groupBase(request), lease => operation(lease, move.item));
+                for (const chatFile of chatFiles) backupUncopiedChat(groupBase(request), { group: true, chat: path.parse(chatFile).name });
                 if (move.item) inLock(beginGroupDeleteLocked);
-                else {
-                    for (const chatFile of chatFiles) backupChatBeforeDelete(groupBase(request), { group: true, chat: path.parse(chatFile).name });
-                }
                 recoveryTargets = chatFiles.map(chatFile => createGroupChatTarget({
                     groupChatsDirectory: request.user.directories.groupChats,
                     backupDirectory: request.user.directories.backups,
