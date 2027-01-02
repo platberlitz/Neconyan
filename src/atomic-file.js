@@ -32,8 +32,9 @@ function ignoreUnsupportedOwnership(error) {
     }
 }
 
+// Tests replace randomBytes and randomUUID with counters, so a name taken from either would shift the ids they record.
 function temporaryPathFor(targetPath) {
-    return path.join(path.dirname(targetPath), `.neconyan-write-${process.pid}.${crypto.randomUUID()}.tmp`);
+    return path.join(path.dirname(targetPath), `.neconyan-write-${process.pid}.${Buffer.from(crypto.getRandomValues(new Uint8Array(8))).toString('hex')}.tmp`);
 }
 
 /**
