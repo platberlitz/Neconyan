@@ -227,19 +227,20 @@ export function testEntryKeys(entry, sample, defaults = {}) {
 /**
  * Plain-language sentence for a Test keys verdict.
  * @param {{verdict: {reason: string, probability?: number}, logic: number, logicLabel: string}} result Result from testEntryKeys
- * @param {(text: string) => string} [translate] The page's translate(); English without it. Logic names stay English.
+ * @param {(text: string) => string} [translate] The page's translate(); English without it. The logic name is translated with the same key as its Logic menu option.
  * @returns {string}
  */
 export function keyTestVerdictText({ verdict, logic, logicLabel }, translate = text => text) {
     const fill = (text, value) => text.replace('${0}', () => value);
+    const logicName = translate(logicLabel);
     switch (verdict.reason) {
         case 'disabled': return translate('Would not be inserted - the entry is disabled.');
         case 'no-keys': return translate('Would not be inserted - the entry has no primary keys, so the keyword scan skips it.');
         case 'no-key-matched': return translate('Would not be inserted - no primary key matches this sample.');
         case 'secondary-logic-denied':
-            if (logic === 1 || logic === 2) return fill(translate('Would not be inserted - the matched "${0}" secondary keys block activation.'), logicLabel);
-            if (logic === 0) return fill(translate('Would not be inserted - no "${0}" secondary key matches this sample.'), logicLabel);
-            if (logic === 3) return fill(translate('Would not be inserted - not every "${0}" secondary key matches this sample.'), logicLabel);
+            if (logic === 1 || logic === 2) return fill(translate('Would not be inserted - the matched "${0}" secondary keys block activation.'), logicName);
+            if (logic === 0) return fill(translate('Would not be inserted - no "${0}" secondary key matches this sample.'), logicName);
+            if (logic === 3) return fill(translate('Would not be inserted - not every "${0}" secondary key matches this sample.'), logicName);
             return translate('Would not be inserted - the entry\'s secondary-key logic denies activation.');
         case 'probability-roll': return fill(translate('Depends on a roll - inserted ${0}% of the time.'), String(verdict.probability));
         case 'vector-similarity-only': return translate('Keys stayed silent - Vector Storage may still insert this by similarity, which cannot be tested here.');
