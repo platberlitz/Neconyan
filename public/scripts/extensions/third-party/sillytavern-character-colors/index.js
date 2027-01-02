@@ -1,5 +1,6 @@
 // Dialogue Colors - SillyTavern extension.
 // Bootstrap only; all logic lives in src/ modules.
+import { waitBeforeStart } from '../../../startup-gate.js';
 import { RUNTIME_GUARD_KEY, runtimeState } from './src/state.js';
 import { install } from './src/main.js';
 
@@ -20,6 +21,7 @@ if (globalThis[RUNTIME_GUARD_KEY]?.initializing || globalThis[RUNTIME_GUARD_KEY]
             runtimeState.initializing = false;
             runtimeState.initialized = true;
         }, fail);
+        waitBeforeStart(runtimeState.ready);
     } catch (error) {
         fail(error);
     }

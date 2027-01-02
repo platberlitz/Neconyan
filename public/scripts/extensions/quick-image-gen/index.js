@@ -301,6 +301,7 @@ import * as i18n from "../../i18n.js";
 import { formatInterfaceCount, formatInterfaceSlots, formatLocaleSlots } from "../../localization-format.js";
 import { shownError } from "../../shown-error.js";
 import { uiText } from "../../ui-text.js";
+import { waitBeforeStart } from "../../startup-gate.js";
 import { SCOPED_CAPTIONS, shownStyleName } from "./captions.js";
 import { providerError } from "./lib/provider-error.js";
 import { bindImageInputRefreshEvents, bindImageInputRefreshPage } from "./lib/image-input-refresh.js";
@@ -24395,6 +24396,7 @@ quickImageGenInitializationPromise = new Promise((resolve, reject) => {
     });
 });
 void quickImageGenInitializationPromise.catch(() => {});
+waitBeforeStart(quickImageGenInitializationPromise);
 
 /**
  * A failed init used to leave nothing but a console line, so the drawer simply never

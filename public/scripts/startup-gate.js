@@ -14,6 +14,8 @@ let started = false;
 let holding = false;
 /** @type {HTMLElement | null} */
 let heldControl = null;
+/** @type {Set<Promise<void>>} */
+const unfinishedSetups = new Set();
 
 function releaseHeldControl() {
     const control = heldControl;
@@ -78,6 +80,28 @@ export function holdTapsUntilStarted() {
 
 export function isStarting() {
     return holding && !started;
+}
+
+/**
+ * For an extension whose own set-up goes on after its script has loaded: kept taps also wait
+ * for this promise. A set-up that fails counts as finished.
+ * @param {Promise<unknown>} setup
+ */
+export function waitBeforeStart(setup) {
+    if (started) return;
+    const finished = Promise.resolve(setup).then(() => {}, () => {}).then(() => {
+        unfinishedSetups.delete(finished);
+    });
+    unfinishedSetups.add(finished);
+}
+
+/** Resolves when those set-ups have finished, or after the limit. Waits only while taps are kept. */
+export async function settleBeforeStart(limit = 10_000) {
+    if (!isStarting() || !unfinishedSetups.size) return;
+    let timer;
+    const timeout = new Promise(resolve => { timer = setTimeout(resolve, limit); });
+    await Promise.race([Promise.all(unfinishedSetups), timeout]);
+    clearTimeout(timer);
 }
 
 /**

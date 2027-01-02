@@ -384,7 +384,7 @@ import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
 import { loadStylesheetAsync, initDynamicStyles } from './scripts/dynamic-styles.js';
 import { waitForStartupReadiness } from './scripts/startup-readiness.js';
-import { finishStartup, holdControl, holdTapsUntilStarted, isStarting } from './scripts/startup-gate.js';
+import { finishStartup, holdControl, holdTapsUntilStarted, isStarting, settleBeforeStart } from './scripts/startup-gate.js';
 import { initInputMarkdown } from './scripts/input-md-formatting.js';
 import { AbortReason } from './scripts/util/AbortReason.js';
 import { initSystemPrompts } from './scripts/sysprompt.js';
@@ -1855,6 +1855,7 @@ async function firstLoadInit() {
         void showLanguageChoicePrompt().catch(error => console.warn('Language choice unavailable.', error));
         const { initChatNavigation } = await import('./scripts/chat-navigation.js');
         await initChatNavigation();
+        await settleBeforeStart();
         finishStartup({ replay: !isChatNavigationBlocked() });
         initMewmory();
         window.dispatchEvent(new Event('neconyan:ready'));

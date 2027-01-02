@@ -112,6 +112,28 @@ describe('taps made while extensions are still starting', () => {
         expect(control.attributes.size).toBe(0);
     });
 
+    test('waits for an extension that is still setting itself up, even when that fails', async () => {
+        let finish;
+        let settled = false;
+        gate.holdTapsUntilStarted();
+        gate.waitBeforeStart(new Promise(resolve => { finish = resolve; }));
+        gate.waitBeforeStart(Promise.reject(new Error('set-up failed')));
+        const settling = gate.settleBeforeStart().then(() => { settled = true; });
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(settled).toBe(false);
+        finish();
+        await settling;
+        expect(settled).toBe(true);
+    });
+
+    test('stops waiting for a set-up that never ends, and does not wait when no taps are kept', async () => {
+        gate.waitBeforeStart(new Promise(() => {}));
+        await gate.settleBeforeStart(60_000);
+        gate.holdTapsUntilStarted();
+        await gate.settleBeforeStart(20);
+        expect(gate.isStarting()).toBe(true);
+    });
+
     test('never starts holding after startup ended', () => {
         gate.finishStartup();
         gate.holdTapsUntilStarted();
