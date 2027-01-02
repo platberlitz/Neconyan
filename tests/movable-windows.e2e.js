@@ -117,9 +117,9 @@ test.describe('on a computer', () => {
     test('a narrow docked Notebooks keeps its header buttons whole', async ({ page }) => {
         await openApp(page);
         await openScratchpad(page);
-        await choose(page, '.scratchpad-app', 'right');
+        await choose(page, '.scratchpad-app', 'left');
         await openNotes(page);
-        await choose(page, '#neconyan-notes', 'left');
+        await choose(page, '#neconyan-notes', 'right');
         const clipped = await page.evaluate(() => [...document.querySelectorAll('.notes-header > button')]
             .filter(button => button.getClientRects().length && button.scrollWidth > button.clientWidth + 1)
             .map(button => button.className));
@@ -199,6 +199,9 @@ test.describe('on a computer', () => {
         const chat = await box(page, '#sheld');
         expect(chat[0] + chat[2]).toBe(800);
         expect(await page.locator('#sheld').evaluate(element => window.getComputedStyle(element).contentVisibility)).toBe('visible');
+        const details = await box(page, '#user-settings-block .sb-settings-detail');
+        expect(details[2]).toBeGreaterThan(380);
+        expect(details[0] + details[2]).toBeLessThanOrEqual(1280);
         await choose(page, '#user-settings-block', 'reset');
         expect((await box(page, '#user-settings-block'))[2]).toBe(1036);
     });
@@ -215,6 +218,13 @@ test.describe('on a computer', () => {
 
 test.describe('on a phone', () => {
     test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+    test('windows have no menu for moving them', async ({ page }) => {
+        await openApp(page);
+        await openScratchpad(page);
+        await expect(page.locator('.scratchpad-app')).toBeVisible();
+        await expect(page.locator('.scratchpad-app .neco-window-menu-button')).toBeHidden();
+    });
 
     for (const side of ['left', 'right']) {
         test(`the sidebar opens from the ${side}`, async ({ page }) => {

@@ -531,8 +531,8 @@ export function describeDockWindow(id) {
                     dockParts.get(`strip:${id}`)?.focus({ preventScroll: true });
                 },
             },
-            (floating || loose || side === 'right') && move('left', 'fa-arrow-left', t`Move to left side`),
-            (floating || loose || side === 'left') && move('right', 'fa-arrow-right', t`Move to right side`),
+            (floating || loose || !item.isBeside() || side === 'right') && move('left', 'fa-arrow-left', t`Move to left side`),
+            (floating || loose || !item.isBeside() || side === 'left') && move('right', 'fa-arrow-right', t`Move to right side`),
             !floating && dockStorage.canFloat() && move('float', 'fa-window-restore', t`Float over the chat`),
             (!loose || (!item.page && dockStorage.canFloat())) && {
                 action: 'normal-width',

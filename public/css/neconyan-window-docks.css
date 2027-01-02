@@ -354,6 +354,68 @@ body.neconyan #right-nav-panel .sb-shell-header > .neco-page-menu {
     right: 112px;
 }
 
+/* A docked page is as narrow as a phone, so its lists become rows above the content. */
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-frame {
+    display: flex !important;
+    flex-direction: column;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-nav-wrapper {
+    flex: 0 0 auto;
+    width: 100%;
+    height: auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--neco-border);
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-nav {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 4px;
+    height: auto;
+    padding: 6px 8px;
+    border: 0;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-tab {
+    flex: 0 0 auto;
+    flex-direction: row;
+    gap: 6px;
+    width: auto;
+    padding: 0 12px;
+    white-space: nowrap;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-main {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-nav-column > .sb-settings-tabs-nav {
+    position: static;
+    flex-flow: row wrap;
+}
+
+body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-tab-btn {
+    width: auto;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-header {
+    padding-right: 104px !important;
+}
+
+.neco-window-menu-button[hidden] {
+    display: none !important;
+}
+
 /* Floating over the chat. */
 body.neconyan.neco-docks-on :is([data-neco-dock='float'], .neco-dock-corner):not(#neco#dock) {
     top: var(--dock-top) !important;
