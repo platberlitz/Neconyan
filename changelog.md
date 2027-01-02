@@ -278,6 +278,7 @@
 - **Boxes & Kitties** steps now use the reasoning level saved on your connection, such as **Medium** or **High**, instead of turning reasoning off; **Minimum** no longer fails on models that reject the `minimal` level, because models without a known level list are sent **Low** instead; and the Campaign Builder switch **Let the model think while planning** is gone, with planning steps keeping their longer deadlines.
 - **Boxes & Kitties** and **Kamige™ Maker** no longer lock you out of **Your powers** when the model keeps failing: failed tries don't count towards the limit, the error has a **Retry** button, and a setup that was already stuck opens again.
 - **Time Machine** now clears out leftover snapshot files that an interrupted first run left in your files folder; a file only goes if it's at least a week old, no saved snapshot mentions it, and a snapshot still in your list holds exactly the same content.
+- Saving no longer damages your files when the disk is nearly full. If a save of your settings, a theme, a lorebook or a chat backup doesn't fit, the copy you already had stays as it was and the save is reported as failed.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -594,6 +595,7 @@
 - PR #1436 (2027-01-02) `fix(secrets): refuse a mistyped ID instead of using the active key`
 - PR #1437 (2027-01-02) `fix(generation): send low, not minimal, to unlisted models`
 - PR #1438 (2027-01-02) `fix(boxes-and-kitties): let failed power compiles be retried`
+- PR #1439 (2027-01-02) `fix(storage): keep the old file when a save does not fit on disk`
 - PR #1440 (2027-01-02) `fix(time-machine): delete leftover snapshot files nothing refers to`
 
 ### Local Commits
