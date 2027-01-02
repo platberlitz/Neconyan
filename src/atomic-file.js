@@ -33,7 +33,7 @@ function ignoreUnsupportedOwnership(error) {
 }
 
 function temporaryPathFor(targetPath) {
-    return path.join(path.dirname(targetPath), `.neconyan-write-${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`);
+    return path.join(path.dirname(targetPath), `.neconyan-write-${process.pid}.${crypto.randomUUID()}.tmp`);
 }
 
 /**
