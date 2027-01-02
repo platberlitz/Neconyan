@@ -110,6 +110,7 @@ import {
     this_chid,
 } from '../script.js';
 import { getQueuedChatSaveAbortReason } from './chat-save-guard.js';
+import { mayStartReply } from './startup-gate.js';
 import { getChatBackupSaveOptions } from './chat-backup-sequence.js';
 import { roleplaySaveNotice, unconfirmedReplyNotice } from './roleplay-reply-notice.js';
 import { clearSaveFailureNotice, groupChatSaveNoticeKey } from './save-failure-notices.js';
@@ -1807,6 +1808,13 @@ async function _save(job) {
 
 // Group chats
 async function regenerateGroup() {
+    if (is_group_generating) return;
+    // The replies below are deleted first, so wait for extensions that are still loading before that.
+    const allowed = mayStartReply(() => `${selected_group}/${getCurrentChatId()}`);
+    if (allowed !== true && !await allowed) {
+        if (!is_group_generating) setSendButtonState(false);
+        return;
+    }
     if (is_group_generating) return;
     let generationId = getLastMessageGenerationId();
 

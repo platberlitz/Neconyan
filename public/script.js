@@ -384,7 +384,7 @@ import { DragAndDropHandler } from './scripts/dragdrop.js';
 import { INTERACTABLE_CONTROL_CLASS, initKeyboard } from './scripts/keyboard.js';
 import { loadStylesheetAsync, initDynamicStyles } from './scripts/dynamic-styles.js';
 import { waitForStartupReadiness } from './scripts/startup-readiness.js';
-import { finishStartup, holdSend, holdTapsUntilStarted, settleBeforeStart } from './scripts/startup-gate.js';
+import { finishStartup, holdSend, holdTapsUntilStarted, mayStartReply, settleBeforeStart } from './scripts/startup-gate.js';
 import { initStartupWaitingNotice } from './scripts/startup-waiting-notice.js';
 import { initInputMarkdown } from './scripts/input-md-formatting.js';
 import { AbortReason } from './scripts/util/AbortReason.js';
@@ -6241,7 +6241,7 @@ async function drawCaughtUpMessages() {
  * Send the message currently typed into the chat box.
  */
 export async function sendTextareaMessage() {
-    if (holdSend('send_but', 'send_textarea', () => `${selected_group ?? this_chid}/${getCurrentChatId()}`)) return;
+    if (holdSend('send_but', 'send_textarea', getReplyPlace)) return;
     if (isExecutingCommandsFromChatInput) return;
     const textareaText = String($('#send_textarea').val());
     if (isSlashCommandText(textareaText)) {
@@ -10597,7 +10597,23 @@ function consumePendingUserMessageExtra(message) {
     pendingUserMessageExtra = null;
 }
 
-export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null, validateStoryRoute = null, storySwipe = false, getStoryControls = null, storyRetryPrefix = null } = {}, dryRun = false) {
+/** Identifies the open chat, so a message or reply that waited cannot end up in another one. */
+function getReplyPlace() {
+    return `${selected_group ?? this_chid}/${getCurrentChatId()}`;
+}
+
+export async function Generate(type, { automatic_trigger, force_name2, quiet_prompt, quietToLoud, skipWIAN, force_chid, signal, quietImage, quietName, jsonSchema = null, depth = 0, suppressUserMessage = false, cacheScope = null, preserveLastMessage = false, companionHistoryTarget = null, suppressAutoContinue = false, maxOutputTokens = 0, responseLength = null, preserveReasoningBudget = false, skipNativeRoleplay, preparedNativeRoleplay = null, mewmoryCatchUpOverride, connectionProfileId = null, presetName = null, connectionRole = null, temperature = null, validateStoryRoute = null, storySwipe = false, getStoryControls = null, storyRetryPrefix = null, replyAllowed = false } = {}, dryRun = false) {
+    // Every reply passes here. Nothing has been read or changed yet, so it can wait for extensions that are
+    // still loading. Background requests, tool passes and members of a running group turn do not wait.
+    if (!(replyAllowed || dryRun || depth || type === 'quiet' || is_group_generating || isChatNavigationBlocked())) {
+        const allowed = mayStartReply(getReplyPlace, { signal, automatic: Boolean(automatic_trigger) });
+        if (allowed !== true && !await allowed) {
+            if (!activeGenerationRun && !activeRoleplayJob && !is_group_generating) {
+                unblockGeneration(type, { emitGenerationEnded: false, force: true });
+            }
+            return;
+        }
+    }
     if (storyRetryPrefix) {
         validateStoryRoute();
         if (type !== 'continue' || !suppressUserMessage || !skipNativeRoleplay || selected_group
@@ -21680,6 +21696,20 @@ function formatSwipeCounter(current, total) {
 }
 
 /**
+ * Whether this swipe asks for a new reply instead of showing one that is already there.
+ * @param {number} mesId
+ * @param {string} direction
+ * @param {{ source?: string, repeated?: boolean, forceSwipeId?: number }} options
+ */
+function willSwipeGenerate(mesId, direction, { source, repeated, forceSwipeId }) {
+    const message = chat[mesId];
+    // A held key stops at the last version.
+    if (!message || (repeated && source === SWIPE_SOURCE.KEYBOARD) || direction !== SWIPE_DIRECTION.RIGHT || [SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK].includes(source)) return false;
+    const target = forceSwipeId ?? (message.swipe_id ?? 0) + 1;
+    return target >= (message.swipes?.length || 1) && getOverswipeBehavior(mesId, message) === OVERSWIPE_BEHAVIOR.REGENERATE;
+}
+
+/**
  * Handles the swipe event.
  * @param {SwipeEvent} event Event.
  * @param {SWIPE_DIRECTION} direction The direction to swipe.
@@ -21733,7 +21763,8 @@ export async function swipe(event, direction, { source, repeated, message = chat
         }
         generationOptions = { ...generationOptions, skipNativeRoleplay: true, validateStoryRoute: generationOptions.validateBrowserSwipe };
     }
-    if ([SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SLASH_COMMAND, SWIPE_SOURCE.SWIPE_PICKER].includes(source)) {
+    const bypassesChecks = [SWIPE_SOURCE.DELETE, SWIPE_SOURCE.BACK, SWIPE_SOURCE.AUTO_SWIPE, SWIPE_SOURCE.SLASH_COMMAND, SWIPE_SOURCE.SWIPE_PICKER].includes(source);
+    if (bypassesChecks) {
         console.info(`The ${direction} swipe source on message #${mesId} is ${source}, Most checks have been bypassed. `);
     } else {
         // Neconyan: a switch refused while a reply is being written says why. Generate() hides the swipe
@@ -21751,6 +21782,15 @@ export async function swipe(event, direction, { source, repeated, message = chat
             console.info(`Message #${mesId} cannot be swiped. ${message}`);
             return;
         }
+    }
+
+    // A swipe past the last version writes a new one. The saved versions stay untouched while it waits.
+    if (willSwipeGenerate(mesId, direction, { source, repeated, forceSwipeId })) {
+        const target = chat[mesId];
+        const allowed = mayStartReply(getReplyPlace, { signal: generationOptions?.signal });
+        if (allowed !== true && (!await allowed || chat[mesId] !== target || (!bypassesChecks && (isGenerating() || !isSwipingAllowed()))
+            || !willSwipeGenerate(mesId, direction, { source, repeated, forceSwipeId }))) return;
+        generationOptions = { ...generationOptions, replyAllowed: true };
     }
 
     // Cancel pending save to prevent accidental swipe_id overwrites.

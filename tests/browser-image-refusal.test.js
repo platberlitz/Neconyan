@@ -130,6 +130,7 @@ describe('browser image refusal notice', () => {
     const host = (Generate, reported) => ({
         isExecutingCommandsFromChatInput: false,
         holdSend: () => false,
+        getReplyPlace: () => '',
         $: () => ({ val: () => '' }),
         isSlashCommandText: () => false,
         processCommands: jest.fn(),

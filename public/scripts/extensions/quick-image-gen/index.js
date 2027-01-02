@@ -24396,7 +24396,7 @@ quickImageGenInitializationPromise = new Promise((resolve, reject) => {
     });
 });
 void quickImageGenInitializationPromise.catch(() => {});
-waitBeforeStart(quickImageGenInitializationPromise, "Quick Image Gen");
+waitBeforeStart(quickImageGenInitializationPromise, "Quick Image Gen", { folder: "/extensions/quick-image-gen/" });
 
 /**
  * A failed init used to leave nothing but a console line, so the drawer simply never

@@ -813,6 +813,8 @@ async function callExtensionHook(name, hookName) {
 
         if (result === HOOK_RESULT.TIMEOUT) {
             console.warn(`callExtensionHook: Hook "${hookName}" for extension "${name}" timed out after ${HOOK_TIMEOUT}ms`);
+            // Startup goes on, but a message or reply still waits for what the hook is setting up.
+            if (hookName === 'activate') waitBeforeStart(hookCallResult, manifest.display_name || name, { late: true, folder: `/extensions/${name}/` });
         } else {
             console.debug(`callExtensionHook: Hook "${hookName}" completed for extension "${name}"`);
         }
@@ -1236,7 +1238,7 @@ async function activateExtensions() {
             showExtensionLoadErrors();
             await announceOpenChat(chatListeners);
         });
-        waitBeforeStart(arrival, displayName, { late: true });
+        waitBeforeStart(arrival, displayName, { late: true, folder: `/extensions/${name}/` });
     }
     showExtensionLoadErrors();
 }

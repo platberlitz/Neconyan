@@ -11,6 +11,7 @@ import { limitGenerationProse, isGenerationLengthFinish } from '../public/script
 import { appliedRequestTemperature, normalizeRequestTemperature } from '../public/scripts/generation-temperature.js';
 import { buildAssistantKnowledge, getAssistantKnowledgeBudget } from '../public/scripts/neconyan-assistant-knowledge.js';
 import { isChatNavigationBlocked } from '../public/scripts/chat-navigation-flight.js';
+import { mayStartReply } from '../public/scripts/startup-gate.js';
 import { getPendingChatNameCommit } from '../public/scripts/chat-label.js';
 import { readableBackendError } from '../public/scripts/text-backend-failures.js';
 import { isSlashCommandText } from '../public/scripts/slash-commands/SlashCommandRuntimeUtils.js';
@@ -86,6 +87,7 @@ function createHost({ agentsExtension = false } = {}) {
     const context = vm.createContext({
         ...generationOutcome,
         isChatNavigationBlocked, isSlashCommandText,
+        mayStartReply, getReplyPlace: () => '',
         isChatScrolledNearBottom: () => true,
         getPendingChatNameCommit,
         captureRecoveryAnchor, releaseGenerationContext: jest.fn(), scheduleHeldGenerationRecovery: jest.fn(),

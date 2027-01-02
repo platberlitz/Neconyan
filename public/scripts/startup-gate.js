@@ -12,9 +12,16 @@ const WAITING_ATTRIBUTE = 'data-startup-waiting';
 
 let started = false;
 let holding = false;
-/** @type {{ control: HTMLElement, send?: { inputId: string, getPlace: () => string, place: string } } | null} */
+/**
+ * The one thing that is waiting: a control to press, a message to send or a reply to start.
+ * @typedef {object} Held
+ * @property {HTMLElement} [control]
+ * @property {{ inputId: string, getPlace: () => string, place: string }} [send]
+ * @property {{ resolve: (allowed: boolean) => void, getPlace: () => string, place: string, setups: Promise<void>[] }} [reply]
+ */
+/** @type {Held | null} */
 let held = null;
-/** @type {Map<Promise<void>, { name: string, late: boolean }>} */
+/** @type {Map<Promise<void>, { name: string, late: boolean, folder: string }>} */
 const unfinishedSetups = new Map();
 let sendAnyway = false;
 let showWaiting = () => {};
@@ -23,15 +30,20 @@ let showWaiting = () => {};
 const unfinishedNames = () => [...new Set([...unfinishedSetups.values()].map(setup => setup.name).filter(Boolean))];
 
 function announce() {
-    showWaiting(held && { send: Boolean(held.send), started, names: unfinishedNames() });
+    showWaiting(held && { send: Boolean(held.send), reply: Boolean(held.reply), started, names: unfinishedNames() });
 }
 
-/** @param {{ control: HTMLElement, send?: { inputId: string, getPlace: () => string, place: string } }} next */
+/** Whether the message or reply that is kept still has something to wait for. */
+function mustStillWait() {
+    return held?.reply ? held.reply.setups.some(setup => unfinishedSetups.has(setup)) : unfinishedSetups.size > 0;
+}
+
+/** @param {Held} next */
 function hold(next) {
     release();
     held = next;
-    next.control.setAttribute(WAITING_ATTRIBUTE, 'true');
-    next.control.setAttribute('aria-busy', 'true');
+    next.control?.setAttribute(WAITING_ATTRIBUTE, 'true');
+    next.control?.setAttribute('aria-busy', 'true');
     if (next.send) window.addEventListener('input', forgetEditedSend, { capture: true });
     announce();
 }
@@ -40,16 +52,19 @@ function release() {
     const last = held;
     if (!last) return null;
     held = null;
-    last.control.removeAttribute(WAITING_ATTRIBUTE);
-    last.control.removeAttribute('aria-busy');
+    last.control?.removeAttribute(WAITING_ATTRIBUTE);
+    last.control?.removeAttribute('aria-busy');
+    last.reply?.resolve(false);
     if (last.send) window.removeEventListener('input', forgetEditedSend, { capture: true });
     announce();
     return last;
 }
 
 function pressHeld() {
+    // A promise keeps its first answer, so the release below does not take this one back.
+    held?.reply?.resolve(held.reply.getPlace() === held.reply.place);
     const last = release();
-    if (!last?.control.isConnected) return;
+    if (!last?.control?.isConnected) return;
     // A message kept in one chat must not go out in another.
     if (last.send && last.send.getPlace() !== last.send.place) return;
     last.control.click();
@@ -116,14 +131,43 @@ export function holdSend(buttonId, inputId, getPlace) {
     return true;
 }
 
-/** Sends the kept message without the extensions that are still loading. */
+/**
+ * Asks whether a reply may start now. Call it before anything in the chat is changed, because
+ * the chat has to stay as it is while the reply waits for extensions that are still loading.
+ * @param {() => string} getPlace Identifies the chat the reply belongs to
+ * @param {{ signal?: AbortSignal, automatic?: boolean }} [options] automatic when no person asked for it, so it
+ * never takes the place of something a person is waiting for
+ * @returns {true | Promise<boolean>} false when the reply was given up
+ */
+export function mayStartReply(getPlace, { signal, automatic = false } = {}) {
+    if (sendAnyway || !unfinishedSetups.size) return true;
+    // An extension that asks for a reply during its own set-up must not wait for itself.
+    const caller = String(new Error().stack);
+    const setups = [...unfinishedSetups].filter(([, { folder }]) => !folder || !caller.includes(folder)).map(([setup]) => setup);
+    if (!setups.length) return true;
+    if (signal?.aborted || (automatic && held)) return Promise.resolve(false);
+    return new Promise(resolve => {
+        const reply = { resolve, getPlace, place: getPlace(), setups };
+        signal?.addEventListener('abort', () => {
+            if (held?.reply === reply) release();
+        }, { once: true });
+        hold({ reply });
+    });
+}
+
+/** Goes on with the kept message or reply without the extensions that are still loading. */
 export function sendHeldNow() {
     if (!started) return;
     sendAnyway = true;
-    if (held?.send) pressHeld();
+    if (held?.send || held?.reply) pressHeld();
 }
 
-/** @param {(waiting: { send: boolean, started: boolean, names: string[] } | null) => void} show */
+/** Gives up the kept reply. The chat was not changed for it. */
+export function cancelHeldReply() {
+    if (held?.reply) release();
+}
+
+/** @param {(waiting: { send: boolean, reply: boolean, started: boolean, names: string[] } | null) => void} show */
 export function onStartupWaiting(show) {
     showWaiting = show;
 }
@@ -146,17 +190,18 @@ export function isStarting() {
  * also wait for this promise. A set-up that fails counts as finished.
  * @param {Promise<unknown>} setup
  * @param {string} [name] Shown to a person who is waiting for it
- * @param {{ late?: boolean }} [options] late when startup already goes on without it, so only messages wait
+ * @param {{ late?: boolean, folder?: string }} [options] late when startup already goes on without it, so only
+ * messages and replies wait. folder is the extension's path, which tells its own requests from a person's.
  */
-export function waitBeforeStart(setup, name = '', { late = false } = {}) {
+export function waitBeforeStart(setup, name = '', { late = false, folder = '' } = {}) {
     sendAnyway = false;
     const finished = Promise.resolve(setup).then(() => {}, () => {}).then(() => {
         unfinishedSetups.delete(finished);
-        if (!started || !held?.send) return;
-        if (unfinishedSetups.size) announce();
+        if (!started || !(held?.send || held?.reply)) return;
+        if (mustStillWait()) announce();
         else pressHeld();
     });
-    unfinishedSetups.set(finished, { name, late });
+    unfinishedSetups.set(finished, { name, late, folder });
 }
 
 /** Resolves when those set-ups have finished, or after the limit. Waits only while taps are kept. */
@@ -181,6 +226,6 @@ export function finishStartup({ replay = true } = {}) {
         window.removeEventListener(type, listener, { capture: true });
     }
     if (!replay) release();
-    else if (held?.send && unfinishedSetups.size) announce();
+    else if ((held?.send || held?.reply) && mustStillWait()) announce();
     else pressHeld();
 }

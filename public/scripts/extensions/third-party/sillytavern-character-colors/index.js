@@ -22,7 +22,7 @@ if (globalThis[RUNTIME_GUARD_KEY]?.initializing || globalThis[RUNTIME_GUARD_KEY]
             runtimeState.initialized = true;
         }, fail);
         // Its panel, prompt and chat observers follow shortly after its data.
-        waitBeforeStart(runtimeState.ready.then(() => runtimeState.panelReady), 'Dialogue Colors');
+        waitBeforeStart(runtimeState.ready.then(() => runtimeState.panelReady), 'Dialogue Colors', { folder: '/sillytavern-character-colors/' });
     } catch (error) {
         fail(error);
     }

@@ -1,3 +1,4 @@
+/* global globalThis */
 import { getChatProtocolSource, normalizeCustomApiFormat, resolveChatProtocolSource } from '../public/scripts/custom-api-format.js';
 import { createHash } from 'node:crypto';
 import { canonicalPromptMedia, createPromptMediaContext, promptImageCopyDescriptor, promptMediaText, selectPromptMedia } from '../public/scripts/prompt-media-policy.js';
@@ -29,6 +30,7 @@ import { OVERSWIPE_BEHAVIOR, SWIPE_DIRECTION, SWIPE_SOURCE, SWIPE_STATE } from '
 import { buildAssistantKnowledge, getAssistantKnowledgeBudget } from '../public/scripts/neconyan-assistant-knowledge.js';
 import { combineRoleplayTextPrompt } from '../public/scripts/roleplay-text-format.js';
 import { isChatNavigationBlocked } from '../public/scripts/chat-navigation-flight.js';
+import { finishStartup, mayStartReply, waitBeforeStart } from '../public/scripts/startup-gate.js';
 import { getPendingChatNameCommit } from '../public/scripts/chat-label.js';
 import { isSlashCommandText } from '../public/scripts/slash-commands/SlashCommandRuntimeUtils.js';
 import { collectGenerationStream } from '../public/scripts/generation-stream-result.js';
@@ -83,6 +85,7 @@ function makeRuntime({ api = 'openai', model = 'gpt-4o', stream = false, buffer 
         setCardScriptMessageStreaming: jest.fn(),
         scheduleCardScriptReconcile: jest.fn(),
         isChatNavigationBlocked,
+        mayStartReply, getReplyPlace: () => '',
         getPendingChatNameCommit,
         combineRoleplayTextPrompt, formatPromptReasoning,
         // This harness runs the host generation flow without the Neconyan server
@@ -1103,7 +1106,7 @@ describe('owned host generation flow', () => {
         expect(context.power_user.auto_continue.enabled).toBe(true);
     });
 
-    test('the context swipe entry point forwards retry controls into the real successor request', async () => {
+    test.each([false, true])('the context swipe entry point forwards retry controls into the real successor request (waits for an extension: %s)', async waits => {
         const { context, requests, textarea, eventSource } = makeRuntime({ composer: '/echo untouched' });
         const messageDom = { 0: { scrollHeight: 100 }, length: 1 };
         for (const method of ['children', 'filter', 'find', 'css', 'animate', 'html', 'text']) messageDom[method] = () => messageDom;
@@ -1120,14 +1123,33 @@ describe('owned host generation flow', () => {
             clamp: (value, min, max) => Math.min(max, Math.max(min, value)),
         });
         context.document.body = { dataset: {} };
-        load(context, 'script.js', ['swipe', 'syncSwipeToMes']);
+        load(context, 'script.js', ['willSwipeGenerate', 'swipe', 'syncSwipeToMes']);
         // getContext exposes this same function as swipe.to, not the legacy right wrapper.
         const contextSwipe = { to: context.swipe };
         const controls = { suppressUserMessage: true, suppressAutoContinue: true, maxOutputTokens: 2 };
         const starts = [];
         eventSource.on(event_types.GENERATION_STARTED, (type, options) => starts.push({ type, options }));
         context.reply = 'abcdefgh-overrun';
-        await contextSwipe.to(null, 'right', { source: SWIPE_SOURCE.SLASH_COMMAND, forceDuration: 0, generationOptions: controls });
+        let arrive;
+        if (waits) {
+            globalThis.window = { removeEventListener() {} };
+            finishStartup();
+            delete globalThis.window;
+            waitBeforeStart(new Promise(resolve => { arrive = resolve; }), 'Slow');
+        }
+        const saved = structuredClone(context.chat[0]);
+        const swiped = contextSwipe.to(null, 'right', { source: SWIPE_SOURCE.SLASH_COMMAND, forceDuration: 0, generationOptions: controls });
+        const whileWaiting = { message: saved, saveCancelled: 0, requests: 0 };
+        const seen = structuredClone(whileWaiting);
+        if (waits) {
+            await new Promise(resolve => setTimeout(resolve, 20));
+            seen.message = structuredClone(context.chat[0]);
+            seen.saveCancelled = context.cancelDebouncedChatSave.mock.calls.length;
+            seen.requests = requests.length;
+            arrive();
+        }
+        expect(seen).toEqual(whileWaiting);
+        await swiped;
         expect(requests).toHaveLength(1);
         expect(requests[0].body.max_tokens).toBe(2);
         expect(starts).toEqual([{ type: 'swipe', options: expect.objectContaining(controls) }]);
@@ -1768,7 +1790,7 @@ describe('the Story swipe entry point preserves the selected version during admi
                 return { name: 'story.swipe' };
             }),
         });
-        load(context, 'script.js', ['swipe', 'storySwipeBlockReason']);
+        load(context, 'script.js', ['willSwipeGenerate', 'swipe', 'storySwipeBlockReason']);
         await expect(context.swipe(null, 'right', { message, generationOptions: { storySwipe: true, connectionProfileId: 'bound' } })).rejects.toThrow();
         expect(message).toEqual(original);
         expect(context.cancelDebouncedChatSave).not.toHaveBeenCalled();

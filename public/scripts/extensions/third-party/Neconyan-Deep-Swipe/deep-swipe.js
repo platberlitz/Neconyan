@@ -15,6 +15,7 @@ import { syncReasoningFromSwipeInfo, error, isValidMessageId } from './utils.js'
 import { updateMessageSwipeUI } from './ui.js';
 import { isImageInputIssue } from '../../../prompt-media-policy.js';
 import { uiText } from '../../../ui-text.js';
+import { mayStartReply } from '../../../startup-gate.js';
 
 /**
  * Ask the server to add one unselected swipe to the chosen message, if a
@@ -192,6 +193,10 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
         toastr.warning('Set an impersonation prompt in the Deep Swipe settings first, so it can write swipes for your messages.', 'Deep Swipe');
         return;
     }
+
+    // Neconyan: the chat is shortened below, so wait for extensions that are still loading before that.
+    const allowed = mayStartReply(() => String(getContext().chatId));
+    if (allowed !== true && (!await allowed || chat[messageId] !== message)) return;
 
     // Track if this is a Deep Swipe generation (for cleanup on stop)
     // Set to true at generation start so cleanup runs for ANY stop (overlay button or SillyTavern stop)
@@ -551,6 +556,7 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
             // Generate with truncated context
             await Generate('normal', {
                 automatic_trigger: true,
+                replyAllowed: true,
             });
         } else {
             // ASSISTANT MESSAGE: Truncate chat to just before target
@@ -583,6 +589,7 @@ export async function generateMessageSwipe(message, messageId, context, isUserMe
             // Generate with truncated context (only sees messages before target)
             await Generate('normal', {
                 automatic_trigger: true,
+                replyAllowed: true,
             });
         }
 

@@ -14,6 +14,7 @@ import { isLowMemoryModeActive, subscribeLowMemoryState } from '../low-memory-mo
 import { user_avatar } from '../personas.js';
 import { updateMessageTokenCounts } from '../message-token-counts.js';
 import { prefersReducedUiMotion, revealUi } from '../ui-motion.js';
+import { mayStartReply } from '../startup-gate.js';
 import { getCurrentUserHandle } from '../user.js';
 import { conversationImageOrigin } from '../prompt-media-policy.js';
 import { timestampToMoment } from '../utils.js';
@@ -1770,7 +1771,17 @@ async function loadConversationSpeakerCard(avatar, account) {
     if (!card || card.shallow) throw new Error('The character card could not be reloaded.');
 }
 
+function getConversationPlace() {
+    const avatar = getCurrentCharAvatar();
+    if (!avatar) return '';
+    const groupId = getConversationGroupIdForAvatar(avatar);
+    const branchId = getConversationThreadStore(avatar, { create: false, groupId, personaId: getConversationPersonaId() })?.activeBranchId;
+    return [avatar, groupId, branchId].join('/');
+}
+
 export async function regenerateConversationMessage(messageId) {
+    const allowed = mayStartReply(getConversationPlace);
+    if (allowed !== true && !await allowed) return;
     const context = getConversationMessageById(messageId);
     if (!context || ['user', 'system'].includes(context.message.role || '')) {
         return;

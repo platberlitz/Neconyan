@@ -152,13 +152,13 @@ describe('taps made while extensions are still starting', () => {
         gate.onStartupWaiting(shown);
         gate.holdTapsUntilStarted();
         expect(keepMessage()).toBe(true);
-        expect(shown).toHaveBeenLastCalledWith({ send: true, started: false, names: [] });
+        expect(shown).toHaveBeenLastCalledWith({ send: true, reply: false, started: false, names: [] });
         gate.waitBeforeStart(new Promise(resolve => { arrive = resolve; }), 'Late Hook', { late: true });
         await gate.settleBeforeStart(60_000);
         gate.finishStartup();
         expect(sendButton.click).not.toHaveBeenCalled();
         expect(sendButton.attributes.get('data-startup-waiting')).toBe('true');
-        expect(shown).toHaveBeenLastCalledWith({ send: true, started: true, names: ['Late Hook'] });
+        expect(shown).toHaveBeenLastCalledWith({ send: true, reply: false, started: true, names: ['Late Hook'] });
         expect(keepMessage()).toBe(true);
         arrive();
         await settle();
@@ -205,5 +205,98 @@ describe('taps made while extensions are still starting', () => {
         arrive();
         await settle();
         expect(sendButton.click).not.toHaveBeenCalled();
+    });
+
+    describe('a reply asked for while an extension is still loading', () => {
+        let arrive;
+        let place;
+        const ask = options => {
+            const answers = [];
+            const asked = gate.mayStartReply(() => place, options);
+            if (asked === true) answers.push('at once');
+            else void asked.then(answer => answers.push(answer));
+            return answers;
+        };
+        const loadSlowly = options => gate.waitBeforeStart(new Promise(resolve => { arrive = resolve; }), 'Slow', options);
+
+        beforeEach(() => {
+            place = 'chat A';
+            gate.finishStartup();
+        });
+
+        test('starts at once when nothing is loading', () => {
+            const shown = jest.fn();
+            gate.onStartupWaiting(shown);
+            expect(ask()).toEqual(['at once']);
+            expect(shown).not.toHaveBeenCalled();
+        });
+
+        test('waits, shows what it waits for and starts once', async () => {
+            const shown = jest.fn();
+            gate.onStartupWaiting(shown);
+            loadSlowly();
+            const answers = ask();
+            await settle();
+            expect(answers).toEqual([]);
+            expect(shown).toHaveBeenLastCalledWith({ send: false, reply: true, started: true, names: ['Slow'] });
+            arrive();
+            await settle();
+            expect(answers).toEqual([true]);
+            expect(shown).toHaveBeenLastCalledWith(null);
+        });
+
+        test('starts only once when the person does not wait and the extension then arrives', async () => {
+            loadSlowly();
+            const answers = ask();
+            gate.sendHeldNow();
+            await settle();
+            arrive();
+            await settle();
+            expect(answers).toEqual([true]);
+            expect(sendButton.click).not.toHaveBeenCalled();
+        });
+
+        test('a message sent anyway is not sent again when the extension arrives', async () => {
+            loadSlowly();
+            expect(keepMessage()).toBe(true);
+            gate.sendHeldNow();
+            expect(keepMessage()).toBe(false);
+            arrive();
+            await settle();
+            expect(sendButton.click).toHaveBeenCalledTimes(1);
+        });
+
+        test('is given up when cancelled, stopped, replaced or in another chat', async () => {
+            loadSlowly();
+            const cancelled = ask();
+            gate.cancelHeldReply();
+            const stop = new AbortController();
+            const stopped = ask({ signal: stop.signal });
+            stop.abort();
+            const replaced = ask();
+            const moved = ask();
+            place = 'chat B';
+            arrive();
+            await settle();
+            expect([cancelled, stopped, replaced, moved]).toEqual([[false], [false], [false], [false]]);
+        });
+
+        test('an automatic reply never replaces a message that is kept', async () => {
+            loadSlowly();
+            keepMessage();
+            const answers = ask({ automatic: true });
+            await settle();
+            expect(answers).toEqual([false]);
+            arrive();
+            await settle();
+            expect(sendButton.click).toHaveBeenCalledTimes(1);
+        });
+
+        test('an extension does not wait for its own set-up', async () => {
+            // This file stands in for the extension, because its path is in the caller's stack.
+            loadSlowly({ folder: 'startup-gate.test.js' });
+            expect(ask()).toEqual(['at once']);
+            arrive();
+        });
     });
 });

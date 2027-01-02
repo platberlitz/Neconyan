@@ -2,7 +2,7 @@ import { promptAttachmentHash } from '../prompt-media-client.js';
 import { conversationImageOrigin, imageInputIssueDetail, isImageInputIssue } from '../prompt-media-policy.js';
 import { getRequestHeaders, is_send_press } from '../../script.js';
 import { isChatNavigationBlocked } from '../chat-navigation-flight.js';
-import { holdSend } from '../startup-gate.js';
+import { holdSend, mayStartReply } from '../startup-gate.js';
 import { t, translate } from '../i18n.js';
 import { formatLocaleSlots } from '../localization-format.js';
 import { shownError } from '../shown-error.js';
@@ -484,6 +484,8 @@ export async function submitAcceptedReply({ avatar, branchId, groupId, personaId
     if (conversationState.conversationUploadActive) {
         return;
     }
+    const allowed = mayStartReply(getConversationPlace);
+    if (allowed !== true && (!await allowed || conversationState.conversationUploadActive || getCurrentUserHandle() !== account)) return;
     const branch = getBranchRecord(avatar, branchId, { groupId, personaId });
     if (!branch) {
         return;
