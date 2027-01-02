@@ -1,1 +1,0 @@
-**Boxes & Kitties** and **Kamige™ Maker** no longer lock you out of **Your powers** when the model keeps failing: failed tries don't count towards the limit, the error has a **Retry** button, and a setup that was already stuck opens again.
