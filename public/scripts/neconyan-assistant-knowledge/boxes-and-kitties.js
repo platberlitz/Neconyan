@@ -611,15 +611,16 @@ export default [
     },
     {
         id: 'bk.builder-thinking',
-        title: 'Boxes & Kitties: Let the model think while planning',
-        keys: ['Let the model think while planning', 'think while planning', 'thinking in the campaign builder', 'builder reasoning', 'The reply held only reasoning and no text', 'slow campaign builder'],
+        title: 'Boxes & Kitties: reasoning level and planning steps',
+        keys: ['reasoning level work in Boxes & Kitties', 'reasoning level in Boxes & Kitties', 'saved reasoning effort Boxes & Kitties', 'thinking level connection profile Boxes & Kitties', 'builder reasoning', 'The reply held only reasoning and no text', 'slow campaign builder'],
         sources: [
             bk + 'builder/models.js',
             bk + 'builder/brief.js',
+            'src/boxes-and-kitties/builder/plan.js',
             bk + 'components/models-profiles.js',
         ],
-        anchors: ['Let the model think while planning'],
-        content: 'Let the model think while planning is off by default. Every Boxes & Kitties step follows the thinking level set on each connection profile, including Minimum, Medium and High, with no override from the game. Turned on, this switch gives the planning steps (the questions, the chapters and truth of the campaign, and the check) longer to answer, and can cost more if your provider charges for thinking. The number of requests is shown before you start. If a step fails with \'The reply held only reasoning and no text\', the model spent its whole reply thinking: raise that connection profile\'s output limit, lower its thinking level, then write the part again. Simple Mode hides the switch.',
+        anchors: ['The reply held only reasoning and no text. Raise this profile\\\'s output limit, or lower its thinking level.'],
+        content: 'Every Boxes & Kitties step uses the thinking level set on its connection profile or active connection, including Minimum, Medium and High; the game adds no override of its own. The planning steps (the questions, the chapters and truth of the campaign, the scenes in a kamige, and the check) get longer deadlines because they reason more. If a step fails with \'The reply held only reasoning and no text\', the model spent its whole reply thinking: raise that connection profile\'s output limit or lower its thinking level, then write the part again.',
     },
     {
         id: 'bk.builder-questions',

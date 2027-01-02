@@ -1,14 +1,12 @@
 // Who writes a build (plan 1.4): one model for every builder job or one per
-// job, and 'Let the model think while planning'. Saved once for the account,
-// so this sheet, Fine-tuning and Models & global settings always agree.
+// job. Saved once for the account, so this sheet, Fine-tuning and
+// Models & global settings always agree.
 
 import { button, h } from '../ui.js';
 import { MERGE_NOTE, fillProfileSelect, usesSingleMessage } from '../components/storyteller.js';
 import { putSettingsPatch, settingsFailure } from '../components/settings-patch.js';
 
 const JOBS = [['questions', 'Questions and planning'], ['world', 'World and places'], ['cast', 'Cast and factions'], ['plot', 'Chapters and endings'], ['opening', 'Opening scene'], ['review', 'Checking']];
-const THINK_LABEL = 'Let the model think while planning';
-const THINK_HINT = 'Gives the questions, the chapters and the check longer. Every step follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.';
 const valueOf = choice => (choice?.kind === 'profile' ? `profile:${choice.profileId}` : choice?.kind || '');
 const choiceOf = value => (!value ? null : value.startsWith('profile:') ? { kind: 'profile', profileId: value.slice(8) } : { kind: value });
 export const isSimple = () => Boolean(globalThis.document?.documentElement?.classList?.contains('neconyan-simple-mode'));
@@ -71,8 +69,6 @@ export function modelChoice({ api, link, id = 'bk-bld-models', onFallbacks = nul
     const modes = [['one', 'One model'], ['several', 'Several models']].map(([mode, text]) => h('button', { type: 'button', class: 'bk-studio-segment', dataset: { bkBuilderMode: mode }, text, onclick: () => void save({ mode }) }));
     const segments = h('div', { class: 'bk-studio-segments', role: 'group', 'aria-label': 'One model or several' }, modes);
     const merge = hint(MERGE_NOTE);
-    const think = h('input', { type: 'checkbox', id: `${id}-think`, dataset: { bkBuilderThink: '' }, onchange: () => void save({ thinking: think.checked }) });
-    const thinkRow = h('div', { class: 'bk-field' }, [h('label', { class: 'bk-check', for: think.id }, [think, h('span', { text: THINK_LABEL })]), hint(extra.think || THINK_HINT)]);
     const element = h('div', { class: 'bk-bld-models', style: 'display: grid; gap: 0.75rem; min-width: 0', dataset: { bkBuilderModels: '' } }, [
         segments,
         primary.row,
@@ -80,7 +76,6 @@ export function modelChoice({ api, link, id = 'bk-bld-models', onFallbacks = nul
         merge,
         hint('Fallbacks are the ones set in Models & global settings.'),
         onFallbacks ? button('Fallbacks', { iconName: 'fa-sliders', className: 'bk-bld-fallbacks', onclick: () => onFallbacks() }) : null,
-        thinkRow,
         status,
     ].filter(Boolean));
 
@@ -95,10 +90,9 @@ export function modelChoice({ api, link, id = 'bk-bld-models', onFallbacks = nul
             job.row.hidden = !several;
         }
         for (const node of modes) node.setAttribute('aria-pressed', String(node.dataset.bkBuilderMode === (several ? 'several' : 'one')));
-        segments.hidden = thinkRow.hidden = simple;
-        think.checked = builder.thinking === true;
+        segments.hidden = simple;
         merge.hidden = ![builder.primary, ...(several ? jobs.map(job => builder.steps?.[job.key]) : [])].some(choice => usesSingleMessage(valueOf(choice), settings.storyteller));
-        for (const control of [...modes, think, primary.select, ...jobs.map(job => job.select)]) control.disabled = busy;
+        for (const control of [...modes, primary.select, ...jobs.map(job => job.select)]) control.disabled = busy;
     }
     draw();
     return { element, draw };

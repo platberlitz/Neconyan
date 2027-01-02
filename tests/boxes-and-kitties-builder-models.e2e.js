@@ -4,10 +4,10 @@ import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, layoutProblems, openAccount, openBuilderTab, openMode, press, screenshot, settle } from './boxes-and-kitties-e2e-helpers.js';
 
 // Who writes a campaign build (milestone M5): 'Written by' with 'Change' on the Brief tab, the
-// sheet with 'One model' and 'Several models', 'Let the model think while planning', the same
-// controls in Fine-tuning and as the 'Campaign Builder' section of Models & global settings.
-// The choice is saved to the account, survives a reload and reads the same in a second browser.
-// Simple Mode hides 'Several models' and the switch and resets neither. No model is called.
+// sheet with 'One model' and 'Several models', the same controls in Fine-tuning and as the
+// 'Campaign Builder' section of Models & global settings. The choice is saved to the account,
+// survives a reload and reads the same in a second browser. Simple Mode hides
+// 'Several models' and resets nothing. No model is called.
 
 test.describe.configure({ mode: 'serial' });
 
@@ -51,7 +51,7 @@ for (const device of ['phone', 'desktop']) {
         expect(await layoutProblems(page)).toEqual([]);
         await screenshot(page, info, `after-${device}-builder-models-brief`);
 
-        // The sheet: one model by default, then several with a model for one job, and thinking on.
+        // The sheet: one model by default, then several with a model for one job.
         await press(page, writer.locator('.bk-bld-change'), phone);
         const sheet = page.locator(SHEET);
         await expect(sheet).toBeVisible();
@@ -69,10 +69,8 @@ for (const device of ['phone', 'desktop']) {
         await expect(sheet.locator('[data-bk-builder-model=\'plot\'] option').first()).toHaveText('Same as above');
         await sheet.locator('[data-bk-builder-model=\'plot\']').selectOption('active');
         await expect.poll(async () => (await builderSetting(page)).steps.plot).toEqual({ kind: 'active' });
-        await press(page, sheet.locator('label[for$=\'-think\']'), phone);
-        await expect(sheet.locator('[data-bk-builder-think]')).toBeChecked();
-        await expect.poll(async () => (await builderSetting(page)).thinking).toBe(true);
-        await expect(sheet).toContainText('Gives the questions, the chapters and the check longer.');
+        await expect(sheet.locator('[data-bk-builder-think]')).toHaveCount(0);
+        await expect(sheet).not.toContainText('Let the model think while planning');
         await settle(page);
         await screenshot(page, info, `after-${device}-builder-models-sheet`);
         await closeSheet(page, phone);
@@ -84,7 +82,7 @@ for (const device of ['phone', 'desktop']) {
         const fine = page.locator(`${BUILDER} [data-bk-bld-fine]`);
         await press(page, fine.locator('summary'), phone);
         await expect(fine.locator('[data-bk-builder-mode=\'several\']')).toHaveAttribute('aria-pressed', 'true');
-        await expect(fine.locator('[data-bk-builder-think]')).toBeChecked();
+        await expect(fine.locator('[data-bk-builder-think]')).toHaveCount(0);
         await expect(fine.locator('[data-bk-builder-model=\'plot\']')).toHaveValue('active');
         await fine.scrollIntoViewIfNeeded();
         await settle(page);
@@ -98,7 +96,7 @@ for (const device of ['phone', 'desktop']) {
         const builderSection = popup.locator('[data-bk-mp-section=\'builder\']');
         await expect(builderSection.locator('h3')).toHaveText('Campaign Builder');
         await expect(builderSection.locator('[data-bk-builder-mode=\'several\']')).toHaveAttribute('aria-pressed', 'true');
-        await expect(builderSection.locator('[data-bk-builder-think]')).toBeChecked();
+        await expect(builderSection.locator('[data-bk-builder-think]')).toHaveCount(0);
         const order = await popup.evaluate(node => [...node.querySelectorAll('[data-bk-mp-section]')].map(item => item.dataset.bkMpSection));
         // No campaign is open here, so Story length is absent and Models leads.
         expect(order).toEqual(['models', 'fallbacks', 'surprise', 'builder']);
@@ -114,7 +112,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(writer.locator('.bk-bld-note')).toHaveText([/^Chapters and endings:/, /^Checking: Durable fixture/]);
 
         // A reload and a second browser on the same account read the same choice.
-        const expected = { mode: 'several', primary: { kind: 'profile', profileId: 'durable' }, steps: { questions: null, world: null, cast: null, plot: { kind: 'active' }, opening: null, review: { kind: 'profile', profileId: 'durable' } }, thinking: true };
+        const expected = { mode: 'several', primary: { kind: 'profile', profileId: 'durable' }, steps: { questions: null, world: null, cast: null, plot: { kind: 'active' }, opening: null, review: { kind: 'profile', profileId: 'durable' } } };
         // Reopened through the fixture, which waits for the app to be ready, in the same browser context.
         await page.close();
         page = await account.open({ workspace: false, timeout: 30000 });
@@ -130,7 +128,7 @@ for (const device of ['phone', 'desktop']) {
         await openBuilder(second, phone);
         await press(second, second.locator(`${BUILDER} .bk-bld-change`), phone);
         await expect(second.locator(`${SHEET} [data-bk-builder-mode='several']`)).toHaveAttribute('aria-pressed', 'true');
-        await expect(second.locator(`${SHEET} [data-bk-builder-think]`)).toBeChecked();
+        await expect(second.locator(`${SHEET} [data-bk-builder-think]`)).toHaveCount(0);
         await expect(second.locator(`${SHEET} [data-bk-builder-model='plot']`)).toHaveValue('active');
         await closeSheet(second, phone);
         await second.close();
@@ -149,7 +147,7 @@ for (const device of ['phone', 'desktop']) {
         await expect(sheetNow.locator('[data-bk-builder-model=\'primary\']')).toBeVisible();
         await expect(sheetNow.locator('.bk-studio-segments')).toBeHidden();
         for (const row of await sheetNow.locator('[data-bk-builder-job]').all()) await expect(row).toBeHidden();
-        await expect(sheetNow.locator('[data-bk-builder-think]')).toBeHidden();
+        await expect(sheetNow.locator('[data-bk-builder-think]')).toHaveCount(0);
         await settle(page);
         await screenshot(page, info, `after-${device}-builder-models-simple`);
         await closeSheet(page, phone);

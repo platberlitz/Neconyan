@@ -3,9 +3,9 @@ import { afterEach, beforeAll, describe, expect, test } from '@jest/globals';
 import { MiniEvent, installMiniDom, settle, waitFor } from './boxes-and-kitties-mini-dom.js';
 
 // Who writes a campaign build (plan 1.4, 1.11; milestone M5): 'One model' or 'Several models',
-// 'Let the model think while planning', saved to the account through the settings route, shown
-// on the Brief tab's 'Written by' line with 'Change', in Fine-tuning, and on a part a model wrote.
-// Simple Mode hides 'Several models' and the switch without resetting either.
+// saved to the account through the settings route, shown on the Brief tab's
+// 'Written by' line with 'Change', in Fine-tuning, and on a part a model wrote.
+// Simple Mode hides 'Several models' without resetting it.
 
 const RealEventTarget = globalThis.EventTarget;
 const ID = 'abcdefghijklmnopqrst';
@@ -33,7 +33,7 @@ function settingsView(builderValue = {}, extra = {}) {
         values: {
             narrator: { kind: 'active' },
             preparation: { primary: { kind: 'story' }, fallbacks: [] },
-            builder: { mode: 'one', primary: null, steps: { questions: null, world: null, cast: null, plot: null, opening: null, review: null }, thinking: false, ...builderValue },
+            builder: { mode: 'one', primary: null, steps: { questions: null, world: null, cast: null, plot: null, opening: null, review: null }, ...builderValue },
             ...extra,
         },
         storyteller: { active: { label: 'OpenRouter · Mist' }, profiles: PROFILES },
@@ -81,10 +81,8 @@ describe('Campaign Builder model choice', () => {
         const primary = choice.element.querySelector('[data-bk-builder-model=\'primary\']');
         expect(primary.querySelectorAll('option').map(node => node.textContent)).toEqual(['Same as scenario prep model', 'Current Neconyan connection (OpenRouter · Mist)', 'Kimi (k3)', 'Flat (f1)']);
         expect(choice.element.querySelectorAll('[data-bk-builder-job]').every(row => row.hidden)).toBe(true);
-        const think = choice.element.querySelector('[data-bk-builder-think]');
-        expect(think.checked).toBe(false);
-        expect(choice.element.textContent).toContain('Let the model think while planning');
-        expect(choice.element.textContent).toContain('Gives the questions, the chapters and the check longer. Every step follows the thinking level set on each connection profile. Slower, and most providers bill thinking as output.');
+        expect(choice.element.querySelector('[data-bk-builder-think]')).toBeNull();
+        expect(choice.element.textContent).not.toContain('Let the model think while planning');
         expect(choice.element.textContent).toContain('Fallbacks are the ones set in Models & global settings.');
     });
 
@@ -117,13 +115,8 @@ describe('Campaign Builder model choice', () => {
         expect(server.puts.at(-1).patch).toEqual({ builder: { steps: { cast: null } } });
         expect(merge.hidden).toBe(true);
 
-        const think = choice.element.querySelector('[data-bk-builder-think]');
-        think.checked = true;
-        think.dispatchEvent(new MiniEvent('change'));
-        await settle();
-        expect(server.puts.at(-1).patch).toEqual({ builder: { thinking: true } });
-        expect(own.read().values.builder).toEqual({ mode: 'several', primary: { kind: 'profile', profileId: 'kimi' }, steps: { questions: null, world: null, cast: null, plot: null, opening: null, review: null }, thinking: true });
-        expect(own.adopted).toHaveLength(5);
+        expect(own.read().values.builder).toEqual({ mode: 'several', primary: { kind: 'profile', profileId: 'kimi' }, steps: { questions: null, world: null, cast: null, plot: null, opening: null, review: null } });
+        expect(own.adopted).toHaveLength(4);
     });
 
     test('a refused save shows why and keeps the controls usable', async () => {
@@ -138,14 +131,14 @@ describe('Campaign Builder model choice', () => {
         expect(pressed(choice.element)).toEqual(['one:true', 'several:false']);
     });
 
-    test('Simple Mode hides Several models and the switch, and resets neither', async () => {
+    test('Simple Mode hides Several models and resets nothing', async () => {
         dom.document.documentElement.classList.add('neconyan-simple-mode');
-        const saved = settingsView({ mode: 'several', steps: { questions: null, world: null, cast: { kind: 'profile', profileId: 'kimi' }, plot: null, opening: null, review: null }, thinking: true });
+        const saved = settingsView({ mode: 'several', steps: { questions: null, world: null, cast: { kind: 'profile', profileId: 'kimi' }, plot: null, opening: null, review: null } });
         const server = fakeSettingsApi(saved);
         const choice = models.modelChoice({ api: server.api, link: link(saved) });
         dom.mount(choice.element);
         expect(choice.element.querySelector('.bk-studio-segments').hidden).toBe(true);
-        expect(choice.element.querySelector('[data-bk-builder-think]').closest('.bk-field').hidden).toBe(true);
+        expect(choice.element.querySelector('[data-bk-builder-think]')).toBeNull();
         expect(choice.element.querySelectorAll('[data-bk-builder-job]').every(row => row.hidden)).toBe(true);
         expect(choice.element.querySelector('[data-bk-builder-model=\'primary\']').closest('.bk-field').hidden).toBe(false);
         await settle();
@@ -255,7 +248,7 @@ describe('Campaign Builder: Written by, Change and Fine-tuning', () => {
 
     test('Simple Mode keeps Change and the truthful line, and trims Fine-tuning to one model', async () => {
         dom.document.documentElement.classList.add('neconyan-simple-mode');
-        const saved = settingsView({ mode: 'several', primary: { kind: 'profile', profileId: 'kimi' }, steps: { questions: null, world: null, cast: null, plot: { kind: 'active' }, opening: null, review: null }, thinking: true });
+        const saved = settingsView({ mode: 'several', primary: { kind: 'profile', profileId: 'kimi' }, steps: { questions: null, world: null, cast: null, plot: { kind: 'active' }, opening: null, review: null } });
         const { view, server } = await openBuilder(saved);
         const writer = view.querySelector('.bk-bld-writer');
         expect(writer.querySelector('.bk-bld-writer-name').textContent).toBe('Kimi (k3)');
@@ -266,7 +259,7 @@ describe('Campaign Builder: Written by, Change and Fine-tuning', () => {
         fine.dispatchEvent(new MiniEvent('toggle'));
         expect(fine.querySelector('.bk-studio-segments').hidden).toBe(true);
         expect(fine.querySelectorAll('[data-bk-builder-job]').every(row => row.hidden)).toBe(true);
-        expect(fine.querySelector('[data-bk-builder-think]').closest('.bk-field').hidden).toBe(true);
+        expect(fine.querySelector('[data-bk-builder-think]')).toBeNull();
         expect(server.puts).toEqual([]);
     });
 
