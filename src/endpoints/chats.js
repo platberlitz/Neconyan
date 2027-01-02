@@ -55,7 +55,6 @@ import {
     getConfigValue,
     tryParse,
     generateTimestamp,
-    removeOldBackups,
     formatBytes,
     color,
     recoverFileWriteSync,
@@ -69,6 +68,7 @@ import { uiText } from '../../public/scripts/ui-text.js';
 import { formatLocaleSlots } from '../../public/scripts/localization-format.js';
 
 const isBackupEnabled = !!getConfigValue('backups.chat.enabled', true, 'boolean');
+const maxBackupsPerName = Number(getConfigValue('backups.common.numberOfBackups', 50, 'number'));
 const maxTotalChatBackups = Number(getConfigValue('backups.chat.maxTotalBackups', 25, 'number'));
 const throttleInterval = Number(getConfigValue('backups.chat.throttleInterval', 10_000, 'number'));
 const checkIntegrity = !!getConfigValue('backups.chat.checkIntegrity', true, 'boolean');
@@ -86,24 +86,12 @@ const PRE_WRITE_BACKUP_RING_SIZE = 3;
  * @param {number} limit Maximum number of regular chat backups to keep.
  */
 export function removeOldRegularChatBackups(directory, limit) {
+    trimBackups(listRegularChatBackups(directory), limit);
+}
+
+function listRegularChatBackups(directory) {
     const reservedPrefixes = [CHAT_PRE_WRITE_BACKUPS_PREFIX, CHAT_FORCED_OVERWRITE_BACKUPS_PREFIX];
-    // Stat once per candidate: sorting must not re-stat the same file O(log n) times.
-    const files = fs.readdirSync(directory)
-        .filter(file => file.startsWith(CHAT_BACKUPS_PREFIX) && !reservedPrefixes.some(reserved => file.startsWith(reserved)))
-        .map(file => {
-            const filePath = path.join(directory, file);
-            return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs };
-        })
-        .sort((left, right) => left.mtimeMs - right.mtimeMs);
-
-    while (files.length > limit) {
-        const oldest = files.shift();
-        if (!oldest) {
-            break;
-        }
-
-        fs.unlinkSync(oldest.filePath);
-    }
+    return listBackups(directory, file => file.startsWith(CHAT_BACKUPS_PREFIX) && !reservedPrefixes.some(reserved => file.startsWith(reserved)));
 }
 
 function logBackupEvent(action, details = {}) {
@@ -362,11 +350,19 @@ function isChatSaveExtension(newSerializedChat, existingSerializedChat, options 
         && existing.messages.every((_, index) => isDeepStrictEqual(getComparableChatMessage(incoming, index), getComparableChatMessage(existing, index)));
 }
 
+// A copy's name ends in its time and, since copies got one, a unique id. Matching the whole ending keeps the copies
+// of 'Nova 2' out of the ones that belong to 'Nova'.
+const BACKUP_NAME_ENDING = /^\d{8}-\d{6}(?:_[0-9a-f-]+)?\.jsonl$/i;
+
+function isBackupNamed(fileName, prefix) {
+    return fileName.startsWith(prefix) && BACKUP_NAME_ENDING.test(fileName.slice(prefix.length));
+}
+
 function getLatestBackupFilePath(directory, prefix) {
     // Stat once per candidate: sorting must not re-stat the same file O(log n) times,
     // and the name tie-break for equal mtimes is preserved.
     const backupFiles = fs.readdirSync(directory)
-        .filter(fileName => fileName.startsWith(prefix))
+        .filter(fileName => isBackupNamed(fileName, prefix))
         .map(fileName => {
             const filePath = path.join(directory, fileName);
             return { fileName, filePath, mtimeMs: fs.statSync(filePath).mtimeMs };
@@ -547,15 +543,59 @@ function isDuplicateOfBackupFile(backupFile, data) {
     return isBufferData ? restCursor === dataRestBytes.length : restCursor === dataRestText.length;
 }
 
-function isDuplicateRegularChatBackup(directory, backupPrefix, data) {
+function findDuplicateOfLatestBackup(directory, backupPrefix, data) {
     const latestBackupFile = getLatestBackupFilePath(directory, backupPrefix);
-    return Boolean(latestBackupFile) && isDuplicateOfBackupFile(latestBackupFile, data);
+    return latestBackupFile && isDuplicateOfBackupFile(latestBackupFile, data) ? latestBackupFile : null;
 }
 
-function isDuplicatePreWriteBackup(directory, backupPrefix, data) {
-    const prefix = `${backupPrefix}`;
-    const latestBackupFile = getLatestBackupFilePath(directory, prefix);
-    return Boolean(latestBackupFile) && isDuplicateOfBackupFile(latestBackupFile, data);
+/**
+ * Removes the oldest copies beyond a limit. The copies in `keep` belong to the save being made and are never the ones
+ * removed, whatever their dates say: after the system clock was set back, a new copy can look like the oldest.
+ */
+function trimBackups(files, limit, keep = []) {
+    const kept = limit >= 1 ? keep : [];
+    const removable = files.filter(file => !kept.includes(file.filePath)).sort((left, right) => left.mtimeMs - right.mtimeMs);
+    let excess = files.length - limit;
+    while (excess > 0 && removable.length) {
+        fs.unlinkSync(removable.shift().filePath);
+        excess--;
+    }
+}
+
+function listBackups(directory, matches) {
+    // Stat once per candidate: sorting must not re-stat the same file O(log n) times.
+    return fs.readdirSync(directory).filter(matches).map(fileName => {
+        const filePath = path.join(directory, fileName);
+        return { filePath, mtimeMs: fs.statSync(filePath).mtimeMs };
+    });
+}
+
+/** Trims the copies of one name, then all copies of that kind. */
+function trimChatBackups(directory, backupPrefix, name, nameLimit, keep) {
+    trimBackups(listBackups(directory, file => isBackupNamed(file, `${backupPrefix}${name}_`)), nameLimit, keep);
+    if (isNaN(maxTotalChatBackups) || maxTotalChatBackups < 0) {
+        return;
+    }
+    trimBackups(backupPrefix === CHAT_BACKUPS_PREFIX ? listRegularChatBackups(directory)
+        : listBackups(directory, file => file.startsWith(backupPrefix)), maxTotalChatBackups, keep);
+}
+
+/** Writes a copy and reads it back, so that no older copy is ever removed in favour of an incomplete one. */
+function writeVerifiedBackup(backupFile, data) {
+    tryWriteFileSync(backupFile, data);
+    const expectedBytes = Buffer.isBuffer(data) ? data.byteLength : Buffer.byteLength(data, 'utf8');
+    if (fs.statSync(backupFile).size === expectedBytes && isDuplicateOfBackupFile(backupFile, data)) {
+        return;
+    }
+    tryDeleteFile(backupFile);
+    throw new Error(`The backup ${path.basename(backupFile)} was not written completely.`);
+}
+
+/** Whether the limits leave room for the replaced text and the new one as regular copies of this name. */
+function canKeepReplacedChatAsRegular(name) {
+    // Regular copies of a character called 'pre write ...' cannot be told from another one's pre-write copies.
+    return !(maxBackupsPerName < 2) && !(maxTotalChatBackups >= 0 && maxTotalChatBackups < 2)
+        && ![CHAT_PRE_WRITE_BACKUPS_PREFIX, CHAT_FORCED_OVERWRITE_BACKUPS_PREFIX].some(prefix => `${CHAT_BACKUPS_PREFIX}${name}_`.startsWith(prefix));
 }
 
 function getChatBackupName(name) {
@@ -571,26 +611,31 @@ function getChatBackupName(name) {
  * @param {string} data The serialized chat to save.
  * @param {string} backupPrefix The file prefix. Typically CHAT_BACKUPS_PREFIX.
  * @param {string} handle User handle for diagnostic logging.
- * @returns
+ * @param {object} [options]
+ * @param {boolean} [options.required] The save must not go on without this copy, so a failure is thrown.
+ * @param {string[]} [options.keep] Other copies this save relies on, which trimming must leave.
+ * @returns {string|null} The copy that now holds this chat, or null when there is none.
  */
-function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX, handle = '') {
+function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX, handle = '', { required = false, keep = [] } = {}) {
     const originalName = name;
     const backupType = getChatBackupType(backupPrefix);
     try {
         if (!isBackupEnabled) {
             logBackupEvent('chat-backup-skipped', { type: backupType, handle, chat: originalName, reason: 'disabled' });
-            return;
+            return null;
         }
         if (!fs.existsSync(directory)) {
             console.error(`The chat couldn't be backed up because no directory exists at ${directory}!`);
             logBackupEvent('chat-backup-skipped', { type: backupType, handle, chat: originalName, reason: 'missing-directory' });
-            return;
+            if (required) throw new Error('The backup folder is missing.');
+            return null;
         }
         name = getChatBackupName(name);
         const prefix = `${backupPrefix}${name}_`;
         const sizeDetails = getSerializedBackupSizeDetails(data);
 
-        if (backupPrefix === CHAT_BACKUPS_PREFIX && isDuplicateRegularChatBackup(directory, prefix, data)) {
+        const duplicate = backupPrefix === CHAT_BACKUPS_PREFIX ? findDuplicateOfLatestBackup(directory, prefix, data) : null;
+        if (duplicate) {
             logBackupEvent('chat-backup-skipped', {
                 type: backupType,
                 handle,
@@ -599,12 +644,12 @@ function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX, h
                 reason: 'duplicate',
                 ...sizeDetails,
             });
-            return;
+            return duplicate;
         }
 
         const backupFile = path.join(directory, `${prefix}${generateTimestamp()}_${uuidv4()}.jsonl`);
 
-        tryWriteFileSync(backupFile, data);
+        writeVerifiedBackup(backupFile, data);
         logBackupEvent('chat-backup-written', {
             type: backupType,
             handle,
@@ -613,17 +658,12 @@ function backupChat(directory, name, data, backupPrefix = CHAT_BACKUPS_PREFIX, h
             file: path.basename(backupFile),
             ...sizeDetails,
         });
-        removeOldBackups(directory, prefix);
-        if (isNaN(maxTotalChatBackups) || maxTotalChatBackups < 0) {
-            return;
-        }
-        if (backupPrefix === CHAT_BACKUPS_PREFIX) {
-            removeOldRegularChatBackups(directory, maxTotalChatBackups);
-            return;
-        }
-        removeOldBackups(directory, backupPrefix, maxTotalChatBackups);
+        trimChatBackups(directory, backupPrefix, name, maxBackupsPerName, [...keep, backupFile]);
+        return backupFile;
     } catch (err) {
         console.error(`Could not backup chat for ${name}`, err);
+        if (required) throw err;
+        return null;
     }
 }
 
@@ -641,7 +681,7 @@ function backupChatPreWrite(directory, name, data, handle = '') {
         name = getChatBackupName(name);
         const sizeDetails = getSerializedBackupSizeDetails(data);
 
-        if (isDuplicatePreWriteBackup(directory, `${CHAT_PRE_WRITE_BACKUPS_PREFIX}${name}_`, data)) {
+        if (findDuplicateOfLatestBackup(directory, `${CHAT_PRE_WRITE_BACKUPS_PREFIX}${name}_`, data)) {
             logBackupEvent('chat-backup-skipped', {
                 type: 'pre-write',
                 handle,
@@ -655,7 +695,7 @@ function backupChatPreWrite(directory, name, data, handle = '') {
 
         const backupFile = path.join(directory, `${CHAT_PRE_WRITE_BACKUPS_PREFIX}${name}_${generateTimestamp()}_${uuidv4()}.jsonl`);
 
-        tryWriteFileSync(backupFile, data);
+        writeVerifiedBackup(backupFile, data);
         logBackupEvent('chat-backup-written', {
             type: 'pre-write',
             handle,
@@ -664,14 +704,95 @@ function backupChatPreWrite(directory, name, data, handle = '') {
             file: path.basename(backupFile),
             ...sizeDetails,
         });
-        removeOldBackups(directory, `${CHAT_PRE_WRITE_BACKUPS_PREFIX}${name}_`, PRE_WRITE_BACKUP_RING_SIZE);
-        if (isNaN(maxTotalChatBackups) || maxTotalChatBackups < 0) {
-            return;
-        }
-        removeOldBackups(directory, CHAT_PRE_WRITE_BACKUPS_PREFIX, maxTotalChatBackups);
+        trimChatBackups(directory, CHAT_PRE_WRITE_BACKUPS_PREFIX, name, PRE_WRITE_BACKUP_RING_SIZE, [backupFile]);
     } catch (err) {
         console.error(`Could not create pre-write chat backup for ${name}`, err);
         throw err;
+    }
+}
+
+// How far the regular copies of each chat file are, as far as this process knows. Keyed by the file itself: copies are
+// named after the character, so the folder alone cannot tell which of a character's chats one belongs to.
+// Anything unknown, as after a restart, means that a copy is made.
+const regularBackupStates = new Map();
+const REGULAR_BACKUP_STATES_LIMIT = 500;
+// A longer throttleInterval spaces unprotected saves only: the three pre-write copies cannot cover a longer burst.
+const regularBackupSpacing = Math.min(throttleInterval, 10_000);
+
+function setRegularBackupState(filePath, state) {
+    const key = path.resolve(filePath);
+    regularBackupStates.delete(key);
+    regularBackupStates.set(key, state);
+    if (regularBackupStates.size > REGULAR_BACKUP_STATES_LIMIT) {
+        regularBackupStates.delete(regularBackupStates.keys().next().value);
+    }
+}
+
+// Both clocks must agree: one can be set by hand, the other can stand still while the computer sleeps.
+function isWithinBackupSpacing(wallTime, steadyTime) {
+    const wallAge = Date.now() - wallTime;
+    return wallAge >= 0 && wallAge < regularBackupSpacing && performance.now() - steadyTime < regularBackupSpacing;
+}
+
+function rememberRegularBackup(filePath, backupFile) {
+    if (backupFile) {
+        setRegularBackupState(filePath, { backupFile, writtenAt: performance.now() });
+    }
+}
+
+/** The saved chat moved on without a regular copy. `replacing` means that it did so without gaining a message. */
+function rememberMissingRegularBackup(filePath, replacing) {
+    const { backupFile, writtenAt } = regularBackupStates.get(path.resolve(filePath)) ?? {};
+    setRegularBackupState(filePath, { backupFile, writtenAt, behind: true, ...(replacing ? { replacedAt: { wall: Date.now(), steady: performance.now() } } : {}) });
+}
+
+function hasRecentRegularBackup(filePath) {
+    const state = regularBackupStates.get(path.resolve(filePath));
+    const stats = state?.backupFile && fs.statSync(state.backupFile, { throwIfNoEntry: false });
+    return Boolean(stats) && isWithinBackupSpacing(stats.mtimeMs, state.writtenAt);
+}
+
+/**
+ * Makes sure a copy holds the text a protected save is about to replace, or throws. The text from before a burst of
+ * edits becomes a regular copy, because the few pre-write copies of a character are soon used up; only the steps
+ * within a burst go there.
+ * @returns {string|null} The regular copy the save relies on, or null when a pre-write copy holds the text.
+ */
+function keepReplacedChat(filePath, directory, name, data, handle) {
+    const backupName = getChatBackupName(name);
+    if (isBackupEnabled && canKeepReplacedChatAsRegular(backupName) && fs.existsSync(directory)) {
+        const state = regularBackupStates.get(path.resolve(filePath));
+        const candidates = new Set([state?.backupFile, getLatestBackupFilePath(directory, `${CHAT_BACKUPS_PREFIX}${backupName}_`)]);
+        for (const candidate of candidates) {
+            // The whole copy is read and compared, so a cut-off or damaged one never counts.
+            if (candidate && isDuplicateOfBackupFile(candidate, data)) {
+                logBackupEvent('chat-backup-skipped', { type: 'pre-write', handle, chat: name, reason: 'held-by-regular', file: path.basename(candidate) });
+                return candidate;
+            }
+        }
+        const withinBurst = state?.replacedAt && isWithinBackupSpacing(state.replacedAt.wall, state.replacedAt.steady);
+        if (!withinBurst || !hasRecentRegularBackup(filePath)) {
+            const backupFile = backupChat(directory, name, data, CHAT_BACKUPS_PREFIX, handle, { required: true });
+            rememberRegularBackup(filePath, backupFile);
+            return backupFile;
+        }
+    }
+    backupChatPreWrite(directory, name, data, handle);
+    return null;
+}
+
+/** Keeps the final text of a chat that is about to be deleted: its last regular copy may be a few saves behind. */
+function backupChatBeforeDelete(base, locator) {
+    if (!isBackupEnabled) {
+        return;
+    }
+    try {
+        const file = readRoleplayFile(roleplayChatPath(base, locator), 64 * 1024 * 1024);
+        if (file) {
+            backupChat(base.directories.backups, locator.group ? locator.chat : roleplayAvatarOwner(locator.avatar), file.bytes, CHAT_BACKUPS_PREFIX, base.owner);
+        }
+    } catch (error) {
+        console.warn('Failed to back up a chat before deleting it; continuing with the deletion.', error);
     }
 }
 
@@ -2174,7 +2295,8 @@ export function prepareBrowserChatPatch(patch, { beforeBytes = null, beforeRawHa
     const middleTexts = patch.messages.map(message => JSON.stringify(message) ?? '');
     const { bytes, index } = composePatchedChat(base, beforeBytes, { prefix, suffix, headerText, middleTexts, middleCanonical });
     return { changed: true, bytes, contentHash: chatContentHash(headerCanonical, index.canonical), integrity, recordCount: count + 1, header, inputRecords: [inputHeader],
-        patch: { baseCount: base.count, trustedLines: [[1, prefix + 1], [count - suffix + 1, count + 1]],
+        // Every saved message is still there, in its place, under the same chat settings.
+        patch: { baseCount: base.count, addsOnly: prefix === base.count && isDeepStrictEqual(incoming.header, saved.header), trustedLines: [[1, prefix + 1], [count - suffix + 1, count + 1]],
             matches: written => patchedBytesMatch(written, { count, prefix, suffix, header, messages: patch.messages, baseBytes: beforeBytes, base }),
             commit: rawHash => rememberChatPatchIndex(rawHash, index),
             materializeMessages: () => parseChatJsonl(bytes).records.slice(1) } };
@@ -2333,6 +2455,7 @@ function trySaveChatLocked(chatData, filePath, skipIntegrityCheck = false, handl
     let unchangedChatData = null;
     let unchangedIntegrity;
     let backupDecision = null;
+    let replacedChatBackup = null;
     let preserveFileIdentity = false;
     let replaceFileOnly = false;
     let expectedFileIdentity;
@@ -2437,7 +2560,15 @@ function trySaveChatLocked(chatData, filePath, skipIntegrityCheck = false, handl
                 unchangedChatData = currentChatData;
                 unchangedIntegrity = existingIntegrity;
             } else {
-                if (backupDecision.shouldCreateBackup) {
+                if (skipIntegrityCheck) {
+                    // A forced save keeps its own copy of what it replaces; a second one of the same text adds nothing.
+                    backupChat(backupDirectory, cardName, currentChatData, CHAT_FORCED_OVERWRITE_BACKUPS_PREFIX, handle, { required: true });
+                } else if (backupDecision.shouldCreateBackup && !backupDecision.beginSequence && nativePrepared?.patch?.addsOnly) {
+                    // A deferred run still needs its baseline: the saves that follow it rely on that one copy.
+                    logBackupEvent('chat-backup-skipped', { type: 'pre-write', handle, chat: cardName, reason: 'adds-only' });
+                } else if (backupDecision.shouldCreateBackup && nativePrepared) {
+                    replacedChatBackup = keepReplacedChat(filePath, backupDirectory, cardName, currentChatData, handle);
+                } else if (backupDecision.shouldCreateBackup) {
                     backupChatPreWrite(backupDirectory, cardName, currentChatData, handle);
                 } else {
                     logBackupEvent('chat-backup-skipped', {
@@ -2450,10 +2581,6 @@ function trySaveChatLocked(chatData, filePath, skipIntegrityCheck = false, handl
 
                 if (destructiveReason) {
                     console.warn(`Forced destructive chat save for "${cardName}" (${destructiveReason}): incoming payload has ${savedRowCount} JSONL rows, existing file has ${existingChatLines} rows.`);
-                }
-
-                if (skipIntegrityCheck) {
-                    backupChat(backupDirectory, cardName, currentChatData, CHAT_FORCED_OVERWRITE_BACKUPS_PREFIX, handle);
                 }
             }
         }
@@ -2468,7 +2595,7 @@ function trySaveChatLocked(chatData, filePath, skipIntegrityCheck = false, handl
 
     // Neconyan: the regular backup still runs for an unchanged save. An agent run defers every
     // backup and closes with one non-deferred save, which can land unchanged; skipping it there would
-    // leave the whole run without a backup. isDuplicateRegularChatBackup collapses the steady state.
+    // leave the whole run without a backup. findDuplicateOfLatestBackup collapses the steady state.
     const persistedChatData = unchangedChatData ?? (Buffer.isBuffer(payloadBytes) ? payloadBytes : getJsonlData());
     let hasRecoverySnapshot = false;
 
@@ -2539,12 +2666,29 @@ function trySaveChatLocked(chatData, filePath, skipIntegrityCheck = false, handl
     if (backupDecision && (!backupDecision.beginSequence || unchangedChatData === null)) {
         commitDeferredPreWriteBackupDecision(backupDecision, deferSequenceId);
     }
+    const noteMissingBackup = () => {
+        if (nativePrepared && unchangedChatData === null) {
+            rememberMissingRegularBackup(filePath, patched && savedRowCount <= nativePrepared.patch.baseCount + 1);
+        }
+    };
     if (!deferBackup) {
-        // Protected completion cannot leave its requested backup on a process-local timer.
-        const saveBackup = nativePrepared ? backupChat : getBackupFunction(handle);
-        saveBackup(backupDirectory, cardName, persistedChatData, CHAT_BACKUPS_PREFIX, handle);
+        if (!nativePrepared) {
+            getBackupFunction(handle)(backupDirectory, cardName, persistedChatData, CHAT_BACKUPS_PREFIX, handle);
+        } else if (existingFile && !skipIntegrityCheck && !hasDeferredSequenceId(deferSequenceId) && hasRecentRegularBackup(filePath)) {
+            // Protected completion cannot leave its requested backup on a process-local timer, so each save decides
+            // by the last copy itself. The chat and its recovery snapshot hold this text, and a later save that
+            // replaces any of it first finds or writes a copy.
+            logBackupEvent('chat-backup-skipped', { type: 'regular', handle, chat: cardName, reason: 'recent', ...savedChatSizeDetails });
+            noteMissingBackup();
+        } else {
+            const backupFile = backupChat(backupDirectory, cardName, persistedChatData, CHAT_BACKUPS_PREFIX, handle,
+                { keep: replacedChatBackup ? [replacedChatBackup] : [] });
+            if (backupFile) rememberRegularBackup(filePath, backupFile);
+            else noteMissingBackup();
+        }
     } else {
         logBackupEvent('chat-backup-skipped', { type: 'regular', handle, chat: cardName, reason: 'deferred', ...savedChatSizeDetails });
+        noteMissingBackup();
     }
     return { integrity: unchangedIntegrity ?? nextIntegrity,
         // A managed write returns the prepared records: publication has just proved the bytes it
@@ -2615,6 +2759,7 @@ function protectedChatLifecycle(request, { group, chat, destination = null, chat
         // A repeated request deletes nothing, so its copy is not a move.
         const item = receipt ? null : move?.item;
         if (item) beginChatDeleteLocked(lease, item);
+        else if (!receipt && !target) backupChatBeforeDelete(base, locator);
         const result = commitRoleplayLifecycleLocked(lease, {
             operationKey,
             action: target ? 'chat-rename' : 'chat-delete',
@@ -2755,6 +2900,7 @@ function deleteChatFile(request, response, { chatFilePath, locator, memoryChat }
     return withUntrackedRoleplayFiles(base, [chatFilePath], () => {
         const inLock = operation => withExistingRoleplayAccount(base, lease => operation(lease, move.item));
         if (move.item) inLock(beginChatDeleteLocked);
+        else backupChatBeforeDelete(base, locator);
         const recoveryTarget = createChatRecoveryTarget(request, locator.group, path.basename(chatFilePath));
         if (isBackupEnabled) {
             runChatRecoveryBestEffort(
