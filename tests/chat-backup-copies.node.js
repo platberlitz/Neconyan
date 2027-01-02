@@ -6,7 +6,9 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fixture, png } from './roleplay-transactions-fixture.js';
 
-const { commitSingleChatWrite } = await import('../src/roleplay-lifecycle.js');
+const { commitSingleChatWrite, settleRoleplayPendingLocked } = await import('../src/roleplay-lifecycle.js');
+const { withRoleplayAccount } = await import('../src/roleplay-store.js');
+const { patchFor, savedMessageLines } = await import('./chat-patch-helpers.js');
 const { roleplayBrowserHost, backupChatBeforeDelete } = await import('../src/endpoints/chats.js');
 const { captureRoleplaySource } = await import('../src/generation/roleplay-source.js');
 const { write: writeCard } = await import('../src/character-card-parser.js');
@@ -183,6 +185,132 @@ test('a copy that was not written completely refuses the save and removes nothin
     mock.mock.restore();
     assert.deepEqual(backupsOf(f).sort(), before.sort());
     assert.deepEqual(fs.readFileSync(chat.filename), chatBefore);
+});
+
+/** Files matching `limited` share `room` bytes. Like a nearly full disk, it takes part of a write and refuses the next. */
+function withDiskRoom(room, limited, operation) {
+    const { openSync, writeSync } = fs;
+    const open = new Map();
+    let left = room;
+    fs.openSync = (filename, ...rest) => {
+        const descriptor = openSync(filename, ...rest);
+        open.set(descriptor, String(filename));
+        return descriptor;
+    };
+    fs.writeSync = (descriptor, data, ...rest) => {
+        if (!limited(open.get(descriptor) ?? '')) return writeSync(descriptor, data, ...rest);
+        const text = typeof data === 'string';
+        const bytes = text ? Buffer.from(data, rest[1]) : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+        const offset = text ? 0 : rest[0] ?? 0;
+        const length = text ? bytes.byteLength : rest[1] ?? bytes.byteLength - offset;
+        if (length > 0 && left <= 0) throw Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'ENOSPC' });
+        const written = writeSync(descriptor, bytes, offset, Math.min(length, left), text ? rest[0] : rest[2]);
+        left -= written;
+        return written;
+    };
+    try {
+        return operation();
+    } finally {
+        Object.assign(fs, { openSync, writeSync });
+    }
+}
+
+const contentsOf = f => Object.fromEntries(backupsOf(f).sort().map(name => [name, fs.readFileSync(path.join(f.scope.directories.backups, name), 'utf8')]));
+const inBackups = f => filename => filename.startsWith(f.scope.directories.backups + path.sep);
+
+/** A chat in an account whose regular copies already take all 25 places. */
+function fullFolder(t) {
+    const f = fixture(t);
+    for (let index = 0; index < 25; index++) fakeCopy(f, `chat_nova_${stamp(index)}.jsonl`, { rows: [f.records[0], { mes: `Old ${index}` }] });
+    return { f, chat: chatOf(f) };
+}
+
+/** What the page sends for an ordinary save: only the rows that changed. */
+function patchSave(chat, change) {
+    const records = readRows(chat.filename);
+    change(records);
+    return save(chat, () => {}, { records: undefined, patch: patchFor(savedMessageLines(chat.filename), records) });
+}
+
+for (const [label, change] of [
+    ['an edit', chat => edit(chat, 'Bad edit')],
+    ['an edit sent as a patch', chat => patchSave(chat, records => { records.at(-1).mes = 'Bad edit'; })],
+    ['a deletion', chat => save(chat, records => records.pop())],
+    ['a deletion sent as a patch', chat => patchSave(chat, records => records.pop())],
+    ['a forced overwrite', chat => edit(chat, 'Wrong overwrite', { force: true })],
+]) {
+    test(`${label} is refused when its copy of the old text only partly fits on the disk`, t => {
+        const size = fs.statSync(fullFolder(t).chat.filename).size;
+        for (const room of [0, 1, size >> 1, size - 1]) {
+            const { f, chat } = fullFolder(t);
+            const copies = contentsOf(f);
+            const before = fs.readFileSync(chat.filename, 'utf8');
+            assert.throws(() => withDiskRoom(room, inBackups(f), () => change(chat)), `${room} bytes free`);
+            assert.equal(fs.readFileSync(chat.filename, 'utf8'), before);
+            assert.deepEqual(contentsOf(f), copies);
+            assert.deepEqual(fs.readdirSync(f.scope.directories.backups).filter(name => name.endsWith('.tmp')), []);
+        }
+    });
+}
+
+for (const [label, add] of [
+    ['a whole save', (chat, mes) => reply(chat, mes)],
+    ['a patch', (chat, mes) => patchSave(chat, records => records.push({ name: 'Nova', is_user: false, mes }))],
+]) {
+    test(`a message added by ${label} is saved even when no backup fits on the disk`, t => {
+        const { f, chat } = fullFolder(t);
+        const pass = clock(t, f);
+        const copies = contentsOf(f);
+        for (const [index, pause] of [0, SECOND, 60 * SECOND].entries()) {
+            pass(pause);
+            for (const room of [0, 100]) {
+                const mes = `Reply ${index} with ${room} bytes free`;
+                withDiskRoom(room, inBackups(f), () => add(chat, mes));
+                assert.equal(readRows(chat.filename).at(-1).mes, mes);
+                assert.deepEqual(contentsOf(f), copies);
+            }
+        }
+        // With room again, the text that had no copy is kept before anything replaces it.
+        edit(chat, 'Bad edit');
+        assert.ok(holds(f, 'Reply 2 with 100 bytes free'));
+    });
+}
+
+test('an edit goes through on a full disk when a whole copy of the old text is already there', t => {
+    const { f, chat } = fullFolder(t);
+    reply(chat, 'Good reply');
+    assert.ok(holds(f, 'Good reply'));
+    withDiskRoom(0, inBackups(f), () => edit(chat, 'Edited'));
+    assert.equal(readRows(chat.filename).at(-1).mes, 'Edited');
+    assert.ok(holds(f, 'Good reply'));
+});
+
+test('wherever in a save the disk fills up, the chat comes back whole and no older copy is lost', t => {
+    let refused = 0;
+    for (let room = 0, done = false; !done; room += 400) {
+        const { f, chat } = fullFolder(t);
+        const copies = contentsOf(f);
+        const before = readRows(chat.filename).slice(1).map(row => row.mes);
+        try {
+            withDiskRoom(room, filename => filename.startsWith(f.root + path.sep), () => edit(chat, 'Bad edit'));
+            done = true;
+        } catch {
+            refused++;
+        }
+        // What the server does once there is room again, before it touches the account.
+        withRoleplayAccount(f.scope, null, lease => settleRoleplayPendingLocked(lease, roleplayBrowserHost));
+        const after = readRows(chat.filename).slice(1).map(row => row.mes);
+        const applied = after.at(-1) === 'Bad edit';
+        assert.deepEqual(after, applied ? [...before.slice(0, -1), 'Bad edit'] : before, `${room} bytes free`);
+        if (applied) assert.ok(holds(f, before.at(-1)), `${room} bytes free`);
+        const left = contentsOf(f);
+        const gone = Object.keys(copies).filter(name => left[name] !== copies[name]).length;
+        const added = Object.keys(left).filter(name => !copies[name]);
+        // An older copy only makes way for a new one that is whole.
+        assert.ok(gone <= added.length, `${room} bytes free`);
+        for (const name of added) assert.doesNotThrow(() => readRows(path.join(f.scope.directories.backups, name)), name);
+    }
+    assert.ok(refused > 3, `${refused} saves ran out of room`);
 });
 
 test('a forced overwrite keeps exactly one copy of the old text', t => {
