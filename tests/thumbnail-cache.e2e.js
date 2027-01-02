@@ -122,6 +122,9 @@ for (const phone of [true, false]) {
             const page = await context.newPage();
             page.setDefaultTimeout(20000);
             page.on('pageerror', error => errors.push(error.message));
+            // Two open browsers both save settings, so the app rightly asks; keep working as a person would.
+            await page.addLocatorHandler(page.locator('dialog.popup[open]').filter({ hasText: 'Settings changed on another device' }),
+                question => question.getByText('Keep editing', { exact: true }).click());
             await page.addInitScript(() => {
                 window.addEventListener('neconyan:ready', () => { window.thumbnailCacheReady = true; }, { once: true });
                 window.performance.setResourceTimingBufferSize(5000);
