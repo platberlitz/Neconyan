@@ -15,7 +15,6 @@ import chalk from 'chalk';
 import bytes from 'bytes';
 import { LOG_LEVELS, CHAT_COMPLETION_SOURCES, MEDIA_REQUEST_TYPE } from './constants.js';
 import { serverDirectory } from './server-directory.js';
-import { sync as writeFileAtomicSync } from 'write-file-atomic';
 import { isFirefox } from './express-common.js';
 import { pollSocketConnection } from './connection-state-checker.js';
 import { isRequestCancellationError, observeRequestCancellation } from './request-cancellation.js';
@@ -2861,6 +2860,68 @@ function writeAllSync(fileDescriptor, data, position = 0) {
     }
 }
 
+/**
+ * Replaces a file through a temporary file in the same folder. The old file is only replaced once every
+ * byte of the new one is on disk. A nearly full disk can accept part of a write without reporting an error,
+ * and write-file-atomic does not check for that, so it would put a cut-off file in place of a good one.
+ * Symbolic links stay in place and their target is updated. Permissions and owner carry over.
+ * @param {string} filePath File to create or replace
+ * @param {string|NodeJS.ArrayBufferView} data File contents
+ * @param {string|{encoding?: BufferEncoding, mode?: number}} [options] Encoding or write options
+ */
+function replaceFileContentsSync(filePath, data, options = {}) {
+    const { encoding, mode: requestedMode } = typeof options === 'string' ? { encoding: options } : options ?? {};
+    const dataBuffer = ArrayBuffer.isView(data)
+        ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+        : Buffer.from(String(data ?? ''), encoding || 'utf8');
+
+    let targetPath = filePath;
+    let targetStats;
+    try {
+        targetPath = fs.realpathSync(filePath);
+        targetStats = fs.statSync(targetPath);
+    } catch {
+        // A new file has nothing to carry over.
+    }
+    const mode = requestedMode || targetStats?.mode;
+
+    const ignoreUnsupportedOwnership = operation => {
+        try {
+            operation();
+        } catch (error) {
+            const isRoot = process.getuid?.() === 0;
+            if (error?.code !== 'ENOSYS' && (isRoot || !['EINVAL', 'EPERM'].includes(error?.code))) {
+                throw error;
+            }
+        }
+    };
+
+    const tempFilePath = path.join(path.dirname(targetPath), `.neconyan-write-${process.pid}.${crypto.randomBytes(8).toString('hex')}.tmp`);
+    const tempDescriptor = fs.openSync(tempFilePath, 'wx', mode || 0o666);
+    try {
+        try {
+            writeAllSync(tempDescriptor, dataBuffer);
+            fs.fsyncSync(tempDescriptor);
+        } finally {
+            fs.closeSync(tempDescriptor);
+        }
+        if (targetStats && process.getuid) {
+            ignoreUnsupportedOwnership(() => fs.chownSync(tempFilePath, targetStats.uid, targetStats.gid));
+        }
+        if (mode) {
+            ignoreUnsupportedOwnership(() => fs.chmodSync(tempFilePath, mode));
+        }
+        fs.renameSync(tempFilePath, targetPath);
+    } catch (error) {
+        try {
+            fs.unlinkSync(tempFilePath);
+        } catch {
+            // The write error is the one worth reporting.
+        }
+        throw error;
+    }
+}
+
 function resizeFileSync(fileDescriptor, size) {
     // Windows can reject SetEndOfFile on a mapped file even when its size already matches.
     if (fs.fstatSync(fileDescriptor, { bigint: true }).size !== BigInt(size)) {
@@ -3282,7 +3343,7 @@ export function tryWriteFileSync(filePath, data, options = typeof data === 'stri
                     if (descriptorStats.birthtimeNs !== descriptorStats.ctimeNs) {
                         recoveryRecord.birthtime = String(descriptorStats.birthtimeNs);
                     }
-                    writeFileAtomicSync(recoveryPath, JSON.stringify(recoveryRecord), 'utf8');
+                    replaceFileContentsSync(recoveryPath, JSON.stringify(recoveryRecord), 'utf8');
                     fsyncDirectorySync(path.dirname(recoveryPath));
 
                     targetMutated = true;
@@ -3413,7 +3474,7 @@ export function tryWriteFileSync(filePath, data, options = typeof data === 'stri
         }
     }
 
-    if (runWithWindowsRetries(() => writeFileAtomicSync(filePath, data, options))) {
+    if (runWithWindowsRetries(() => replaceFileContentsSync(filePath, data, options))) {
         if (durable) {
             finishDurableWriteSync(filePath);
         }
