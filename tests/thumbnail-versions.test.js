@@ -60,35 +60,74 @@ describe('returning to an open page', () => {
         Object.assign(global, original);
     });
 
-    test('asks for labels at most every thirty seconds and ignores failures', async () => {
-        const labels = await load();
-        let now = 1_000_000;
-        jest.spyOn(Date, 'now').mockImplementation(() => now);
-        const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
-        global.document = page;
-        global.window = new EventTarget();
-        global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ avatar: { 'a.png': 'new' }, persona: { 'p.png': 'two' } }) }));
-        const settle = () => new Promise(resolve => setImmediate(resolve));
-        labels.refreshThumbnailVersionsOnReturn(() => ({}));
-
-        page.dispatchEvent(new Event('visibilitychange'));
-        expect(fetch).not.toHaveBeenCalled();
-        now += 30_000;
-        page.visibilityState = 'hidden';
-        page.dispatchEvent(new Event('visibilitychange'));
-        expect(fetch).not.toHaveBeenCalled();
-        page.visibilityState = 'visible';
+    const settle = () => new Promise(resolve => setImmediate(resolve));
+    let labels;
+    let page;
+    const comeBack = async () => {
         page.dispatchEvent(new Event('visibilitychange'));
         global.window.dispatchEvent(new Event('focus'));
         await settle();
+    };
+    const pass = async (ms) => {
+        jest.advanceTimersByTime(ms);
+        await settle();
+    };
+
+    beforeEach(async () => {
+        jest.useFakeTimers({ doNotFake: ['setImmediate'] });
+        labels = await load();
+        page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+        global.document = page;
+        global.window = new EventTarget();
+        global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({ avatar: { 'a.png': 'new' }, persona: { 'p.png': 'two' }, bg: { 'room.png': 'three' } }) }));
+        labels.refreshThumbnailVersionsOnReturn(() => ({}));
+    });
+    afterEach(() => jest.useRealTimers());
+
+    test('asks once at the first return and remembers every kind of picture', async () => {
+        await comeBack();
         expect(fetch).toHaveBeenCalledTimes(1);
         expect(labels.withThumbnailVersion('avatar', 'a.png', URL_A)).toBe(`${URL_A}&v=new`);
         expect(labels.hasThumbnailVersion('persona', 'p.png')).toBe(true);
+        expect(labels.hasThumbnailVersion('bg', 'room.png')).toBe(true);
+        await pass(120_000);
+        expect(fetch).toHaveBeenCalledTimes(1);
+    });
 
-        now += 30_000;
-        fetch.mockRejectedValueOnce(new Error('offline'));
-        global.window.dispatchEvent(new Event('focus'));
-        await settle();
-        expect(labels.hasThumbnailVersion('avatar', 'a.png')).toBe(true);
+    test('a return within thirty seconds is asked about once when they are over', async () => {
+        await comeBack();
+        await pass(10_000);
+        await comeBack();
+        await pass(10_000);
+        await comeBack();
+        await pass(9_999);
+        expect(fetch).toHaveBeenCalledTimes(1);
+        await pass(1);
+        expect(fetch).toHaveBeenCalledTimes(2);
+        await pass(120_000);
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    test('asks nothing while the page is hidden', async () => {
+        await comeBack();
+        await comeBack();
+        page.visibilityState = 'hidden';
+        await pass(60_000);
+        await comeBack();
+        expect(fetch).toHaveBeenCalledTimes(1);
+        page.visibilityState = 'visible';
+        await comeBack();
+        expect(fetch).toHaveBeenCalledTimes(2);
+    });
+
+    test('a failed request keeps the labels and does not start the thirty seconds', async () => {
+        labels.rememberThumbnailVersions('avatar', { 'a.png': 'held' }, labels.beginThumbnailVersions());
+        fetch.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ ok: false });
+        await comeBack();
+        await comeBack();
+        expect(labels.withThumbnailVersion('avatar', 'a.png', URL_A)).toBe(`${URL_A}&v=held`);
+        await comeBack();
+        expect(fetch).toHaveBeenCalledTimes(3);
+        expect(labels.withThumbnailVersion('avatar', 'a.png', URL_A)).toBe(`${URL_A}&v=new`);
     });
 });

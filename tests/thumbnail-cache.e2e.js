@@ -254,6 +254,43 @@ for (const phone of [true, false]) {
                 }
             });
 
+            await test.step('a regenerated thumbnail is still there after a reload', async () => {
+                const settings = async (action, data = {}) => {
+                    const response = await account.context.request.post(`/api/server-admin/config/thumbnail-settings/${action}`, { headers: account.headers, data });
+                    expect(response.ok(), await response.text()).toBe(true);
+                    return await response.json();
+                };
+                const listedWidth = () => first.evaluate(async avatar => {
+                    const image = [...document.querySelectorAll('#rm_print_characters_block img')]
+                        .find(({ src }) => src.includes('/thumbnail?') && decodeURIComponent(src).includes(avatar));
+                    await image?.decode().catch(() => {});
+                    return image?.naturalWidth ?? 0;
+                }, account.avatar);
+                const showsWidth = async (width, message) => {
+                    await reload(first);
+                    await tab(first, 'characters', 'characters');
+                    await expect.poll(listedWidth, { timeout: 20000, message }).toBe(width);
+                };
+                await tab(first, 'characters', 'characters');
+                await expect.poll(listedWidth, { timeout: 20000 }).toBeGreaterThan(0);
+                const before = await listedWidth();
+                const after = before === 120 ? 140 : 120;
+
+                // Saved without clearing, so the existing thumbnails stay until one is made again.
+                const current = await settings('get');
+                const resized = ({ dimensions, ...rest }) => ({ ...rest, dimensions: { ...dimensions, avatar: [after, after * 1.5] } });
+                await settings('save', { settings: resized(current.settings), mobileSettings: resized(current.mobileSettings),
+                    expectedLastModifiedMs: current.lastModifiedMs, clearCache: false });
+                for (let i = 0; i < 2; i++) await showsWidth(before, 'Saving the settings keeps the thumbnail');
+
+                await openChat(first, account.avatar);
+                await tab(first, 'characters', 'editor');
+                const regenerated = first.waitForResponse(response => response.url().endsWith('/api/characters/regenerate-thumbnail'));
+                await first.locator('#char-management-dropdown').selectOption({ label: 'Regenerate Thumbnail' });
+                expect((await regenerated).ok()).toBe(true);
+                for (let i = 0; i < 2; i++) await showsWidth(after, 'The regenerated thumbnail is there after a reload');
+            });
+
             await test.step('a message zooms the picture it shows', async () => {
                 // Only drawn in this page, never saved: one message with the persona's picture, one with a Scenario Note's own.
                 const scenario = `data:image/png;base64,${picture(GREEN, 40, 60).toString('base64')}`;

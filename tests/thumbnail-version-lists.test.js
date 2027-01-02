@@ -98,6 +98,11 @@ describe('picture labels in list answers', () => {
         return response.json();
     }
 
+    // A label describes the stored thumbnail, so there has to be one before a list can name it for good.
+    async function makeThumbnail(type, file) {
+        await (await fetch(`${baseUrl}/thumbnail?type=${type}&file=${file}`)).arrayBuffer();
+    }
+
     async function lifetime(type, file, version) {
         const response = await fetch(`${baseUrl}/thumbnail?type=${type}&file=${file}&v=${version}`);
         expect(response.status).toBe(200);
@@ -106,6 +111,7 @@ describe('picture labels in list answers', () => {
     }
 
     test('characters carry a label the picture address accepts, in first and repeated lists', async () => {
+        await makeThumbnail('avatar', 'Mira.png');
         const [first] = await post('/api/characters/all');
         const [repeated] = await post('/api/characters/all');
         const single = await post('/api/characters/get', { avatar_url: 'Mira.png' });
@@ -121,6 +127,7 @@ describe('picture labels in list answers', () => {
         const replacement = path.join(directories.characters, 'replacement.tmp');
         fs.copyFileSync(picture, replacement);
         fs.renameSync(replacement, path.join(directories.characters, 'Mira.png'));
+        await makeThumbnail('avatar', 'Mira.png');
         const [after] = await post('/api/characters/all');
 
         expect(after.thumbnail_version).not.toBe(before.thumbnail_version);
@@ -131,12 +138,14 @@ describe('picture labels in list answers', () => {
     test('personas keep the plain list unless labels are asked for', async () => {
         expect(await post('/api/avatars/get')).toEqual(['me.png']);
 
+        await makeThumbnail('persona', 'me.png');
         const { images, versions } = await post('/api/avatars/get?versions=1');
         expect(images).toEqual(['me.png']);
         expect(await lifetime('persona', 'me.png', versions['me.png'])).toBe(LONG_LIFETIME);
     });
 
     test('backgrounds carry a label the picture address accepts', async () => {
+        await makeThumbnail('bg', 'room.png');
         const { images } = await post('/api/backgrounds/all');
         expect(images.map(image => image.filename)).toEqual(['room.png']);
         expect(await lifetime('bg', 'room.png', images[0].version)).toBe(LONG_LIFETIME);

@@ -3223,7 +3223,7 @@ router.post('/get', validateAvatarUrlMiddleware, async function (request, respon
         // Neconyan: see the sidecar overlay in POST /all.
         data.chat = getEntityLastChat(getEntityDateAddedRoot(request.user.directories), item) ?? data.chat;
 
-        return response.send({ ...data, thumbnail_version: thumbnailVersion(request.user.directories, 'avatar', fileStat) });
+        return response.send({ ...data, thumbnail_version: thumbnailVersion(request.user.directories, 'avatar', item, fileStat) });
     } catch (err) {
         console.error(err);
         response.sendStatus(500);

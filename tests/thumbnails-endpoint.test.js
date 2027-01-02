@@ -421,7 +421,12 @@ describe('thumbnail file name resolution', () => {
         const original = path.join(directories.characters, file);
         fs.writeFileSync(original, await solid(0xff0000ff));
         const query = `type=avatar&file=${encodeURIComponent(file)}${preset}`;
-        const old = thumbnailVersions(directories, 'avatar', [file])[file];
+        const label = () => thumbnailVersions(directories, 'avatar', [file])[file];
+        // The thumbnail is made by this request, so its label did not describe it yet.
+        const made = await requestThumbnail(`${query}&v=${label()}`);
+        expect(made.headers.get('cache-control')).toBe(CHECKED_EACH_TIME);
+        expect(await pixel(made)).toBe(0xff0000ff);
+        const old = label();
 
         const labelled = await requestThumbnail(`${query}&v=${old}`);
         expect(labelled.headers.get('cache-control')).toBe(LONG_LIFETIME);
@@ -433,28 +438,134 @@ describe('thumbnail file name resolution', () => {
         }
 
         fs.writeFileSync(original, await solid(0x00ff00ff));
-        const current = thumbnailVersions(directories, 'avatar', [file])[file];
-        expect(current).not.toBe(old);
+        expect(label()).not.toBe(old);
         const outdated = await requestThumbnail(`${query}&v=${old}`);
         expect(outdated.headers.get('cache-control')).toBe(CHECKED_EACH_TIME);
         expect(await pixel(outdated)).toBe(0x00ff00ff);
-        const fresh = await requestThumbnail(`${query}&v=${current}`);
+        const fresh = await requestThumbnail(`${query}&v=${label()}`);
         expect(fresh.headers.get('cache-control')).toBe(LONG_LIFETIME);
         expect(await pixel(fresh)).toBe(0x00ff00ff);
     });
 
-    test('changes the label with the thumbnail settings and between accounts', () => {
-        writeCharacter('Mara.png');
+    test('changes the label with the stored thumbnails and between accounts, not with settings they were not made with', async () => {
+        usePng();
+        fs.writeFileSync(path.join(directories.characters, 'Mara.png'), await solid(0xff0000ff));
         const label = (owner = directories) => thumbnailVersions(owner, 'avatar', ['Mara.png', 'missing.png']);
         const first = label();
         expect(Object.keys(first)).toEqual(['Mara.png']);
         expect(label()).toEqual(first);
-        setThumbnailMobileRuntimeSettings({ ...originalMobileThumbnailSettings, quality: 41 });
-        const second = label();
-        expect(second).not.toEqual(first);
+        await (await requestThumbnail('type=avatar&file=Mara.png')).arrayBuffer();
+        const desktop = label();
+        expect(desktop).not.toEqual(first);
+        await (await requestThumbnail('type=avatar&file=Mara.png&preset=mobile')).arrayBuffer();
+        const both = label();
+        expect(both).not.toEqual(desktop);
+        setThumbnailMobileRuntimeSettings({ enabled: true, format: 'png', quality: 41 });
         setThumbnailDimensions({ ...originalThumbnailDimensions, avatar: [6, 8] });
-        expect(label()).not.toEqual(second);
+        expect(label()).toEqual(both);
+        setThumbnailMobileRuntimeSettings({ enabled: false, format: 'png', quality: 41 });
+        expect(label()).not.toEqual(both);
         expect(label({ ...directories, root: '/other' })).not.toEqual(label());
+    });
+
+    describe.each(['', '&preset=mobile'])('a browser that keeps labelled pictures%s', preset => {
+        const file = 'Mara.png';
+        const query = `type=avatar&file=${file}${preset}`;
+        const send = async (address, base = baseUrl) => {
+            const response = await fetch(`${base}/thumbnail?${address}`);
+            return { long: response.headers.get('cache-control') === LONG_LIFETIME, bytes: Buffer.from(await response.arrayBuffer()) };
+        };
+        // Keeps what it may keep, and never asks again for an address it holds, as a browser does.
+        const openBrowser = () => {
+            const kept = new Map();
+            return async (base, versions = thumbnailVersions) => {
+                const address = `${query}&v=${versions(directories, 'avatar', [file])[file]}`;
+                if (kept.has(address)) return kept.get(address);
+                const { long, bytes } = await send(address, base);
+                if (long) kept.set(address, bytes);
+                return bytes;
+            };
+        };
+        const resize = (width, height) => {
+            setThumbnailDimensions({ ...originalThumbnailDimensions, avatar: [width, height] });
+            setThumbnailMobileDimensions({ ...originalMobileThumbnailDimensions, avatar: [width, height] });
+        };
+        const width = bytes => imageSize(bytes).width;
+
+        beforeEach(async () => {
+            usePng();
+            resize(8, 12);
+            fs.writeFileSync(path.join(directories.characters, file), await solid(0xff0000ff, 64));
+        });
+
+        test('shows thumbnails made after the settings changed and the cache was cleared later', async () => {
+            const visit = openBrowser();
+            for (let i = 0; i < 2; i++) expect(width(await visit())).toBe(8);
+
+            resize(16, 24);
+            // Saving alone keeps the existing thumbnails.
+            for (let i = 0; i < 2; i++) expect(width(await visit())).toBe(8);
+
+            invalidateThumbnail(directories, 'avatar', file);
+            for (let i = 0; i < 3; i++) expect(width(await visit())).toBe(16);
+        });
+
+        test('shows the new thumbnails of an account whose cache another one did not clear', async () => {
+            const first = directories;
+            const second = Object.fromEntries(Object.entries(first).map(([key, folder]) => [key, folder.replace(tempRoot, path.join(tempRoot, 'second'))]));
+            for (const folder of Object.values(second)) fs.mkdirSync(folder, { recursive: true });
+            fs.copyFileSync(path.join(first.characters, file), path.join(second.characters, file));
+            const visit = openBrowser();
+            directories = second;
+            for (let i = 0; i < 2; i++) expect(width(await visit())).toBe(8);
+
+            resize(16, 24);
+            invalidateThumbnail(first, 'avatar', file);
+            for (let i = 0; i < 2; i++) expect(width(await visit())).toBe(8);
+
+            invalidateThumbnail(second, 'avatar', file);
+            for (let i = 0; i < 3; i++) expect(width(await visit())).toBe(16);
+        });
+
+        test('shows a regenerated thumbnail', async () => {
+            const visit = openBrowser();
+            for (let i = 0; i < 2; i++) await visit();
+            resize(16, 24);
+            for (let i = 0; i < 2; i++) expect(width(await visit())).toBe(8);
+            invalidateThumbnail(directories, 'avatar', file);
+            await generateThumbnail(directories, 'avatar', file, false, preset ? 'mobile' : 'desktop');
+            for (let i = 0; i < 2; i++) expect(width(await visit())).toBe(16);
+        });
+
+        test('shows new thumbnails after a restart with an edited config', async () => {
+            const visit = openBrowser();
+            for (let i = 0; i < 2; i++) await visit();
+            const variables = { SILLYTAVERN_THUMBNAILS_FORMAT: 'jpg', SILLYTAVERN_THUMBNAILS_MOBILE_FORMAT: 'jpg' };
+            Object.assign(process.env, variables);
+            let restarted;
+            try {
+                restarted = await import(`../src/endpoints/thumbnails.js?restarted=${preset}`);
+            } finally {
+                for (const name of Object.keys(variables)) delete process.env[name];
+            }
+            expect(restarted.getThumbnailRuntimeSettings().format).toBe('jpg');
+            const app = express();
+            app.use((request, _response, next) => {
+                request.user = { profile: { handle: 'thumbnails-test-user' }, directories };
+                next();
+            });
+            app.use('/thumbnail', restarted.router);
+            const second = await new Promise(resolve => { const listening = app.listen(0, '127.0.0.1', () => resolve(listening)); });
+            try {
+                const base = `http://127.0.0.1:${second.address().port}`;
+                const isPng = bytes => bytes.subarray(1, 4).toString() === 'PNG';
+                for (let i = 0; i < 2; i++) expect(isPng(await visit(base, restarted.thumbnailVersions))).toBe(true);
+                restarted.invalidateThumbnail(directories, 'avatar', file);
+                for (let i = 0; i < 3; i++) expect(isPng(await visit(base, restarted.thumbnailVersions))).toBe(false);
+            } finally {
+                await new Promise(resolve => second.close(resolve));
+            }
+        });
     });
 
     test('notices an original replaced by a file with an older date', async () => {
@@ -500,12 +611,14 @@ describe('thumbnail file name resolution', () => {
         writeCharacter('Mara.png');
         fs.writeFileSync(path.join(directories.characters, 'notes.txt'), 'x');
         fs.writeFileSync(path.join(directories.avatars, 'me.png'), PNG_FIXTURE);
+        writeBackground('room.png');
 
         const response = await fetch(`${baseUrl}/thumbnail/versions`, { method: 'POST' });
 
         expect(await response.json()).toEqual({
             avatar: { ...thumbnailVersions(directories, 'avatar', ['Mara.png']) },
             persona: { ...thumbnailVersions(directories, 'persona', ['me.png']) },
+            bg: { ...thumbnailVersions(directories, 'bg', ['room.png']) },
         });
     });
 

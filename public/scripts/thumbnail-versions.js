@@ -68,24 +68,49 @@ export function withoutThumbnailVersion(url) {
 }
 
 /**
+ * Asks for current labels, for changes the lists do not bring: another browser's, or cleared thumbnails.
+ * @param {() => HeadersInit} getHeaders Request headers
+ * @returns {Promise<boolean>} Whether the labels arrived
+ */
+export async function refreshThumbnailVersions(getHeaders) {
+    const since = beginThumbnailVersions();
+    try {
+        const response = await fetch('/thumbnail/versions', { method: 'POST', headers: getHeaders(), body: '{}', signal: AbortSignal.timeout?.(REFRESH_INTERVAL) });
+        if (!response.ok) return false;
+        const labels = await response.json();
+        for (const type of ['avatar', 'persona', 'bg']) rememberThumbnailVersions(type, labels[type], since);
+        return true;
+    } catch {
+        // The labels already held stay in use until the next list or return.
+        return false;
+    }
+}
+
+/**
  * Asks for current labels when someone returns to a page left open, in case another browser replaced a picture meanwhile.
+ * Labels that arrived less than 30 seconds ago are asked for again once that time is over; a failed request does not count.
  * @param {() => HeadersInit} getHeaders Request headers
  */
 export function refreshThumbnailVersionsOnReturn(getHeaders) {
-    let last = Date.now();
+    let last = -Infinity;
+    let asking = false;
+    let timer = null;
     const refresh = async () => {
-        if (document.visibilityState !== 'visible' || Date.now() - last < REFRESH_INTERVAL) return;
-        last = Date.now();
-        const since = beginThumbnailVersions();
-        try {
-            const response = await fetch('/thumbnail/versions', { method: 'POST', headers: getHeaders(), body: '{}' });
-            if (!response.ok) return;
-            const { avatar, persona } = await response.json();
-            rememberThumbnailVersions('avatar', avatar, since);
-            rememberThumbnailVersions('persona', persona, since);
-        } catch {
-            // The labels already held stay in use until the next list or return.
+        if (document.visibilityState !== 'visible' || asking) return;
+        const now = Date.now();
+        const wait = last + REFRESH_INTERVAL - now;
+        if (wait > 0) {
+            timer ??= setTimeout(() => {
+                timer = null;
+                void refresh();
+            }, Math.min(wait, REFRESH_INTERVAL));
+            return;
         }
+        clearTimeout(timer);
+        timer = null;
+        asking = true;
+        if (await refreshThumbnailVersions(getHeaders)) last = now;
+        asking = false;
     };
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);

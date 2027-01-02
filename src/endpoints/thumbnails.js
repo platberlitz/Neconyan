@@ -183,17 +183,28 @@ export function getThumbnailMobileRuntimeSettings() {
     return { ...thumbnailMobileRuntimeSettings };
 }
 
+const describeFile = stat => stat ? [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs] : null;
+
 /**
- * Labels the picture a thumbnail address shows now: the original file plus the settings its thumbnails are made with.
+ * Labels the thumbnails stored for a picture now. It describes the stored files themselves and not the settings they
+ * would be made with, because changed settings leave existing thumbnails alone and a cleared one is made anew from the
+ * same picture. The picture itself is part of it, so that a replaced one has a new address before its thumbnail exists.
  * @param {import('../users.js').UserDirectoryList} directories User directories
  * @param {ThumbnailType} type Type of the thumbnail
- * @param {fs.Stats} stat Current stat of the original file
- * @returns {string} Label to send as `v` in the address
+ * @param {string} file File name
+ * @param {fs.Stats} [stat] Current stat of the original file, if the caller already has it
+ * @returns {string|null} Label to send as `v` in the address, or null without an original
  */
-export function thumbnailVersion(directories, type, stat) {
+export function thumbnailVersion(directories, type, file, stat = fs.statSync(path.join(getOriginalFolder(directories, type), file), { throwIfNoEntry: false })) {
+    if (!stat) return null;
+    const stored = preset => {
+        const folder = getThumbnailFolder(directories, type, preset);
+        return folder ? describeFile(fs.statSync(path.join(folder, file), { throwIfNoEntry: false })) : null;
+    };
     return createHash('sha256').update(JSON.stringify([
-        directories.root, type, stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs,
-        thumbnailRuntimeSettings, dimensions[type], thumbnailMobileRuntimeSettings, mobileDimensions[type],
+        directories.root, type, file, describeFile(stat), stored('desktop'), stored('mobile'),
+        // Without mobile thumbnails, their addresses are answered with the desktop ones.
+        thumbnailMobileRuntimeSettings.enabled,
     ])).digest('base64url').slice(0, 16);
 }
 
@@ -205,11 +216,10 @@ export function thumbnailVersion(directories, type, stat) {
  * @returns {Record<string, string>} Labels by file name
  */
 export function thumbnailVersions(directories, type, files) {
-    const folder = getOriginalFolder(directories, type);
     const versions = Object.create(null);
     for (const file of files) {
-        const stat = fs.statSync(path.join(folder, file), { throwIfNoEntry: false });
-        if (stat) versions[file] = thumbnailVersion(directories, type, stat);
+        const version = thumbnailVersion(directories, type, file);
+        if (version) versions[file] = version;
     }
     return versions;
 }
@@ -406,13 +416,14 @@ async function processImageOnce(file, originalFolder, thumbnailFolder, type, pre
 }
 
 /**
- * Current labels for every avatar and persona picture, for a page that was left open while another browser replaced one.
+ * Current labels for every avatar, persona and background picture, for a page that was left open while another browser replaced one.
  */
 apiRouter.post('/versions', function (request, response) {
     const { directories } = request.user;
     return response.send({
         avatar: thumbnailVersions(directories, 'avatar', fs.readdirSync(directories.characters).filter(file => file.endsWith('.png'))),
         persona: thumbnailVersions(directories, 'persona', getImages(directories.avatars)),
+        bg: thumbnailVersions(directories, 'bg', getImages(directories.backgrounds)),
     });
 });
 
@@ -470,10 +481,7 @@ publicRouter.get('/', async function (request, response) {
         const pathToCachedFile = resolveDirectChildPath(thumbnailFolder, file);
         if (!pathToCachedFile) return response.sendStatus(403);
 
-        const currentVersion = () => {
-            const stat = fs.statSync(pathToOriginalFile, { throwIfNoEntry: false });
-            return stat ? thumbnailVersion(request.user.directories, type, stat) : null;
-        };
+        const currentVersion = () => thumbnailVersion(request.user.directories, type, file);
         const versionBefore = requestedVersion ? currentVersion() : null;
 
         // Check freshness even when a cached desktop or mobile thumbnail exists.
@@ -490,7 +498,8 @@ publicRouter.get('/', async function (request, response) {
             response.type(bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'jpg'
                 : bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) ? 'png' : path.extname(file));
             if (versionBefore && requestedVersion === versionBefore && versionBefore === currentVersion()) {
-                // This address changes with the picture, so the browser need not ask again.
+                // The stored file was the same before and after it was read, and a new one gets a new address.
+                // A thumbnail made by this very request is not labelled yet, so it is asked for once more.
                 response.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
             } else {
                 response.setHeader('Cache-Control', 'public, max-age=0');
