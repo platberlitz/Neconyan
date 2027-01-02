@@ -59,6 +59,8 @@ export async function reloadWithSlowExtension(app, { phone, activeConnection = f
     await expect(page.locator('.welcomePanel .recentChat .recentChatOpen').first()).toBeVisible({ timeout: 60000 });
     await expect.poll(() => held).toBeGreaterThan(0);
     expect(await isReady(page)).toBe(false);
+    // Home has no message box, so the first message can only follow an opened chat.
+    await expect(page.locator('#send_textarea')).toBeHidden();
     await page.evaluate(() => {
         window.chatTaps = 0;
         // The startup hold stops a tap at the window, so only taps that are carried out get this far.
@@ -85,19 +87,26 @@ export async function expectChatOpenedOnce(page) {
     expect(await page.evaluate(() => window.chatTaps)).toBe(1);
 }
 
+export async function sendNow(page) {
+    const composer = page.locator('#send_textarea');
+    await composer.fill('Early hello');
+    await composer.press('Enter');
+}
+
+/** Presses Enter twice in the open chat while an extension is still on its way: the message must stay in the box. */
 export async function sendTwice(page) {
     const composer = page.locator('#send_textarea');
     await composer.fill('Early hello');
     await composer.press('Enter');
     await composer.press('Enter');
-    await expect(page.locator('#chat .mes[is_user="true"]')).toHaveCount(0);
+    await expect(page.locator('#chat .mes[is_user="true"]').filter({ hasText: 'Early hello' })).toHaveCount(0);
     await expect(composer).toHaveValue(/^Early hello\s*$/);
-    expect(await isReady(page)).toBe(false);
 }
 
+/** The saved chat already holds one message from the person. */
 export async function expectSentOnce(page) {
     const mine = page.locator('#chat .mes[is_user="true"]');
     await expect(mine.filter({ hasText: 'Early hello' })).toHaveCount(1, { timeout: 90000 });
     await expect.poll(() => isReady(page), { timeout: 60000 }).toBe(true);
-    await expect(mine).toHaveCount(1);
+    await expect(mine).toHaveCount(2);
 }

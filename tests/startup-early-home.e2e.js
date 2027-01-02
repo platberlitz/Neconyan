@@ -1,7 +1,7 @@
 /* global document, window */
 import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
-import { AGENTS, AGENTS_PANEL, IMAGE_EXTENSION, DIALOGUE_COLORS, isReady, reloadWithSlowExtension, tapChatTwice, expectChatOpenedOnce, sendTwice, expectSentOnce } from './startup-late-extension-helpers.js';
+import { AGENTS, AGENTS_PANEL, IMAGE_EXTENSION, DIALOGUE_COLORS, isReady, reloadWithSlowExtension, tapChatTwice, expectChatOpenedOnce, sendNow, sendTwice, expectSentOnce } from './startup-late-extension-helpers.js';
 
 test.setTimeout(180000);
 // eslint-disable-next-line playwright/no-skipped-test -- Uses an owned server, because a person's own extension has to be installed.
@@ -136,27 +136,31 @@ for (const phone of [true, false]) {
         expect(app.navigationErrors).toEqual([]);
     });
 
-    test(`a message sent while extensions start goes out once on ${device}`, async ({ app }) => {
+    test(`the first message after an early tap reaches an extension that came last on ${device}`, async ({ app }) => {
         const { page, release } = await reloadWithSlowExtension(app, { phone, activeConnection: true });
         try {
-            await sendTwice(page);
+            await tapChatTwice(page, phone);
         } finally {
             release();
         }
+        await expectChatOpenedOnce(page);
+        await sendNow(page);
         await expectSentOnce(page);
         await expect.poll(() => page.evaluate(() => [window.lateHook.sent, window.lateHook.generated])).toEqual([1, 1]);
         expect(app.navigationErrors).toEqual([]);
     });
 
-    test(`an early message carries the Dialogue Colors prompt on ${device}`, async ({ app }) => {
+    test(`the first message after an early tap carries the Dialogue Colors prompt on ${device}`, async ({ app }) => {
         const { page, release } = await reloadWithSlowExtension(app, { phone, activeConnection: true, extension: DIALOGUE_COLORS, configure(settings) {
             settings.extension_settings['dialogue-colors'] = { ...settings.extension_settings['dialogue-colors'], enabled: true, coloringEngine: 'llm', promptMode: 'inject' };
         } });
         try {
-            await sendTwice(page);
+            await tapChatTwice(page, phone);
         } finally {
             release();
         }
+        await expectChatOpenedOnce(page);
+        await sendNow(page);
         await expectSentOnce(page);
         const replies = () => app.provider.calls.map(call => JSON.stringify(call)).filter(call => call.includes('Early hello'));
         await expect.poll(() => replies().length).toBeGreaterThan(0);
@@ -164,11 +168,12 @@ for (const phone of [true, false]) {
         expect(app.navigationErrors).toEqual([]);
     });
 
-    test(`typed text survives a reload and a failed start on ${device}`, async ({ app }) => {
+    test(`a kept message survives a reload and a failed start on ${device}`, async ({ app }) => {
         const { page, release, account } = await reloadWithSlowExtension(app, { phone, activeConnection: true });
         const composer = page.locator('#send_textarea');
-        await composer.fill('Early hello');
-        await composer.press('Enter');
+        await tapChatTwice(page, phone);
+        await expectChatOpenedOnce(page);
+        await sendTwice(page);
         await expect(page.locator('#toast-container')).toContainText('Your message is kept');
         await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.locator('.welcomePanel .recentChat .recentChatOpen').first()).toBeVisible({ timeout: 60000 });
@@ -176,16 +181,14 @@ for (const phone of [true, false]) {
         expect(await isReady(page)).toBe(false);
 
         await account.context.route(/\/scripts\/chat-navigation\.js/, route => route.abort());
-        await composer.fill('Early hello again');
-        await composer.press('Enter');
         release();
+        await page.reload({ waitUntil: 'domcontentloaded' });
         await expect(page.locator('#neconyan-startup-failure')).toBeVisible({ timeout: 60000 });
-        await expect(page.locator('#chat .mes[is_user="true"]')).toHaveCount(0);
         await account.context.unroute(/\/scripts\/chat-navigation\.js/);
         await page.reload({ waitUntil: 'domcontentloaded' });
         await expect.poll(() => isReady(page), { timeout: 60000 }).toBe(true);
-        await expect(composer).toHaveValue(/^Early hello again\s*$/);
-        await expect(page.locator('#chat .mes[is_user="true"]')).toHaveCount(0);
+        await expect(composer).toHaveValue(/^Early hello\s*$/);
+        await expect(page.locator('#chat .mes').filter({ hasText: 'Early hello' })).toHaveCount(0);
     });
 
     test(`an early tap still opens its chat when an extension fails on ${device}`, async ({ app }) => {
@@ -198,13 +201,15 @@ for (const phone of [true, false]) {
         await expectChatOpenedOnce(page);
     });
 
-    test(`an early message still goes out once when an extension fails on ${device}`, async ({ app }) => {
+    test(`the first message still goes out once when an extension failed on ${device}`, async ({ app }) => {
         const { page, release } = await reloadWithSlowExtension(app, { phone, activeConnection: true });
         try {
-            await sendTwice(page);
+            await tapChatTwice(page, phone);
         } finally {
             release('fail');
         }
+        await expectChatOpenedOnce(page);
+        await sendNow(page);
         await expectSentOnce(page);
     });
 
@@ -226,11 +231,13 @@ for (const phone of [true, false]) {
             const { page, release } = await reloadWithSlowExtension(app, { phone, activeConnection: true });
             const notice = page.locator('#toast-container .toast').filter({ hasText: 'Late Hook' });
             try {
+                await tapChatTwice(page, phone);
+                await expectChatOpenedOnce(page);
                 await sendTwice(page);
                 await expect(notice).toBeVisible({ timeout: 90000 });
                 await expect.poll(() => isReady(page)).toBe(true);
                 await expect(page.locator('#send_textarea')).toHaveValue(/^Early hello\s*$/);
-                await expect(page.locator('#chat .mes[is_user="true"]')).toHaveCount(0);
+                await expect(page.locator('#chat .mes[is_user="true"]')).toHaveCount(1);
                 if (choice === 'sends anyway') {
                     const button = notice.getByRole('button', { name: 'Send anyway' });
                     await (phone ? button.tap() : button.click());
