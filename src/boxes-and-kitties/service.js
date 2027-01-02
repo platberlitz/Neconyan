@@ -4369,12 +4369,18 @@ export async function retryChoices(accountRoot, id) {
         if (loaded.state.status !== 'active') {
             throw new StoreError(409, 'campaign_sealed', 'That campaign has ended and is sealed.');
         }
+        if (loaded.state.phase === 'paused-error' && loaded.state.pending?.kind === 'reroll') {
+            return { resumeSeq: loaded.state.seq };
+        }
         if (loaded.state.phase !== 'awaiting-choice') {
             throw new StoreError(409, 'choices_not_waiting', 'No choice menu is waiting right now.');
         }
         if (storytellerNotices.get(streamKey(root, id))?.step === 'choices') noteStoryteller(root, id, null);
         return { loaded, world: readWorld(loaded.dir) };
     });
+    if (snap.resumeSeq !== undefined) {
+        return resume(accountRoot, id, { seq: snap.resumeSeq });
+    }
     await upgradeLiveOffer(root, id, snap.loaded, snap.world, { forceRetry: true });
     const view = await withLock(campaignLockKey(root, id), () => viewOf(root, id, openLive(root, id), snap.world));
     return { status: 200, body: { campaign: view, state: view.state, storyteller: view.storyteller } };
