@@ -351,7 +351,7 @@ body.neconyan .sb-shell-header > .neco-page-menu {
 }
 
 body.neconyan #right-nav-panel .sb-shell-header > .neco-page-menu {
-    right: 112px;
+    right: 120px;
 }
 
 /* A docked page is as narrow as a phone, so its lists become rows above the content. */
