@@ -1,0 +1,184 @@
+/* global document, window */
+import { expect, test } from '@playwright/test';
+import { isScopedSettingsRead } from './chat-scroll-regression-helpers.js';
+import { gunzipSync } from 'node:zlib';
+
+test.use({ serviceWorkers: 'block', contextOptions: { reducedMotion: 'reduce' } });
+
+const DESKTOP = { width: 1280, height: 900 };
+const PHONE = { width: 393, height: 852 };
+
+/** Opens the app with its saves answered here, so a run never changes the server's settings. */
+async function openApp(page, { power = {} } = {}) {
+    expect(process.env.NECONYAN_TEST_BASE_URL, 'Use an explicit disposable preview').toBeTruthy();
+    expect(process.env.NECONYAN_RELEASE_TEST_DISPOSABLE, 'Set NECONYAN_RELEASE_TEST_DISPOSABLE=1 for an explicitly disposable server').toBe('1');
+    await page.route('**/api/settings/save', async route => {
+        let bytes = route.request().postDataBuffer();
+        if (route.request().headers()['content-encoding'] === 'gzip') bytes = gunzipSync(bytes);
+        const settings = JSON.parse(bytes.toString());
+        await route.fulfill({ json: { result: 'ok', version: Number(settings._version || 0) + 1, settingsRevision: Number(settings._settingsRevision || 0) + 1 } });
+    });
+    await page.route('**/api/settings/get', async route => {
+        if (isScopedSettingsRead(route.request())) return route.continue();
+        const response = await route.fetch();
+        const body = await response.json();
+        if (typeof body.settings !== 'string') return route.fulfill({ response, json: body });
+        const settings = JSON.parse(body.settings);
+        settings.accountStorage = { ...settings.accountStorage, 'NeconyanWorkspaceRailCollapsed.v1': 'false', 'NeconyanSimpleMode.v1': 'off', 'NeconyanTutorialStatus.v1': 'skipped' };
+        settings.power_user = { ...settings.power_user, movingUI: true, movingUIState: {}, phone_sidebar_side: 'left', ...power };
+        await route.fulfill({ response, json: { ...body, settings: JSON.stringify(settings) } });
+    });
+    await page.goto('/');
+    await page.waitForFunction(() => document.body.classList.contains('neconyan-rail-ready') && document.querySelector('.neco-page-menu'));
+    await page.evaluate(() => window.NeconyanShell.closeWorkspace());
+    await page.addStyleTag({ content: '#nn-update-toast, #toast-container, #qig-setup-wizard, #neconyan-tour-coachmark { display: none !important; }' });
+}
+
+const box = (page, selector) => page.evaluate(selector => {
+    const { left, top, width, height } = document.querySelector(selector).getBoundingClientRect();
+    return [left, top, width, height].map(Math.round);
+}, selector);
+const openScratchpad = page => page.evaluate(async () => {
+    await (await import('/scripts/scratchpad/index.js')).openScratchpad({ tab: 'chat' });
+});
+const openNotes = page => page.evaluate(async () => {
+    await (await import('/scripts/notebooks/notes-app.js')).openNotes();
+});
+async function choose(page, root, action) {
+    await page.locator(`${root} .neco-window-menu-button`).first().click();
+    await page.locator(`.neco-window-menu [data-window-action="${action}"]`).click();
+}
+async function drag(page, selector, x, y, { escape = false } = {}) {
+    const from = await page.locator(selector).first().boundingBox();
+    await page.mouse.move(from.x + 90, from.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 110, from.y + 40, { steps: 3 });
+    await page.mouse.move(x, y, { steps: 6 });
+    if (escape) await page.keyboard.press('Escape');
+    await page.mouse.up();
+}
+
+test.describe('on a computer', () => {
+    test.use({ viewport: DESKTOP });
+
+    test('nothing moves until the user moves it', async ({ page }) => {
+        await openApp(page);
+        expect(await box(page, '#neconyan-workspace-rail')).toEqual([0, 0, 244, 900]);
+        const [left, , width] = await box(page, '#sheld');
+        expect([left, width]).toEqual([244, 1036]);
+        await openScratchpad(page);
+        expect((await box(page, '#neconyan-scratchpad')).filter((_, index) => index !== 1 && index !== 3)).toEqual([860, 420]);
+        await expect(page.locator('body')).not.toHaveClass(/neco-docks-on/);
+    });
+
+    test('the sidebar moves to the right and resizes by pointer and keyboard', async ({ page }) => {
+        await openApp(page);
+        await choose(page, '#neconyan-workspace-rail', 'right');
+        expect(await box(page, '#neconyan-workspace-rail')).toEqual([1036, 0, 244, 900]);
+        expect((await box(page, '#sheld'))[0]).toBe(0);
+        const handle = page.locator('#neconyan-sidebar-resizer');
+        await handle.focus();
+        await page.keyboard.press('ArrowLeft');
+        expect((await box(page, '#neconyan-workspace-rail'))[2]).toBe(276);
+        const at = await handle.boundingBox();
+        await page.mouse.move(at.x + 2, 500);
+        await page.mouse.down();
+        await page.mouse.move(at.x - 48, 500, { steps: 4 });
+        await page.mouse.up();
+        expect((await box(page, '#neconyan-workspace-rail'))[2]).toBe(326);
+        await choose(page, '#neconyan-workspace-rail', 'reset');
+        expect(await box(page, '#neconyan-workspace-rail')).toEqual([0, 0, 244, 900]);
+    });
+
+    test('windows share a side, collapse to a strip and never cover the chat', async ({ page }) => {
+        await openApp(page);
+        await openScratchpad(page);
+        await choose(page, '#neconyan-scratchpad', 'left');
+        expect((await box(page, '#neconyan-scratchpad'))[0]).toBe(244);
+        expect((await box(page, '#sheld'))[0]).toBe(664);
+
+        await openNotes(page);
+        await choose(page, '#neconyan-notes', 'left');
+        const [pad, notes, chat] = [await box(page, '#neconyan-scratchpad'), await box(page, '#neconyan-notes'), await box(page, '#sheld')];
+        expect(notes[0]).toBe(pad[0]);
+        const [upper, lower] = [pad, notes].sort((a, b) => a[1] - b[1]);
+        expect(lower[1]).toBeGreaterThanOrEqual(upper[1] + upper[3]);
+        expect(chat[0]).toBeGreaterThanOrEqual(pad[0] + pad[2]);
+        expect(chat[2]).toBeGreaterThanOrEqual(360);
+
+        await page.setViewportSize({ width: 1280, height: 480 });
+        await expect(page.locator('.neco-dock-tabs [role="tab"]')).toHaveCount(2);
+        await page.setViewportSize(DESKTOP);
+        await expect(page.locator('.neco-dock-divider')).toHaveCount(1);
+
+        await choose(page, '#neconyan-notes', 'collapse');
+        await expect(page.locator('.neco-dock-strip')).toHaveCount(1);
+        expect((await box(page, '.neco-dock-strip'))[2]).toBe(44);
+        await page.locator('.neco-dock-strip').click();
+        await expect(page.locator('.neco-dock-strip')).toHaveCount(0);
+    });
+
+    test('a header drag docks, floats or cancels', async ({ page }) => {
+        await openApp(page);
+        await openScratchpad(page);
+        const header = '#neconyan-scratchpad .scratchpad-header';
+        const before = await box(page, '#neconyan-scratchpad');
+        await drag(page, header, 300, 400, { escape: true });
+        expect(await box(page, '#neconyan-scratchpad')).toEqual(before);
+        await drag(page, header, 300, 400);
+        await expect(page.locator('#neconyan-scratchpad')).toHaveAttribute('data-neco-dock', 'left');
+        await drag(page, header, 780, 200);
+        await expect(page.locator('#neconyan-scratchpad')).toHaveAttribute('data-neco-dock', 'float');
+        expect((await box(page, '#sheld'))[0]).toBe(244);
+    });
+
+    test('resetting puts everything back and Undo restores it', async ({ page }) => {
+        await openApp(page);
+        await openScratchpad(page);
+        await choose(page, '#neconyan-scratchpad', 'left');
+        await choose(page, '#neconyan-workspace-rail', 'arrange');
+        await page.locator('.neco-arrange').getByRole('button', { name: 'Reset layout' }).click();
+        await expect.poll(async () => (await box(page, '#neconyan-scratchpad'))[0]).toBe(860);
+        await page.locator('.neco-layout-notice button').click();
+        await expect.poll(async () => (await box(page, '#neconyan-scratchpad'))[0]).toBe(244);
+    });
+
+    test('a full page docks beside the chat', async ({ page }) => {
+        await openApp(page);
+        await page.evaluate(() => window.NeconyanShell.openTab('right', 'settings'));
+        await choose(page, '#user-settings-block', 'right');
+        const [left, , width] = await box(page, '#user-settings-block');
+        expect([left, width]).toEqual([800, 480]);
+        const chat = await box(page, '#sheld');
+        expect(chat[0] + chat[2]).toBe(800);
+        expect(await page.locator('#sheld').evaluate(element => window.getComputedStyle(element).contentVisibility)).toBe('visible');
+        await choose(page, '#user-settings-block', 'reset');
+        expect((await box(page, '#user-settings-block'))[2]).toBe(1036);
+    });
+
+    test('a saved layout and an older free position both load', async ({ page }) => {
+        await openApp(page, { power: { movingUIState: {
+            'neconyan-workspace-rail': { dock: 'right', size: 300 },
+            floatingPrompt: { top: 120, left: 200, right: 500, bottom: 200, margin: 'unset', width: 500, height: 500 },
+        }, movingUIViewport: null } });
+        expect(await box(page, '#neconyan-workspace-rail')).toEqual([980, 0, 300, 900]);
+        await expect(page.locator('#floatingPrompt')).not.toHaveAttribute('data-neco-dock');
+    });
+});
+
+test.describe('on a phone', () => {
+    test.use({ viewport: PHONE, hasTouch: true, isMobile: true });
+
+    for (const side of ['left', 'right']) {
+        test(`the sidebar opens from the ${side}`, async ({ page }) => {
+            await openApp(page, { power: { phone_sidebar_side: side } });
+            const menu = await box(page, '#sb-hamburger');
+            expect(menu[0] + menu[2] / 2 > PHONE.width / 2).toBe(side === 'right');
+            await page.locator('#sb-hamburger').tap();
+            await expect(page.locator('body')).toHaveClass(/neconyan-rail-drawer-open/);
+            const [left, , width] = await box(page, '#neconyan-workspace-rail');
+            expect(side === 'right' ? left + width : left).toBe(side === 'right' ? PHONE.width : 0);
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(PHONE.width);
+        });
+    }
+});
