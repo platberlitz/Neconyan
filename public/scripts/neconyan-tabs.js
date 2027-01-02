@@ -21611,7 +21611,7 @@ function setNeconyanRailDrawerOpen(open, { restoreFocus = false } = {}) {
         setUiVisibility(rail, shouldOpen, visible => {
             document.body.classList.toggle('neconyan-rail-drawer-open', visible);
             rail.inert = mobile && !visible;
-        }, { animate: mobile, edge: 'left' });
+        }, { animate: mobile, edge: document.documentElement.hasAttribute('data-neconyan-phone-sidebar-right') ? 'right' : 'left' });
         if (mobile) {
             rail.setAttribute('aria-hidden', String(!shouldOpen));
         } else {

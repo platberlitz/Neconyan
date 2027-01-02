@@ -22,10 +22,13 @@ const HOLD_CAP_MS = 1200;
 const HOLD_LIMIT_MS = 2000;
 let preferencesBound = false;
 // A page follows the control that opened it: down from the top bar, out of the sidebar.
-const originEdges = () => [
-    ['#top-bar', 'top'],
-    ['#neconyan-workspace-rail', document.documentElement?.dataset?.neconyanSidebarSide === 'right' ? 'right' : 'left'],
-];
+const originEdges = () => {
+    const root = document.documentElement;
+    const right = globalThis.matchMedia?.('(max-width: 768px)').matches
+        ? root?.hasAttribute?.('data-neconyan-phone-sidebar-right')
+        : root?.dataset?.neconyanSidebarSide === 'right';
+    return [['#top-bar', 'top'], ['#neconyan-workspace-rail', right ? 'right' : 'left']];
+};
 // Some controls open their page after an import or a settled state, so the tap stays valid briefly.
 const ORIGIN_WINDOW_MS = 1000;
 let lastOrigin = null;

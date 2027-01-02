@@ -546,6 +546,7 @@ export const power_user = {
     movingUI: true,
     movingUIState: {},
     movingUIPreset: '',
+    phone_sidebar_side: 'left',
     noShadows: false,
     theme: NECONYAN_DARK_THEME_NAME,
     neconyan_shell_style: null,
@@ -1694,6 +1695,12 @@ function peekSpoilerMode() {
     const form = document.getElementById('form_create');
     const isHidden = form instanceof HTMLElement && form.dataset.sbSpoilerFreeFieldsHidden === 'true';
     setCharacterSpoilerFreeFieldsHidden(!isHidden);
+}
+
+function applyPhoneSidebarSide() {
+    const right = power_user.phone_sidebar_side === 'right';
+    document.documentElement.toggleAttribute('data-neconyan-phone-sidebar-right', right);
+    $('#phone_sidebar_side').val(right ? 'right' : 'left');
 }
 
 function switchMovingUI() {
@@ -3044,6 +3051,7 @@ export function applyPowerUserSettings() {
     applyShadowWidth();
     applyCustomCSS();
     applyGoogleFonts();
+    applyPhoneSidebarSide();
     switchMovingUI();
     applyNoShadows();
     syncNeconyanPaletteAttribute();
@@ -5748,6 +5756,12 @@ jQuery(async () => {
     $('#ui-preset-update-button').on('click', () => updateTheme());
     $('#ui-preset-delete-button').on('click', () => deleteTheme());
     $('#movingui-preset-save-button').on('click', saveMovingUI);
+
+    $('#phone_sidebar_side').on('change', function () {
+        power_user.phone_sidebar_side = String($(this).val());
+        applyPhoneSidebarSide();
+        saveSettingsDebounced();
+    });
 
     $('#never_resize_avatars').on('input', function () {
         power_user.never_resize_avatars = !!$(this).prop('checked');

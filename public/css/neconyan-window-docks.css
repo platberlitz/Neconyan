@@ -657,6 +657,26 @@ body.neconyan.neco-window-dragging .neco-window-dragged.neco-window-dragged {
     body.neconyan #neconyan-workspace-rail :is(#neconyan-sidebar-menu, #neconyan-sidebar-resizer) {
         display: none;
     }
+
+    /* Sidebar side: Right. The groups swap ends; the sidebar's contents are not mirrored. */
+    :root[data-neconyan-phone-sidebar-right] body.neconyan #sb-topbar-inner > .sb-topbar-group-right {
+        order: 0;
+    }
+
+    :root[data-neconyan-phone-sidebar-right] body.neconyan #sb-topbar-inner > .sb-topbar-brand {
+        order: 1;
+    }
+
+    :root[data-neconyan-phone-sidebar-right] body.neconyan #sb-topbar-inner > .sb-topbar-group-left {
+        order: 2;
+    }
+
+    :root[data-neconyan-phone-sidebar-right] body.neconyan #neconyan-workspace-rail {
+        right: 0;
+        left: auto;
+        border-right: 0;
+        border-left: 1px solid var(--neco-border);
+    }
 }
 
 @media (min-width: 769px) {
