@@ -67,7 +67,7 @@ for (const phone of [true, false]) {
         await openTool(page);
         const browse = page.locator('#rat_toggle_browse');
         await browse.click();
-        await expect(page.locator('#rat_drawer').getByText('The theme tools could not load. Close this section and open it again to retry.')).toBeVisible({ timeout: 30000 });
+        await expect(page.locator('#rat_section_browse').getByText('The theme tools could not load. Close this section and open it again to retry.')).toBeVisible({ timeout: 30000 });
 
         await account.context.unroute(blocked);
         await browse.click();
