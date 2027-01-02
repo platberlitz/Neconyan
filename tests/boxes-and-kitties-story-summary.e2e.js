@@ -8,6 +8,7 @@ import { test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT, beginCampaign, chooseBest, currentTurnNumber, goToChoice, goToChoicesPage, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
+import { enableBkLiveChoices } from './boxes-and-kitties-live-choices-e2e-adapter.js';
 import { commitEvents, loadCampaign, readWorld } from '../src/boxes-and-kitties/store/campaign-store.js';
 import { campaignsDir, featureRoot } from '../src/boxes-and-kitties/store/paths.js';
 import { campaignSeed } from '../src/boxes-and-kitties/store/secret.js';
@@ -69,6 +70,7 @@ for (const device of ['phone', 'desktop']) {
         app.provider.mode.reply = createSummaryMockReply(seenRequests, replyState);
 
         try {
+            enableBkLiveChoices(app.provider);
             const account = await app.account({
                 phone,
                 seedConversation: false,
@@ -272,6 +274,7 @@ for (const device of ['phone', 'desktop']) {
         };
 
         try {
+            enableBkLiveChoices(app.provider);
             const account = await app.account({
                 phone,
                 seedConversation: false,

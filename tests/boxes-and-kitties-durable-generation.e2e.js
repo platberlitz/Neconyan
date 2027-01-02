@@ -5,6 +5,7 @@ import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT, chooseBest, currentTurnNumber, goToSetupStep, layoutProblems, openMode, openWebKitAccount, press, screenshot, tableState, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
+import { enableBkLiveChoices } from './boxes-and-kitties-live-choices-e2e-adapter.js';
 
 // Story requests run as server jobs: the first opening keeps a manual art upload that lands while
 // it is written, a reload or a backgrounded phone tab reattaches to the same job instead of sending
@@ -53,6 +54,7 @@ async function openLive(app, { phone, engine }) {
         const opened = await openWebKitAccount(app, { phone, activeConnection: true, configureSettings: SETTINGS });
         return { page: opened.page, close: () => opened.browser.close() };
     }
+    enableBkLiveChoices(app.provider);
     const account = await app.account({ phone, seedConversation: false, activeConnection: true, configureSettings: SETTINGS });
     const page = await account.open({ workspace: false, timeout: 30000 });
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });

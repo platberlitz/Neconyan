@@ -4,6 +4,7 @@ import { expect } from '@playwright/test';
 import { settleCssTransitions } from './chat-scroll-regression-helpers.js';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { createMewmoryProvider } from './mewmory-provider.js';
+import { enableBkLiveChoices } from './boxes-and-kitties-live-choices-e2e-adapter.js';
 import {
     ROOT, goToChoicesPage, goToSetupStep, layoutProblems, openMode, openStudioTab, press, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
@@ -56,6 +57,7 @@ async function shot(page, name) {
 }
 
 async function openAccount(app, phone, extra = () => {}) {
+    enableBkLiveChoices(app.provider);
     const account = await app.account({
         phone,
         seedConversation: false,
@@ -118,6 +120,7 @@ for (const device of ['phone', 'desktop']) {
         test.setTimeout(300000);
         const phone = device === 'phone';
         const second = await createMewmoryProvider();
+        enableBkLiveChoices(second);
         const mainStory = [];
         const secondStory = [];
         app.provider.mode.reply = storyReply(mainStory, 'The main connection told this opening.');

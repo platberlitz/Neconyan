@@ -5,6 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, webkit } from '@playwright/test';
 import { applyIOSOnlyCss, installIPhoneSafari, IPHONE_SAFARI_CONTEXT } from './ios-safari-emulation.js';
+import {
+    enableBkLiveChoices,
+    disableBkLiveChoices,
+} from './boxes-and-kitties-live-choices-e2e-adapter.js';
 
 // Shared steps for the Boxes & Kitties browser suites. Every suite runs on the owned, disposable
 // server from neconyan-conversation-durable-fixture.js, so campaigns never touch a shared account.
@@ -80,7 +84,7 @@ export async function useOriginalStage(page, info) {
     return () => page.unroute(match, serve);
 }
 
-export async function openAccount(app, { phone = false, activeConnection = false, configureSettings, contextOptions } = {}) {
+export async function openAccount(app, { phone = false, activeConnection = false, liveChoices = true, configureSettings, contextOptions } = {}) {
     // The durable fixture seeds a mock Conversation endpoint; leave it unconfigured unless a test
     // explicitly asks for a live Storyteller so offline suites never race with start-up saves.
     const configure = saved => {
@@ -89,6 +93,8 @@ export async function openAccount(app, { phone = false, activeConnection = false
         }
         configureSettings?.(saved);
     };
+    if (liveChoices) enableBkLiveChoices(app.provider);
+    else disableBkLiveChoices(app.provider);
     const account = await app.account({ phone, seedConversation: false, activeConnection, configureSettings: configure, contextOptions });
     const page = await account.open({ workspace: false, timeout: 30000 });
     await page.addStyleTag({ content: '#nn-update-toast, #toast-container { display: none; }' });
@@ -130,7 +136,7 @@ export async function openStoryteller(app, { phone = false, avatar, name, descri
 // Real Linux WebKit (Safari's engine) with the iPhone Safari spoof on phones. Linux WebKit paints
 // backdrop filters at a few frames per second, so they are dropped for frame sampling. Results are
 // inferred for iOS, not measured on an iPhone. The caller closes the returned browser.
-export async function openWebKitAccount(app, { phone = false, activeConnection = false, configureSettings, viewport = null, standalone = false, beforeMode = null, beforeLoad = null } = {}) {
+export async function openWebKitAccount(app, { phone = false, activeConnection = false, liveChoices = true, configureSettings, viewport = null, standalone = false, beforeMode = null, beforeLoad = null } = {}) {
     await app.account({
         phone,
         seedConversation: false,
@@ -147,6 +153,8 @@ export async function openWebKitAccount(app, { phone = false, activeConnection =
         viewport: viewport || (phone ? { width: 393, height: 852 } : { width: 1280, height: 900 }),
         serviceWorkers: 'block',
     });
+    if (liveChoices) enableBkLiveChoices(app.provider);
+    else disableBkLiveChoices(app.provider);
     const csrf = await (await context.request.get('/csrf-token', { headers: { Connection: 'close' } })).json();
     await context.request.post('/api/users/login', {
         headers: { 'X-CSRF-Token': csrf.token, Connection: 'close' },

@@ -4,6 +4,7 @@ import { MODEL, test } from './neconyan-conversation-durable-fixture.js';
 import {
     ROOT, chooseBest, currentTurnNumber, goToSetupStep, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices,
 } from './boxes-and-kitties-e2e-helpers.js';
+import { enableBkLiveChoices } from './boxes-and-kitties-live-choices-e2e-adapter.js';
 
 // Storyteller connection defaults, honest fallback notices, Table Studio picker,
 // and a live mock-provider Crown of Thistles turn with reasoning-trace stripping
@@ -165,6 +166,7 @@ for (const device of ['phone', 'desktop']) {
         app.provider.mode.reply = createReasoningMockReply(seenRequests);
 
         try {
+            enableBkLiveChoices(app.provider);
             const account = await app.account({
                 phone,
                 seedConversation: false,
@@ -225,6 +227,7 @@ test('opening pending state, failure notice and one-tap retry recover into live 
     app.provider.mode.httpError = { status: 503, body: { error: { message: 'Temporary outage' } } };
 
     try {
+        enableBkLiveChoices(app.provider);
         const account = await app.account({
             phone: false,
             seedConversation: false,
@@ -290,6 +293,7 @@ for (const device of ['phone', 'desktop']) {
     test(`the Character step drafts no powers on its own with a connected Storyteller on ${device}`, async ({ app }) => {
         test.setTimeout(120000);
         const phone = device === 'phone';
+        enableBkLiveChoices(app.provider);
         const account = await app.account({
             phone,
             seedConversation: false,
