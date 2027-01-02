@@ -13,6 +13,11 @@ const reply = (name, avatar, mes, index) => ({
     swipe_id: 0, swipes: [mes, `${mes} (another take)`],
     swipe_info: [{ send_date: sent.send_date, extra: {} }, { send_date: sent.send_date, extra: {} }],
 });
+// What SillyTavern saves for /sendas, and for a generated picture that is set to be visible.
+const sentAs = (name, mes, more = {}) => ({ name, is_user: false, is_system: false, ...sent, mes,
+    extra: { bias: null, gen_id: 1748956450000, isSmallSys: false, api: 'manual', model: 'slash command' }, ...more });
+const picture = mes => ({ name: 'SillyTavern System', is_user: false, is_system: false, ...sent, mes,
+    extra: { media: [{ url: '/img/five.png', type: 'image', title: mes, source: 'generated' }], media_display: 'gallery', media_index: 0, inline_image: false } });
 const narrator = mes => ({ name: 'System', is_user: false, is_system: false, ...sent, mes, extra: { type: 'narrator' }, force_avatar: 'img/five.png' });
 // The header and message fields SillyTavern and SillyBunny write for group chats.
 const header = { chat_metadata: { integrity: '5f0c0a52-9c0e-4f5b-9a55-5d1f6ad3b0aa', note_prompt: '', note_interval: 1, timedWorldInfo: { sticky: {}, cooldown: {} } },
@@ -88,7 +93,7 @@ test('group and ordinary files chosen together each go to the right place', asyn
     test.setTimeout(180000);
     const { account, mira, page } = await setup(app);
     const solo = [{ user_name: 'Sam', character_name: 'Durable Nova', chat_metadata: {} }, user('Just us.'),
-        { name: 'Durable Nova', is_user: false, mes: 'Just us.', extra: {} }, reply('Mira', mira, 'And one /sendas line.', 0)];
+        { name: 'Durable Nova', is_user: false, mes: 'Just us.', extra: {} }, sentAs('Mira', 'And one /sendas line.', { original_avatar: mira })];
     const headerless = [oldTom(0), user('Who let you in?')];
     await choose(page, [file('First.jsonl', [header, ...twoSpeakers(account.avatar, mira)]), file('Solo.jsonl', solo), file('No header.jsonl', headerless)]);
 
@@ -99,6 +104,24 @@ test('group and ordinary files chosen together each go to the right place', asyn
     const soloChats = await account.post('/api/characters/chats', { avatar_url: account.avatar });
     expect(JSON.stringify(soloChats)).toContain('And one /sendas line.');
 });
+
+for (const [label, post] of [
+    ['a /sendas line from a name with no card', sentAs('Harbourmaster', 'Closed until morning!')],
+    ['a visible picture', picture('A lantern-lit harbour in the rain')],
+]) {
+    test(`a group chat holding ${label} still opens as a group chat`, async ({ app }) => {
+        test.setTimeout(180000);
+        const { account, mira, page } = await setup(app);
+        const rows = [...twoSpeakers(account.avatar, mira), post];
+        await choose(page, file('Harbour extras.jsonl', [header, ...rows]));
+
+        const groups = await allGroups(account);
+        expect(groups).toHaveLength(1);
+        expect(groups[0].members).toEqual([mira, account.avatar]);
+        await expect.poll(() => openChat(page)).toEqual({ groupId: groups[0].id, messages: rows.map(row => row.mes) });
+        await expect(page.locator('#chat .mes').last().locator('.ch_name .name_text')).toHaveText(post.name);
+    });
+}
 
 test('a lost answer, a reload and a second try still make one group with one chat', async ({ app }) => {
     test.setTimeout(240000);

@@ -13,9 +13,18 @@ function parseChatLine(line) {
     } catch { return null; }
 }
 
+function isSlashPost({ extra }) {
+    return extra?.api === 'manual' && extra.model === 'slash command';
+}
+
+function isPicturePost({ extra }) {
+    return !extra?.api && (Array.isArray(extra?.media) ? extra.media.length > 0 : Boolean(extra?.image));
+}
+
 /**
- * Reads a chat file as a group chat. Group chats record which card wrote each reply; ordinary chats do so
- * only for single messages sent with /sendas, so every visible character reply has to name its card.
+ * Reads a chat file as a group chat. Group chats record which card wrote each reply; ordinary chats do not,
+ * so one visible reply without a card makes the file ordinary. Messages posted by /sendas and by picture
+ * generation look the same in both kinds of chat, so they never decide it.
  * @param {string} text Contents of a .jsonl chat file
  * @returns {{ speakers: GroupChatSpeaker[], text: string } | null} Null when the file is an ordinary chat.
  * The text gains a header line when it had none, because the server reads the first line as the header.
@@ -24,17 +33,17 @@ export function readGroupChatImport(text) {
     if (!text.includes('"original_avatar"')) return null;
     const records = text.split('\n').map(parseChatLine).filter(Boolean);
     const speakers = new Map();
-    let hasVisibleReply = false;
+    let hasGroupReply = false;
     for (const record of records) {
         if (typeof record.mes !== 'string' || record.is_user || record.extra?.type === 'narrator') continue;
         const avatar = typeof record.original_avatar === 'string' ? record.original_avatar : '';
-        if (!record.is_system) {
-            if (!avatar) return null;
-            hasVisibleReply = true;
+        if (!record.is_system && !isSlashPost(record)) {
+            if (avatar) hasGroupReply = true;
+            else if (!isPicturePost(record)) return null;
         }
         if (avatar && !speakers.has(avatar)) speakers.set(avatar, { name: String(record.name ?? ''), avatar });
     }
-    if (!hasVisibleReply) return null;
+    if (!hasGroupReply) return null;
     const headerless = typeof records[0].mes === 'string' && !Object.hasOwn(records[0], 'chat_metadata');
     return { speakers: [...speakers.values()], text: headerless ? `${GROUP_CHAT_HEADER}\n${text}` : text };
 }

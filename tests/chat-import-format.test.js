@@ -10,6 +10,9 @@ const reply = (name, avatar = `${name}.png`, more = {}) => ({
 const plain = name => ({ name, is_user: false, is_system: false, mes: `${name} waves.`, extra: {} });
 const narrator = { name: 'Narrator', is_user: false, is_system: false, mes: 'Night falls.', extra: { type: 'narrator' } };
 const hiddenNote = { name: 'Note', is_user: false, is_system: true, mes: 'A note.', extra: { type: 'comment' } };
+// What /sendas saves; the card is only recorded when the name belongs to another character.
+const sentAs = (name, more = {}) => ({ ...plain(name), extra: { bias: null, gen_id: 1748956440000, isSmallSys: false, api: 'manual', model: 'slash command' }, ...more });
+const picture = (name, extra = { media: [{ url: '/user/images/harbour.png', type: 'image' }], media_index: 0, inline_image: false }) => ({ ...plain(name), extra });
 const file = (...rows) => rows.map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n');
 
 describe('recognising an imported group chat', () => {
@@ -29,8 +32,27 @@ describe('recognising an imported group chat', () => {
     });
 
     test.each([
+        ['a /sendas line from nobody\'s card', sentAs('Harbourmaster')],
+        ['a visible picture', picture('SillyTavern System')],
+        ['a visible picture in the older format', picture('SillyTavern System', { image: '/user/images/harbour.png', title: 'harbour' })],
+    ])('%s does not hide the group or join it', (_label, post) => {
+        for (const rows of [[post, reply('Mira'), user], [reply('Mira'), user, post]]) {
+            expect(readGroupChatImport(file(header, ...rows))?.speakers).toEqual([{ name: 'Mira', avatar: 'Mira.png' }]);
+        }
+    });
+
+    test('a member who only speaks through /sendas is still a member', () => {
+        const result = readGroupChatImport(file(header, reply('Mira'), sentAs('Nova', { original_avatar: 'Nova.png' })));
+        expect(result.speakers.map(speaker => speaker.name)).toEqual(['Mira', 'Nova']);
+    });
+
+    test.each([
         ['an ordinary chat', file(header, plain('Nova'), user, plain('Nova'))],
-        ['an ordinary chat with one /sendas line', file(header, plain('Nova'), user, reply('Mira'), plain('Nova'))],
+        ['an ordinary chat with one /sendas line', file(header, plain('Nova'), user, sentAs('Mira', { original_avatar: 'Mira.png' }), plain('Nova'))],
+        ['an ordinary chat with an older, unmarked /sendas line', file(header, plain('Nova'), user, reply('Mira'), plain('Nova'))],
+        ['an ordinary chat with /sendas lines and a picture', file(header, plain('Nova'), sentAs('Harbourmaster'), sentAs('Mira', { original_avatar: 'Mira.png' }), picture('Nova'))],
+        ['a chat written only with /sendas and pictures', file(header, user, sentAs('Nova'), sentAs('Mira', { original_avatar: 'Mira.png' }), picture('Nova'))],
+        ['an ordinary chat whose reply holds a picture', file(header, { ...picture('Nova'), extra: { ...picture('Nova').extra, api: 'openai', model: 'gpt-4o' } }, user, reply('Mira'))],
         ['a chat with no character replies', file(header, user, narrator)],
         ['only hidden replies', file(header, user, reply('Mira', 'Mira.png', { is_system: true }))],
         ['an empty file', ''],
