@@ -781,12 +781,18 @@ function keepReplacedChat(filePath, directory, name, data, handle) {
     return null;
 }
 
-/** Keeps the final text of a chat that is about to be deleted: its last regular copy may be a few saves behind. */
-function backupChatBeforeDelete(base, locator) {
+/**
+ * Keeps the final text of a chat that is about to be deleted: its last regular copy may be a few saves behind.
+ * `onlyIfBehind` leaves out chats not known to be behind, so deleting a character with many chats cannot use up the backup limit.
+ */
+export function backupChatBeforeDelete(base, locator, { onlyIfBehind = false } = {}) {
     if (!isBackupEnabled) {
         return;
     }
     try {
+        if (onlyIfBehind && !regularBackupStates.get(path.resolve(roleplayChatPath(base, locator)))?.behind) {
+            return;
+        }
         const file = readRoleplayFile(roleplayChatPath(base, locator), 64 * 1024 * 1024);
         if (file) {
             backupChat(base.directories.backups, locator.group ? locator.chat : roleplayAvatarOwner(locator.avatar), file.bytes, CHAT_BACKUPS_PREFIX, base.owner);
@@ -2186,7 +2192,19 @@ function planChatWrite(records, beforeBytes, { takeBeforeRecords, displayEquival
     }
     // A source that parsed has exactly one record per non-blank line, which is what the destructive rule counts.
     return { inputRecords, existingLines: before ? before.records.length : null,
+        replaces: before ? describeReplacedMessages(before.records, inputRecords) : null,
         serverWrite: describe && before ? describeServerWrite(before.records, inputRecords) : null };
+}
+
+/** What a changed save does to the messages it found, for the choice of backups. A patch answers the same questions. */
+function describeReplacedMessages(saved, next) {
+    const options = { ignoreRoleplayMarker: true };
+    return {
+        // Every saved message is still there, in its place, under the same chat settings.
+        addsOnly: next.length >= saved.length && saved.every((record, index) => index === 0 || isDeepStrictEqual(record, next[index]))
+            && isDeepStrictEqual(getChatSaveComparisonHeader(next[0], options).header, getChatSaveComparisonHeader(saved[0], options).header),
+        gains: next.length > saved.length,
+    };
 }
 
 function assertWriteMarker(marker) {
@@ -2196,11 +2214,11 @@ function assertWriteMarker(marker) {
     }
 }
 
-function finishChatWrite({ inputRecords, existingLines }, { marker, force, allowShrink }) {
+function finishChatWrite({ inputRecords, existingLines, replaces }, { marker, force, allowShrink }) {
     assertWriteMarker(marker);
     const output = detachChatHeader(inputRecords);
     output[0].chat_metadata.neconyan_roleplay = structuredClone(marker);
-    const prepared = { changed: true, inputRecords, ...prepareChatSave(output) };
+    const prepared = { changed: true, inputRecords, replaces, ...prepareChatSave(output) };
     // Publication enforces the same rule; refusing here keeps a destructive write from ever becoming pending.
     const reason = existingLines !== null && getDestructiveChatSaveReason(prepared.records, null, existingLines);
     if (reason && !force && !allowShrink) throw new DestructiveChatSaveError(reason, 'The save would remove existing chat messages.');
@@ -2287,6 +2305,9 @@ export function prepareBrowserChatPatch(patch, { beforeBytes = null, beforeRawHa
     // Publication enforces the same rule; refusing here keeps a destructive write from ever becoming pending.
     const reason = getDestructiveChatSaveReasonForCounts(count + 1, base.count + 1);
     if (reason && !force && !allowShrink) throw new DestructiveChatSaveError(reason, 'The save would remove existing chat messages.');
+    // A sent message can equal the saved one in all but the order of its fields. Messages that moved count as replaced.
+    const keepsSavedMessages = () => prefix === base.count || (count === base.count || (count > base.count && suffix === 0))
+        && (replaced ?? parseBaseMessages(beforeBytes, base, prefix, base.count)).every((message, index) => isDeepStrictEqual(message, patch.messages[index]));
     const hashed = { ...header, chat_metadata: { ...header.chat_metadata } };
     delete hashed.chat_metadata.integrity;
     const headerCanonical = canonicalText(hashed);
@@ -2295,8 +2316,8 @@ export function prepareBrowserChatPatch(patch, { beforeBytes = null, beforeRawHa
     const middleTexts = patch.messages.map(message => JSON.stringify(message) ?? '');
     const { bytes, index } = composePatchedChat(base, beforeBytes, { prefix, suffix, headerText, middleTexts, middleCanonical });
     return { changed: true, bytes, contentHash: chatContentHash(headerCanonical, index.canonical), integrity, recordCount: count + 1, header, inputRecords: [inputHeader],
-        // Every saved message is still there, in its place, under the same chat settings.
-        patch: { baseCount: base.count, addsOnly: prefix === base.count && isDeepStrictEqual(incoming.header, saved.header), trustedLines: [[1, prefix + 1], [count - suffix + 1, count + 1]],
+        replaces: { addsOnly: keepsSavedMessages() && isDeepStrictEqual(incoming.header, saved.header), gains: count > base.count },
+        patch: { baseCount: base.count, trustedLines: [[1, prefix + 1], [count - suffix + 1, count + 1]],
             matches: written => patchedBytesMatch(written, { count, prefix, suffix, header, messages: patch.messages, baseBytes: beforeBytes, base }),
             commit: rawHash => rememberChatPatchIndex(rawHash, index),
             materializeMessages: () => parseChatJsonl(bytes).records.slice(1) } };
@@ -2563,7 +2584,7 @@ function trySaveChatLocked(chatData, filePath, skipIntegrityCheck = false, handl
                 if (skipIntegrityCheck) {
                     // A forced save keeps its own copy of what it replaces; a second one of the same text adds nothing.
                     backupChat(backupDirectory, cardName, currentChatData, CHAT_FORCED_OVERWRITE_BACKUPS_PREFIX, handle, { required: true });
-                } else if (backupDecision.shouldCreateBackup && !backupDecision.beginSequence && nativePrepared?.patch?.addsOnly) {
+                } else if (backupDecision.shouldCreateBackup && !backupDecision.beginSequence && nativePrepared?.replaces?.addsOnly) {
                     // A deferred run still needs its baseline: the saves that follow it rely on that one copy.
                     logBackupEvent('chat-backup-skipped', { type: 'pre-write', handle, chat: cardName, reason: 'adds-only' });
                 } else if (backupDecision.shouldCreateBackup && nativePrepared) {
@@ -2668,7 +2689,7 @@ function trySaveChatLocked(chatData, filePath, skipIntegrityCheck = false, handl
     }
     const noteMissingBackup = () => {
         if (nativePrepared && unchangedChatData === null) {
-            rememberMissingRegularBackup(filePath, patched && savedRowCount <= nativePrepared.patch.baseCount + 1);
+            rememberMissingRegularBackup(filePath, nativePrepared.replaces?.gains === false);
         }
     };
     if (!deferBackup) {

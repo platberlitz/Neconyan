@@ -28,7 +28,7 @@ import { readWorldInfoFile } from './worldinfo.js';
 import { invalidateThumbnail, generateThumbnail } from './thumbnails.js';
 import { importRisuSprites } from './sprites.js';
 import { getUserDirectories } from '../users.js';
-import { getChatInfo, roleplayNativeHost } from './chats.js';
+import { backupChatBeforeDelete, getChatInfo, roleplayNativeHost } from './chats.js';
 import { removeSourceMemory } from '../mewmory/store.js';
 import { ByafParser } from '../byaf.js';
 import { assertUntrackedRoleplayFiles, roleplayAvatarOwner, roleplayError, roleplayLease, roleplayPathKey, saveRoleplayAccount, validRoleplayAvatar, withRoleplayAccount } from '../roleplay-store.js';
@@ -2934,6 +2934,9 @@ function deleteCharacterCard(request, avatar, avatarPath, chatsDirectory, delete
         chats.tracked.push(...chats.vanished);
         const looseCard = card === 'loose' ? looseCardTask(lease, avatar, avatarPath) : null;
         const all = [...chats.tracked, ...chats.untracked];
+        if (!item) {
+            for (const locator of all) backupChatBeforeDelete(characterBase(request), locator, { onlyIfBehind: true });
+        }
         const sidecars = [...all, ...chats.loose.map(file => ({ group: false, avatar, chat: path.parse(file).name }))];
         if (!cardTracked && !chats.tracked.length) {
             const chatFiles = all.map(locator => path.join(chatsDirectory, locator.chat + '.jsonl'));

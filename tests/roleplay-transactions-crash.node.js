@@ -303,6 +303,7 @@ for (const changed of [true, false]) {
 test('real writer death after a restored closing backup neither rewrites output nor duplicates its backup', { timeout: 20000 }, async t => {
     const f = fixture(t, false, 'restored-closing-backup');
     const backup = { deferBackup: true, deferSequenceId: 'sequence' };
+    const original = fs.readFileSync(f.filename);
     commitSingleChatWrite(f.scope, { ...f.input(), backup }, host);
     const bytes = fs.readFileSync(f.filename);
     const records = bytes.toString().split('\n').map(JSON.parse);
@@ -311,18 +312,20 @@ test('real writer death after a restored closing backup neither rewrites output 
     fs.writeFileSync(f.filename, '!interrupted closing save');
     await killAt(f, input, 'backup-published', { reconcile: true });
     assert.equal(readRoleplayAccount(f.scope).pending.phase, 'prepared');
-    const regular = () => fs.readdirSync(f.scope.directories.backups).filter(name => name.startsWith('chat_nova_'));
-    assert.equal(regular().length, 1);
+    const copies = () => fs.readdirSync(f.scope.directories.backups).filter(name => name.startsWith('chat_'))
+        .map(name => fs.readFileSync(path.join(f.scope.directories.backups, name)));
+    const holdsBoth = () => copies().length === 2 && [original, bytes].every(expected => copies().some(copy => copy.equals(expected)));
+    assert.ok(holdsBoth());
     const result = noRewrite([f.filename], () => reconcileSingleChatWrite(f.scope, input.operationKey, host));
     assert.equal(result.changed, false);
-    assert.equal(regular().length, 1);
-    assert.deepEqual(fs.readFileSync(path.join(f.scope.directories.backups, regular()[0])), bytes);
+    assert.ok(holdsBoth());
     assert.deepEqual(fs.readFileSync(f.filename), bytes);
     assert.equal(readRoleplayAccount(f.scope).pending, null);
     assert.deepEqual(commitSingleChatWrite(f.scope, input, { ...host, publish() { assert.fail('Closed receipt must not publish'); } }), result);
     commitSingleChatWrite(f.scope, { ...input, operationKey: 'next-sequence', source: f.source(), backup,
         records: [...records, { name: 'Nova', is_user: false, mes: 'A new run' }] }, host);
-    assert.equal(fs.readdirSync(f.scope.directories.backups).filter(name => name.startsWith('chat_pre_write_nova_')).length, 2);
+    // The next run starts from what the closing copy already holds.
+    assert.ok(holdsBoth());
 });
 
 test('real writer death after recording a matching journal retains both exact before-images', { timeout: 20000 }, async t => {

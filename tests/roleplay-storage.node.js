@@ -180,25 +180,28 @@ for (const point of ['source snapshot', 'recovery snapshot']) {
     }
 }
 
-test('successive protected saves retain every distinct requested backup even at the same timestamp', t => {
+test('a burst of protected saves at one timestamp keeps the chat from before it and the last three steps', t => {
     const f = fixture(t, false, 'immediate-storage-backups');
-    t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
-    const saved = [];
-    const backupBytes = () => fs.readdirSync(f.scope.directories.backups).filter(name => name.startsWith('chat_nova_'))
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() + 5000 });
+    const original = fs.readFileSync(f.filename);
+    const saved = [original];
+    const backupBytes = () => fs.readdirSync(f.scope.directories.backups).filter(name => name.startsWith('chat_'))
         .map(name => fs.readFileSync(path.join(f.scope.directories.backups, name)));
     for (const mes of Array.from({ length: 6 }, (_, index) => `Saved result ${index}`)) {
         const input = storageInput(f, mes);
+        input.records.splice(1, input.records.length - 1, ...readChatJsonlStrict(f.filename).records.slice(1));
         input.records.at(-1).mes = mes;
         input.backup.deferBackup = false;
         commitSingleChatWrite(f.scope, input, roleplayBrowserHost);
-        saved.push(fs.readFileSync(f.filename));
         const backups = backupBytes();
-        assert.equal(backups.length, saved.length);
-        assert.ok(saved.every(bytes => backups.some(backup => backup.equals(bytes))));
+        assert.ok([original, ...saved.slice(-3)].every(bytes => backups.some(backup => backup.equals(bytes))), mes);
+        saved.push(fs.readFileSync(f.filename));
     }
+    const kept = backupBytes().length;
+    assert.equal(kept, 4);
     const unchanged = { ...storageInput(f, 'unchanged'), records: readChatJsonlStrict(f.filename).records, backup: { deferBackup: false } };
     assert.equal(commitSingleChatWrite(f.scope, unchanged, roleplayBrowserHost).changed, false);
-    assert.equal(backupBytes().length, saved.length);
+    assert.equal(backupBytes().length, kept);
 });
 
 for (const chat of ['N'.repeat(192), '猫'.repeat(63) + 'abc']) {
@@ -218,14 +221,22 @@ for (const chat of ['N'.repeat(192), '猫'.repeat(63) + 'abc']) {
         records.at(-1).mes = 'Changed long-name chat';
         commitSingleChatWrite(f.scope, { operationKey: 'long-update', mode: 'update', sourceKind: 'storage',
             source: captureRoleplayStorageSource(f.scope, destination), records, backup: { deferBackup: false } }, roleplayBrowserHost);
+        const first = fs.readFileSync(filename);
+        assert.ok(backupBytes('chat_').some(bytes => bytes.equals(created)));
+        records.at(-1).mes = 'Changed long-name chat again';
+        commitSingleChatWrite(f.scope, { operationKey: 'long-update-2', mode: 'update', sourceKind: 'storage',
+            source: captureRoleplayStorageSource(f.scope, destination), records, backup: { deferBackup: false } }, roleplayBrowserHost);
         const updated = fs.readFileSync(filename);
-        assert.ok(backupBytes('chat_pre_write_').some(bytes => bytes.equals(created)));
+        assert.ok(backupBytes('chat_pre_write_').some(bytes => bytes.equals(first)));
         commitSingleChatWrite(f.scope, { operationKey: 'long-force', mode: 'update', sourceKind: 'storage', force: true,
             source: captureRoleplayStorageSource(f.scope, destination), records: [records[0]], backup: { deferBackup: false } }, roleplayBrowserHost);
         assert.ok(backupBytes('chat_forced_overwrite_').some(bytes => bytes.equals(updated)));
         const backups = fs.readdirSync(f.scope.directories.backups).filter(name => name.startsWith('chat_'));
         assert.ok(backups.every(name => Buffer.byteLength(name) <= 255 - 11));
-        assert.equal(backups.filter(name => !name.startsWith('chat_pre_write_') && !name.startsWith('chat_forced_overwrite_')).length, 3);
+        const regular = backups.filter(name => !name.startsWith('chat_pre_write_') && !name.startsWith('chat_forced_overwrite_'))
+            .map(name => fs.readFileSync(path.join(f.scope.directories.backups, name)));
+        assert.equal(regular.length, 2);
+        assert.ok([created, fs.readFileSync(filename)].every(bytes => regular.some(backup => backup.equals(bytes))));
     });
 }
 

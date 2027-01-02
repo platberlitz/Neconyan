@@ -175,24 +175,28 @@ for (const [name, finish] of [
 test('an unchanged closing save finishes the deferred backup without rewriting the chat', t => {
     const f = fixture(t, false, 'closing-backup');
     const backup = { deferBackup: true, deferSequenceId: 'sequence' };
+    const original = fs.readFileSync(f.filename);
     commitSingleChatWrite(f.scope, { ...f.input(), backup }, host);
-    const regular = () => fs.readdirSync(f.scope.directories.backups).filter(name => name.startsWith('chat_nova_'));
-    assert.equal(regular().length, 0);
+    const copies = () => fs.readdirSync(f.scope.directories.backups).filter(name => name.startsWith('chat_'))
+        .map(name => fs.readFileSync(path.join(f.scope.directories.backups, name)));
+    assert.deepEqual(copies(), [original]);
     const bytes = fs.readFileSync(f.filename);
     const stat = fs.statSync(f.filename, { bigint: true });
     const records = bytes.toString().split('\n').map(JSON.parse);
     const input = { operationKey: 'close-sequence', mode: 'update', source: f.source(), records, backup: { ...backup, deferBackup: false } };
     const result = commitSingleChatWrite(f.scope, input, host);
     assert.equal(result.changed, false);
-    assert.equal(regular().length, 1);
-    assert.deepEqual(fs.readFileSync(path.join(f.scope.directories.backups, regular()[0])), bytes);
+    assert.equal(copies().length, 2);
+    assert.ok([original, bytes].every(expected => copies().some(copy => copy.equals(expected))));
     assert.deepEqual(fs.readFileSync(f.filename), bytes);
     assert.equal(fs.statSync(f.filename, { bigint: true }).ino, stat.ino);
     assert.equal(fs.statSync(f.filename, { bigint: true }).mtimeNs, stat.mtimeNs);
     assert.deepEqual(commitSingleChatWrite(f.scope, input, { ...host, publish() { assert.fail('Closed receipt must not publish'); } }), result);
     commitSingleChatWrite(f.scope, { ...input, operationKey: 'next-sequence', source: f.source(), backup,
         records: [...records, { name: 'Nova', is_user: false, mes: 'A new run' }] }, host);
-    assert.equal(fs.readdirSync(f.scope.directories.backups).filter(name => name.startsWith('chat_pre_write_nova_')).length, 2);
+    // The next run starts from what the closing copy already holds.
+    assert.equal(copies().length, 2);
+    assert.ok(copies().some(copy => copy.equals(bytes)));
 });
 
 test('an unacknowledged unchanged save retries backup finalisation without duplicate backups', async t => {

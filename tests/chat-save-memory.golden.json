@@ -13,8 +13,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f"
       ]
     },
     "edit a message in place": {
@@ -30,8 +29,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl da13175a80a465c808bf004260ce91be38125a082a5dc4de0cc4cad74c380b25",
-        "chat_nova_*.jsonl da13175a80a465c808bf004260ce91be38125a082a5dc4de0cc4cad74c380b25",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
       ]
     },
     "swipe change with swipe_info": {
@@ -47,8 +45,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 93dd7daa83163699a5d7a9482dc1ffb765fafe843a6875ccd59e6d1a396de077",
-        "chat_nova_*.jsonl 93dd7daa83163699a5d7a9482dc1ffb765fafe843a6875ccd59e6d1a396de077",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
       ]
     },
     "identical save is a no-op": {
@@ -96,8 +93,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 835767fde2dc660cef1e76d18abdb404ecdf81808fd69bbb35bfe7ebb08d108a",
-        "chat_nova_*.jsonl 835767fde2dc660cef1e76d18abdb404ecdf81808fd69bbb35bfe7ebb08d108a",
-        "chat_pre_write_nova_*.jsonl d65e134992d1f8cfdb6f2259bd15554c58f406ee2e20d5f8ff2f45ebcf0c3561"
+        "chat_nova_*.jsonl d65e134992d1f8cfdb6f2259bd15554c58f406ee2e20d5f8ff2f45ebcf0c3561"
       ]
     },
     "derived metadata and stale markers only": {
@@ -129,8 +125,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f"
       ]
     },
     "one-message chat": {
@@ -146,8 +141,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 6834f56073e07415d9e4803e63500476c8e6af65a4ee8c046f0f6719add4b1f4",
-        "chat_nova_*.jsonl 6834f56073e07415d9e4803e63500476c8e6af65a4ee8c046f0f6719add4b1f4",
-        "chat_pre_write_nova_*.jsonl ffe3f786b34ef8094d5de7c06ccae94a95a31dbc5b3e9612c328bea17c48cc2d"
+        "chat_nova_*.jsonl ffe3f786b34ef8094d5de7c06ccae94a95a31dbc5b3e9612c328bea17c48cc2d"
       ]
     },
     "tainted chat": {
@@ -163,8 +157,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 017fac54d33d5f955168be26e7fb6fd94fb0560a38d7ef240224da7d21ba4dfd",
-        "chat_nova_*.jsonl 017fac54d33d5f955168be26e7fb6fd94fb0560a38d7ef240224da7d21ba4dfd",
-        "chat_pre_write_nova_*.jsonl cf4d53600d6f8949d2c88aab18e7dcab8c338b29a2bed547b80b2b0b07f449dd"
+        "chat_nova_*.jsonl 017fac54d33d5f955168be26e7fb6fd94fb0560a38d7ef240224da7d21ba4dfd"
       ]
     },
     "header only": {
@@ -180,8 +173,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl c3920753466f1ef3367f6657ef08a9db602b3a65e00e4762f4cdfd0c38c32cd6",
-        "chat_nova_*.jsonl c3920753466f1ef3367f6657ef08a9db602b3a65e00e4762f4cdfd0c38c32cd6",
-        "chat_pre_write_nova_*.jsonl 938f9728c22f3eff5fcfad629d4f9035c8476da3fcef4bf062fa7c86a584992c"
+        "chat_nova_*.jsonl c3920753466f1ef3367f6657ef08a9db602b3a65e00e4762f4cdfd0c38c32cd6"
       ]
     },
     "an appended save, then the same chat again": {
@@ -198,54 +190,43 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f"
       ]
     },
     "three appends in a row": {
       "changed": true,
       "revision": 4,
-      "rawHash": "29f05d97dad2b8e7f94f11b6c099511b3477bcea8aea05399c7ada636c321964",
-      "integrity": "00000000-0000-4000-8000-00000000000e",
-      "file": "29f05d97dad2b8e7f94f11b6c099511b3477bcea8aea05399c7ada636c321964",
-      "headRaw": "29f05d97dad2b8e7f94f11b6c099511b3477bcea8aea05399c7ada636c321964",
-      "headContent": "d1a5e7198136e61e3a112895ccb8bfa0698475f144bf2cd4917ac6971bd1a82f",
+      "rawHash": "599602e00d8d8f3ca33169dd04b4c47ee100ab89b3eb9355db901543763abe90",
+      "integrity": "00000000-0000-4000-8000-0000000007d2",
+      "file": "599602e00d8d8f3ca33169dd04b4c47ee100ab89b3eb9355db901543763abe90",
+      "headRaw": "599602e00d8d8f3ca33169dd04b4c47ee100ab89b3eb9355db901543763abe90",
+      "headContent": "98446b828a5a41550e2781758c1e366403ad281e0485bb40722244a55171479a",
       "receipts": [
         "d10537db0ebbd80b3653cad89345bb5a90daaf9f14afee9d104f9562d44d7f4e 4084e87017e8a301da0ed06d1cf0e29f688c20d29d1d282ea5431b0f26f65467",
-        "f1b7c71499d641ab1d2f5d28788894baaf24bece43e392b8c20657ae5286d59d 1990ee33530c5a2846de26d33069760e8e834f5a98c7291fb4b1933273c5962f",
-        "4ee5477ef45a5b89a7850ab5b0cddd56949b591a660a85292626723bb4fa30d2 29f05d97dad2b8e7f94f11b6c099511b3477bcea8aea05399c7ada636c321964"
+        "f1b7c71499d641ab1d2f5d28788894baaf24bece43e392b8c20657ae5286d59d ff9a7ed9f8957da96df0beb7f8649b022925bc00f2459b2d915c031cfe9ddd12",
+        "fb04feb35bbf3716e4ae9300b21339e44db11ec6c04319c1a1b52b0664ffdb59 599602e00d8d8f3ca33169dd04b4c47ee100ab89b3eb9355db901543763abe90"
       ],
       "backups": [
-        "_chat_recovery/<id>.latest.jsonl 29f05d97dad2b8e7f94f11b6c099511b3477bcea8aea05399c7ada636c321964",
-        "chat_nova_*.jsonl 1990ee33530c5a2846de26d33069760e8e834f5a98c7291fb4b1933273c5962f",
-        "chat_nova_*.jsonl 29f05d97dad2b8e7f94f11b6c099511b3477bcea8aea05399c7ada636c321964",
-        "chat_nova_*.jsonl 4084e87017e8a301da0ed06d1cf0e29f688c20d29d1d282ea5431b0f26f65467",
-        "chat_pre_write_nova_*.jsonl 1990ee33530c5a2846de26d33069760e8e834f5a98c7291fb4b1933273c5962f",
-        "chat_pre_write_nova_*.jsonl 4084e87017e8a301da0ed06d1cf0e29f688c20d29d1d282ea5431b0f26f65467",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "_chat_recovery/<id>.latest.jsonl 599602e00d8d8f3ca33169dd04b4c47ee100ab89b3eb9355db901543763abe90",
+        "chat_nova_*.jsonl 4084e87017e8a301da0ed06d1cf0e29f688c20d29d1d282ea5431b0f26f65467"
       ]
     },
     "a change that is undone": {
       "changed": true,
       "revision": 4,
-      "rawHash": "f67913f7597b5734615e7266ec2d2871ea0bd17699b96950a29004f10cb2f9ce",
-      "integrity": "00000000-0000-4000-8000-00000000000e",
-      "file": "f67913f7597b5734615e7266ec2d2871ea0bd17699b96950a29004f10cb2f9ce",
-      "headRaw": "f67913f7597b5734615e7266ec2d2871ea0bd17699b96950a29004f10cb2f9ce",
-      "headContent": "0bee7270564bbad614853e1080afbf7b01398db83e03856465557b0dbbad647d",
+      "rawHash": "123ebfe540c000fb4377d1f84318bd52b98919620fdc4e1ae4dfa3b750218b3c",
+      "integrity": "00000000-0000-4000-8000-0000000007d2",
+      "file": "123ebfe540c000fb4377d1f84318bd52b98919620fdc4e1ae4dfa3b750218b3c",
+      "headRaw": "123ebfe540c000fb4377d1f84318bd52b98919620fdc4e1ae4dfa3b750218b3c",
+      "headContent": "eaa253629fc96863d42fa481afa47aa0481d6eb7bb552b6a82f205f513f1b23d",
       "receipts": [
         "d10537db0ebbd80b3653cad89345bb5a90daaf9f14afee9d104f9562d44d7f4e 4084e87017e8a301da0ed06d1cf0e29f688c20d29d1d282ea5431b0f26f65467",
-        "c99394b223b0bac3c5760c3ae09e1d33aaf4701aa8f66fd902f68935ecc6317e 194f7e58f3b3e97b52ceab727724bb65b6dfcc7692a6b15f79a8d6333cefecef",
-        "2762c7642c11ca86fbf234dabdf1f0cd57c1cff9c26089a427dfa899a03ad43c f67913f7597b5734615e7266ec2d2871ea0bd17699b96950a29004f10cb2f9ce"
+        "c99394b223b0bac3c5760c3ae09e1d33aaf4701aa8f66fd902f68935ecc6317e f0e801f628c67afa16ffc78a70a83943cce32720aeff73d4b27edc76e0754364",
+        "215511a02af8f329006ae5db2f7b91f46e7fcdca1c609ccad13d80bd74a2d70f 123ebfe540c000fb4377d1f84318bd52b98919620fdc4e1ae4dfa3b750218b3c"
       ],
       "backups": [
-        "_chat_recovery/<id>.latest.jsonl f67913f7597b5734615e7266ec2d2871ea0bd17699b96950a29004f10cb2f9ce",
-        "chat_nova_*.jsonl 194f7e58f3b3e97b52ceab727724bb65b6dfcc7692a6b15f79a8d6333cefecef",
-        "chat_nova_*.jsonl 4084e87017e8a301da0ed06d1cf0e29f688c20d29d1d282ea5431b0f26f65467",
-        "chat_nova_*.jsonl f67913f7597b5734615e7266ec2d2871ea0bd17699b96950a29004f10cb2f9ce",
-        "chat_pre_write_nova_*.jsonl 194f7e58f3b3e97b52ceab727724bb65b6dfcc7692a6b15f79a8d6333cefecef",
-        "chat_pre_write_nova_*.jsonl 4084e87017e8a301da0ed06d1cf0e29f688c20d29d1d282ea5431b0f26f65467",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "_chat_recovery/<id>.latest.jsonl 123ebfe540c000fb4377d1f84318bd52b98919620fdc4e1ae4dfa3b750218b3c",
+        "chat_nova_*.jsonl 4084e87017e8a301da0ed06d1cf0e29f688c20d29d1d282ea5431b0f26f65467"
       ]
     },
     "create with non-ASCII text": {
@@ -277,8 +258,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl da13175a80a465c808bf004260ce91be38125a082a5dc4de0cc4cad74c380b25",
-        "chat_nova_*.jsonl da13175a80a465c808bf004260ce91be38125a082a5dc4de0cc4cad74c380b25",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
       ]
     }
   },
@@ -399,8 +379,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f"
       ]
     },
     "latest backup gained a BOM": {
@@ -418,8 +397,7 @@
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
         "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_nova_*.jsonl c71992b28472997c5828a0b8e2dae65efa6c8260660535f79591ba053550a6ac",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl c71992b28472997c5828a0b8e2dae65efa6c8260660535f79591ba053550a6ac"
       ]
     },
     "latest backup holds a byte that is not UTF-8 where the chat has a replacement character": {
@@ -436,8 +414,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 909698146791965d8c780b79337f6b34a3ed8dc9cafe84988bb51e3f9c0bb930",
-        "chat_nova_*.jsonl 0bcc161a3142623705954af638ef0f603bd706082949666833a91bfd7f017771",
-        "chat_pre_write_nova_*.jsonl aac2dc35a012da857cee7a826051c5f1eea243e7a466b566fe2c1b3654b7817f"
+        "chat_nova_*.jsonl 0bcc161a3142623705954af638ef0f603bd706082949666833a91bfd7f017771"
       ]
     },
     "latest backup has no newline": {
@@ -455,8 +432,7 @@
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
         "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_nova_*.jsonl f7d244daeb4d4397243c5ec76d025bc876d41b935969f30a14d4556915f63be5",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl f7d244daeb4d4397243c5ec76d025bc876d41b935969f30a14d4556915f63be5"
       ]
     },
     "latest backup is empty": {
@@ -474,8 +450,7 @@
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
         "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_nova_*.jsonl e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
       ]
     },
     "latest backup differs only in its integrity slug": {
@@ -492,8 +467,7 @@
       ],
       "backups": [
         "_chat_recovery/<id>.latest.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-        "chat_nova_*.jsonl 76117cb676d9d546e46603281cea181cd65267c4a2a32746a16549d54309ec06",
-        "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+        "chat_nova_*.jsonl 76117cb676d9d546e46603281cea181cd65267c4a2a32746a16549d54309ec06"
       ]
     }
   },
@@ -510,8 +484,7 @@
     ],
     "backups": [
       "_chat_recovery/<id>.latest.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-      "chat_nova_*.jsonl 9de264a308f992bb8fa372b871518840f94137e4f455e4998efa7ce97d5fd59f",
-      "chat_pre_write_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
+      "chat_nova_*.jsonl 7ec1aa2bc6df7b8b4c1d22d52cc83046441721a190bb20d06f74ffc8689d6a82"
     ]
   },
   "mutations": {
@@ -533,11 +506,11 @@
     "extra property": "InvalidChatDataError: Native chat mutation records must contain only JSON values."
   },
   "publishes": {
-    "valid": "accepted dd2653c12a35c69d362d327a778f6e79f7e182293194fe0c3f4f68f6afdc8c1b; file dd7de5bd0642f65faee40b5126324dea58b86a114554936957855d90d5f33c18; backups 2",
-    "valid with a BOM": "accepted dd2653c12a35c69d362d327a778f6e79f7e182293194fe0c3f4f68f6afdc8c1b; file dd7de5bd0642f65faee40b5126324dea58b86a114554936957855d90d5f33c18; backups 2",
+    "valid": "accepted dd2653c12a35c69d362d327a778f6e79f7e182293194fe0c3f4f68f6afdc8c1b; file dd7de5bd0642f65faee40b5126324dea58b86a114554936957855d90d5f33c18; backups 1",
+    "valid with a BOM": "accepted dd2653c12a35c69d362d327a778f6e79f7e182293194fe0c3f4f68f6afdc8c1b; file dd7de5bd0642f65faee40b5126324dea58b86a114554936957855d90d5f33c18; backups 1",
     "not UTF-8 in the middle": "TypeError: The encoded data was not valid for encoding utf-8 [ERR_ENCODING_INVALID_ENCODED_DATA]; file 301075b496e75d556597a07248edca9a0cf022a25cbc7657085f96ccec539a6a; backups 0",
     "cut inside a character at the end": "TypeError: The encoded data was not valid for encoding utf-8 [ERR_ENCODING_INVALID_ENCODED_DATA]; file 48da3bf5a0f487420e54f2b9e5de6c372815dec7f40a31c3a8f3c65a5c590d49; backups 0",
-    "over 1 MiB with a character across the slice boundary": "accepted dd2653c12a35c69d362d327a778f6e79f7e182293194fe0c3f4f68f6afdc8c1b; file dd7de5bd0642f65faee40b5126324dea58b86a114554936957855d90d5f33c18; backups 2",
+    "over 1 MiB with a character across the slice boundary": "accepted dd2653c12a35c69d362d327a778f6e79f7e182293194fe0c3f4f68f6afdc8c1b; file dd7de5bd0642f65faee40b5126324dea58b86a114554936957855d90d5f33c18; backups 1",
     "over 1 MiB, invalid after the slice boundary": "TypeError: The encoded data was not valid for encoding utf-8 [ERR_ENCODING_INVALID_ENCODED_DATA]; file 7d577e28bdde75c5073beead15fced0d2b541565727adb762db4c4b2dc1f7232; backups 0",
     "over 1 MiB, cut inside a character at the end": "TypeError: The encoded data was not valid for encoding utf-8 [ERR_ENCODING_INVALID_ENCODED_DATA]; file 97cf7b6dae2276f152574b4f9116bbebcad9c07725a527279e1ad9e67a997e71; backups 0"
   },

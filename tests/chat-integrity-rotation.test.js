@@ -141,10 +141,9 @@ describe('chat integrity rotation', () => {
         const forcedBackup = backupFiles.find(fileName => fileName.startsWith('chat_forced_overwrite_test_card_'));
         const postSaveBackup = backupFiles.find(fileName => fileName.startsWith('chat_test_card_'));
 
-        expect(backupFiles).toHaveLength(3);
+        expect(backupFiles).toHaveLength(2);
         expect(forcedBackup).toEqual(expect.any(String));
         expect(postSaveBackup).toEqual(expect.any(String));
-        expect(backupFiles.some(fileName => fileName.startsWith('chat_pre_write_test_card_'))).toBe(true);
         await expect(fs.readFile(path.join(backupDir, forcedBackup), 'utf8')).resolves.toContain('original disk chat');
         await expect(fs.readFile(path.join(backupDir, postSaveBackup), 'utf8')).resolves.toContain('forced overwrite chat');
     });
@@ -1298,11 +1297,11 @@ describe('chat integrity rotation', () => {
         );
 
         const backupFiles = await fs.readdir(backupDir);
-        const preWriteBackup = backupFiles.find(fileName => fileName.startsWith('chat_pre_write_test_card_'));
+        const forcedBackup = backupFiles.find(fileName => fileName.startsWith('chat_forced_overwrite_test_card_'));
 
         expect(consoleWarn).toHaveBeenCalledWith(expect.stringContaining('Forced destructive chat save'));
-        expect(preWriteBackup).toEqual(expect.any(String));
-        await expect(fs.readFile(path.join(backupDir, preWriteBackup), 'utf8')).resolves.toBe(originalContent);
+        expect(forcedBackup).toEqual(expect.any(String));
+        await expect(fs.readFile(path.join(backupDir, forcedBackup), 'utf8')).resolves.toBe(originalContent);
 
         consoleWarn.mockRestore();
     });

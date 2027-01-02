@@ -351,8 +351,8 @@ test('managed publication uses frozen bytes and integrity through the existing b
     assert.deepEqual(result.records, input.prepared.records);
     assert.equal(result.records[2].swipes[1], 'Alternative.');
     assert.equal(fs.existsSync(f.options.filePath + '.neconyan-write-recovery'), false);
-    const backup = fs.readdirSync(f.directories.backups).find(name => name.startsWith('chat_pre_write_'));
-    assert.equal(fs.readFileSync(path.join(f.directories.backups, backup), 'utf8'), serialize(f.records));
+    const backups = fs.readdirSync(f.directories.backups).filter(name => name.startsWith('chat_'));
+    assert.deepEqual(backups.map(name => fs.readFileSync(path.join(f.directories.backups, name), 'utf8')), [serialize(f.records)]);
     assert.throws(() => publishNativeChatWrite(input), { code: 'ESTALE' });
 });
 
@@ -516,7 +516,7 @@ for (const code of ['ESTALE', 'EMLINK']) {
     for (const protectedWrite of [true, false]) {
         test(`${code} preserves ${protectedWrite ? 'managed interrupted output' : 'legacy mutation rollback'}`, t => {
             const f = fixture(t);
-            const input = managed(f, [...f.records, { mes: 'Frozen result' }]);
+            const input = managed(f, [...f.records.slice(0, -1), { ...f.records.at(-1), mes: 'Replaced' }, { mes: 'Frozen result' }]);
             const before = readRoleplayFile(f.options.filePath);
             const write = fs.writeSync;
             let writes = 0;
@@ -535,8 +535,9 @@ for (const code of ['ESTALE', 'EMLINK']) {
             assert.equal(writes, protectedWrite ? 2 : 3);
             assert.deepEqual(readRoleplayFile(f.options.filePath).physical, before.physical);
             assert.deepEqual(fs.readFileSync(f.options.filePath), protectedWrite ? partial : before.bytes);
-            const backups = fs.readdirSync(f.directories.backups).filter(name => name.startsWith('chat_pre_write_'));
+            const backups = fs.readdirSync(f.directories.backups).filter(name => name.startsWith('chat_'));
             assert.equal(backups.length, 1);
+            assert.equal(backups[0].startsWith('chat_pre_write_'), !protectedWrite);
             assert.deepEqual(fs.readFileSync(path.join(f.directories.backups, backups[0])), before.bytes);
             assert.equal(fs.existsSync(f.options.filePath + '.neconyan-write-recovery'), false);
         });
