@@ -10,6 +10,7 @@ import { resolveChatReasoningEffort } from '../public/scripts/chat-request-contr
 import { buildChatCompletionSamplerMetadata } from '../public/scripts/openai-model-capabilities.js';
 import { detailedModel, model as samplerModel, nanoControls, samplerEvidence } from './fixtures/nanogpt-sampler.js';
 import { textgen_types } from '../public/scripts/text-provider-parameters.js';
+import { applyActiveRegex } from '../src/generation/active-regex.js';
 import { providerSettings, instructSettings, promptMessages, expectedPrompts } from './fixtures/text-generation-baseline.js';
 
 setConfigFilePath(fileURLToPath(new URL('../default/config.yaml', import.meta.url)));
@@ -2298,4 +2299,31 @@ test('a reply read as data keeps its saved request and skips the output rules sa
     assert.equal((await runChatProfile({ ...options, replyIsData: true })).text, 'Alpha');
     assert.equal((await runChatProfile(options)).text, 'Alpha');
     assert.equal(calls, 1);
+});
+
+test('a reply can keep its text from before the output rules without changing the saved request', async t => {
+    const fixture = textFixture(t);
+    Object.assign(fixture.settings, { _settingsRevision: 3, main_api: 'openai',
+        active_generation: { api: 'openai', source: 'custom', model: 'fixture' },
+        oai_settings: { chat_completion_source: 'custom', custom_url: 'http://127.0.0.1:6000', custom_model: 'fixture' } });
+    fixture.settings.extension_settings.regex = [{ findRegex: '/Alpha/', replaceString: 'Omega', placement: [2] }];
+    fixture.save();
+    const binding = captureGenerationBinding(fixture.directories, { kind: 'active' }, { settingsRevision: 3 });
+    const job = acceptJob(fixture.directories, { owner: 'tester', type: 'test.profile', submissionKey: 'regex-source', intent: {} }).job;
+    let calls = 0;
+    const options = { context: { owner: 'tester', directories: fixture.directories }, binding, messages: [{ role: 'user', content: 'Hi' }],
+        maxTokens: 73, macroEnvironment: createMacroEnvironment(),
+        jobContext: { directories: fixture.directories, job, signal: new AbortController().signal },
+        // The model list is read without a body; count replies only.
+        fetch: async (_url, init) => { if (init?.body) calls++; return new Response(JSON.stringify({ choices: [{ message: { content: 'Alpha' } }] })); } };
+    const kept = await runChatProfile({ ...options, keepRegexSource: true });
+    assert.equal(kept.text, 'Omega');
+    assert.equal(kept.regexSource.text, 'Alpha');
+    assert.equal(applyActiveRegex(kept.regexSource.text, kept.regexSource.scripts, kept.regexSource.names), 'Omega');
+    assert.deepEqual((await runChatProfile(options)).regexSource, kept.regexSource);
+    assert.equal(calls, 1);
+
+    const plain = await runChatProfile({ ...options, jobContext: undefined });
+    assert.equal(plain.text, 'Omega');
+    assert.equal('regexSource' in plain, false);
 });

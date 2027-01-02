@@ -71,11 +71,25 @@ import { sameGroupViewers } from '../../public/scripts/group-chat-visibility.js'
 import { lastPromptRecorder, roleplayPromptKeys } from '../scratchpad/last-prompts.js';
 import { assistantPrefillWasSkipped } from '../../public/scripts/assistant-prefill.js';
 import { getMaterialApiFormat, getMaterialProtocolSource } from './material-protocol.js';
+import { applyActiveRegex } from './active-regex.js';
 
 const MAX_REPLY_BYTES = 256 * 1024;
 const REQUEST_OVERRIDES = new Set(['temperature', 'top_p', 'top_k', 'min_p', 'seed', 'frequency_penalty',
     'presence_penalty', 'repetition_penalty', 'stop', 'stopping_strings']);
 const clearedAgentHistoryPreview = Object.freeze({ inChatAgentTransformHistory: undefined, inChatAgentPreGenerationInterceptHistory: undefined });
+
+// A continued reply keeps its saved opening as it is: the rules ran on that part when it was first written.
+function regexAfterAgents(source, prefix) {
+    if (!source) return {};
+    const run = text => text ? applyActiveRegex(text, source.scripts, source.names) : text;
+    return {
+        beforeRegex: prefix + source.text,
+        applyRegex: text => {
+            const start = prefix ? text.indexOf(prefix) : -1;
+            return start < 0 ? run(text) : run(text.slice(0, start)) + prefix + run(text.slice(start + prefix.length));
+        },
+    };
+}
 
 /** Post-Gen progress after the pass failed twice: unfinished Agents read as stopped. */
 function failedPostProgress(state) {
@@ -281,7 +295,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
             if (recovery?.text) {
                 thinkingRecovery = { agentId: recovery.agentId, agentName: recovery.agentName, status: recovery.status,
                     profileLabel: recovery.profileLabel, modelLabel: recovery.modelLabel, timestamp: recovery.timestamp };
-                result = { ...result, text: recovery.text, reasoning: thinkingOnly.reasoning };
+                result = { ...result, text: recovery.text, reasoning: thinkingOnly.reasoning, regexSource: undefined };
                 thinkingOnly = null;
             }
         }
@@ -440,7 +454,8 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                 const message = output.message ?? output.messages?.[0] ?? output;
                 // Continue rewrites the whole message, including every earlier automatic chunk and Agent rewrite.
                 const continued = effect === 'continue' && request.workflowCandidate ? readWorkflowContinuedText({ directories, job }) : null;
-                const value = effect === 'continue' ? (continued ?? String(current.records[source.message.index + 1].mes ?? '')) + output.text : message.mes ?? output.text;
+                const prefix = effect === 'continue' ? continued ?? String(current.records[source.message.index + 1].mes ?? '') : '';
+                const value = effect === 'continue' ? prefix + output.text : message.mes ?? output.text;
                 // The proof leaves out Dialogue Colors markup, so a retry after a recolour matches it. A job saved
                 // before that may hold the exact records hash.
                 const baseProofFor = recordsHash => {
@@ -471,7 +486,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
                 if (announce && (republish || !pendingCardsPublished)) {
                     pendingCardsPublished = publishPendingCompanions(records, value);
                 }
-                const intercepted = await runRoleplayAgentInterceptors(context, { ...options, value, timing: 'post-main-generation', format: 'text' });
+                const intercepted = await runRoleplayAgentInterceptors(context, { ...options, ...regexAfterAgents(result.regexSource, prefix), value, timing: 'post-main-generation', format: 'text' });
                 if (intercepted.waiting) {
                     pendingCardsPublished = false;
                     publishRoleplayPreview(context, { stage: 'review', inChatAgentCompanionResults: {} });
@@ -1420,7 +1435,7 @@ async function executeRoleplayReplyJob(context, { generate = runChatProfile, hos
     const preview = createRoleplayStreamPreview(context, countPreview);
     // A group member's own profile only decides where the finished prompt is sent.
     const sendBinding = request.connectionBinding ?? request.binding;
-    const result = await Promise.resolve().then(() => generate({ context: base, jobContext: context, binding: sendBinding, messages, parseInlineReasoning: true,
+    const result = await Promise.resolve().then(() => generate({ context: base, jobContext: context, binding: sendBinding, messages, parseInlineReasoning: true, keepRegexSource: true,
         refuseUnsupportedReasoning: true,
         samplerMetadata: sendBinding.samplerMetadata,
         onStream: preview.publish,

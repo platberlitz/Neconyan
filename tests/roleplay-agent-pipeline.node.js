@@ -967,6 +967,68 @@ test('a post-main review resumes its saved main result and records only the revi
     assert.equal(f.saved()[3].extra.inChatAgentPreGenerationInterceptHistory.at(-1).timing, 'post-main-generation');
 });
 
+const REGEX_AGENT = { id: 'editor', prompt: 'EDIT', phase: 'pre', preProcess: {
+    mode: 'intercept', interceptTiming: 'post-main-generation', applyMode: 'replace', maxTokens: 64,
+} };
+// Each run adds another word, so a second pass over the same text shows up in the saved reply.
+const regexReply = { text: 'Main tag tag', regexSource: { text: 'Main tag', scripts: [
+    { id: 'double', findRegex: '/tag/', replaceString: 'tag tag', placement: [2], markdownOnly: false, promptOnly: false }] } };
+
+for (const [effect, expected] of [['append', 'Agent tag tag end'], ['replace', 'Agent tag tag end'], ['swipe', 'Agent tag tag end'], ['continue', 'Saved tag.Agent tag tag end']]) {
+    test(`the user's regex runs once on the text an Agent returns for ${effect}`, async t => {
+        const f = prepared(t, [REGEX_AGENT], { effect, configure: effect !== 'continue' ? undefined : records => {
+            records[2].mes = 'Saved tag.';
+            records[2].swipes[records[2].swipe_id ?? 0] = 'Saved tag.';
+        } });
+        const prefix = effect === 'continue' ? 'Saved tag.' : '';
+        let asked = false;
+        await f.run({ generate: paid('main', args => {
+            asked = args.keepRegexSource;
+            return regexReply;
+        }), generateAgent: paid('editor', ({ messages }) => {
+            const sent = JSON.stringify(messages);
+            assert.match(sent, /Main tag/);
+            assert.doesNotMatch(sent, /tag tag/, 'the Agent reads the reply before the regex');
+            return `${prefix}Agent tag end`;
+        }) });
+        assert.equal(asked, true);
+        const reply = f.saved().findLast(record => String(record.mes).includes('Agent'));
+        assert.equal(reply.mes, expected);
+        const saved = f.saved();
+        await f.run({ generate: () => assert.fail('main repeated'), generateAgent: () => assert.fail('Agent repeated') });
+        assert.deepEqual(f.saved(), saved);
+    });
+}
+
+test('a reply an Agent returns unchanged keeps the result of its one regex pass', async t => {
+    const f = prepared(t, [REGEX_AGENT]);
+    await f.run({ generate: paid('main', () => regexReply), generateAgent: paid('editor', () => 'Main tag') });
+    assert.equal(f.saved().at(-1).mes, 'Main tag tag');
+});
+
+test('a failed Agent leaves the main reply with its one regex pass', async t => {
+    const f = prepared(t, [REGEX_AGENT]);
+    await f.run({ generate: paid('main', () => regexReply), generateAgent: paid('editor', () => {
+        throw Object.assign(new Error('Rate limit reached.'), { status: 429 });
+    }) }).catch(() => {});
+    assert.equal(f.saved().at(-1).mes, 'Main tag tag');
+});
+
+for (const [decision, expected] of [['continue', 'Agent tag tag end'], ['skip', 'Main tag tag']]) {
+    test(`a reply resumed after review with ${decision} has one regex pass`, async t => {
+        const f = prepared(t, [REGEX_AGENT], { review: true });
+        const pending = await f.run({ generate: paid('main', () => regexReply), generateAgent: () => assert.fail('review is required') });
+        assert.equal(pending.waiting, true);
+        const approval = getJob(f.directories, f.jobId).result.approval;
+        decideJobApproval(f.context(), { id: approval.id, proposalHash: approval.proposalHash, decision });
+        await f.run({ generate: () => assert.fail('main repeated'), generateAgent: paid('editor', () => {
+            assert.equal(decision, 'continue');
+            return 'Agent tag end';
+        }) });
+        assert.equal(f.saved().at(-1).mes, expected);
+    });
+}
+
 test('a resumed adherence check uses the frozen surrounding rules without reading a new preset', async t => {
     const template = JSON.parse(fs.readFileSync(new URL('../public/scripts/extensions/in-chat-agents/templates/prompt-adherence-checker.json', import.meta.url)));
     const f = prepared(t, [{ ...template, enabled: true, sourceTemplateId: template.id },

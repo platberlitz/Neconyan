@@ -304,6 +304,8 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
     refuseUnsupportedReasoning = false, expandMacros = false,
     // The reply is read as data, so the person's output rules are not run on it; kept out of the step key.
     replyIsData = false,
+    // Also return the reply from before the person's output rules, for Agents that rewrite it; kept out of the step key.
+    keepRegexSource = false,
 } = {}) {
     if (!context?.directories) fail('A generation context is required.', 400);
     if (typeof stepNamespace !== 'string' || stepNamespace.length > 512) fail('The saved generation step identity is invalid.', 400);
@@ -426,13 +428,18 @@ export async function runChatProfile({ context, binding, messages, maxTokens, ma
                 mainApi: 'openai', chatCompletionSource: getChatProtocolSource(payload), returnInvalidJson: rawOptions.jsonSchema.returnInvalid,
             }) };
             const rawText = raw && result.reasoning === undefined ? extractMessageFromData(result.response, binding.backend === 'text' ? 'textgenerationwebui' : 'openai') : result.text;
-            const text = raw ? cleanGeneratedText(applyActiveRegex(removePartialStops(rawText, cleanupStops), regexScripts, fillRuleNames ? { user: userName, char: characterName } : undefined), {
+            const ruleNames = fillRuleNames ? { user: userName, char: characterName } : undefined;
+            const clean = value => cleanGeneratedText(value, {
                 power: material.power, mainApi: binding.backend === 'text' ? 'textgenerationwebui' : 'openai',
                 name1: userName, name2: characterName, groupNames, trimNames: rawOptions.trimNames !== false,
                 trimWrongNames: rawOptions.trimNames !== false, displayIncompleteSentences: true,
-            }) : cleanScopedTextResponse(result.text, payload.stopping_strings, rawOptions.includeInstruct !== false && material.instruct.enabled ? material.instruct : undefined);
+            });
+            const stopped = raw ? removePartialStops(rawText, cleanupStops) : undefined;
+            const text = raw ? clean(applyActiveRegex(stopped, regexScripts, ruleNames)) : cleanScopedTextResponse(result.text, payload.stopping_strings, rawOptions.includeInstruct !== false && material.instruct.enabled ? material.instruct : undefined);
             if (raw && !text && !functionTools.length) fail(uiText('The model sent an empty reply. Try again, or choose another model in Connections.'), 502);
-            return { ...result, text, generation: { ...generation, ...result.timing } };
+            const regexSource = keepRegexSource && raw && regexScripts?.length
+                ? { text: clean(stopped), scripts: regexScripts, ...(ruleNames ? { names: ruleNames } : {}) } : undefined;
+            return { ...result, text, ...(regexSource ? { regexSource } : {}), generation: { ...generation, ...result.timing } };
         };
         if (jobContext) await onProviderStep?.('provider:' + key, macroState);
         return jobContext ? providerStep(jobContext, key, call) : call();
