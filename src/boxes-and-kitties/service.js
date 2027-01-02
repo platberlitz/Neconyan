@@ -152,7 +152,7 @@ import { bondBrief } from './prompts/kamige-bonds.js';
 import { GM_MEMBER_IDS, partyChangeError } from './rules/party.js';
 import { PlayError } from './rules/play-error.js';
 import { budgetFor, clampPowerSheet, freezePowers, powersHash, sheetFits, sheetPoints, stockOptions, swapPower } from './rules/powers.js';
-import { POWER_COMPILE_LIMIT, POWER_TEXT_MAX, cleanTyped, compilePowerSheet } from './jobs/power-compile.js';
+import { POWER_COMPILE_LIMIT, POWER_TEXT_MAX, cleanTyped, compilePowerSheet, powerCompilesUsed, powerModelFailed } from './jobs/power-compile.js';
 import { checkSay } from './rules/speech.js';
 import { ARCHETYPES, DISPOSITIONS, DISPOSITION_MIN, LENGTHS, RULES_TABLES, TIERS } from './rules/tables/v1.js';
 import { canChangeCampaignLength, effectiveLengthId, finaleDue, objectiveMaxFor } from './rules/arc.js';
@@ -2840,6 +2840,8 @@ async function settlePowers(job, out) {
             ...kept,
             status: 'ready',
             jobId: null,
+            // A request the model failed does not use up one of the setup's compiles.
+            compiles: Math.max(0, powerCompilesUsed(powers) - (powerModelFailed(out.reason) ? 1 : 0)),
             cards: out.result.cards,
             notes: out.result.notes,
             points: out.result.points,
@@ -6030,7 +6032,7 @@ async function beginWith(root, body, entry, { powersDraftId = null, assertSetup 
                 hash: powers.hash,
                 clampNotes: powers.notes,
                 typed: savedPowers?.typed ?? '',
-                compiles: savedPowers?.compiles ?? 0,
+                compiles: powerCompilesUsed(savedPowers),
                 source: savedPowers?.source ?? (body.powers ? 'custom' : 'fit'),
                 sources: savedPowers?.sources ?? null,
                 frozenAt: at,
@@ -6576,7 +6578,7 @@ function powersView(draft, powers) {
         cards: powers?.cards ?? [],
         notes: powers?.notes ?? [],
         points: powers?.points ?? 0,
-        compiles: powers?.compiles ?? 0,
+        compiles: powerCompilesUsed(powers),
         compileLimit: POWER_COMPILE_LIMIT,
         typed: powers?.typed ?? '',
         source: powers?.source ?? null,
@@ -6615,10 +6617,12 @@ export async function compilePowers(accountRoot, id, body) {
         if (!draft.scenario?.genre) throw new StoreError(409, 'world_not_ready', 'Pick a setting before your powers.');
         const powers = readDraftPowers(root, id);
         checkPowersRevision(powers, body.revision);
-        const compiles = powers?.compiles ?? 0;
+        const compiles = powerCompilesUsed(powers);
         if (compiles >= POWER_COMPILE_LIMIT) {
             throw new StoreError(409, 'too_many_compiles', `Powers can be compiled ${POWER_COMPILE_LIMIT} times per setup. Swap cards instead.`);
         }
+        // Counts every request, so each one keeps its own seed and namespace.
+        const attempts = (powers?.attempts ?? powers?.compiles ?? 0) + 1;
         const tierId = powersTier(draft, powers, body.tier);
         const live = runner.liveFor(powersJobKey(root, id));
         if (live) live.abandoned = true;
@@ -6632,7 +6636,7 @@ export async function compilePowers(accountRoot, id, body) {
             persona: snapshot?.persona ?? null,
             lore: normalizeLoreConfig(body.lore),
             tierId,
-            compile: compiles + 1,
+            compile: attempts,
         });
         const at = now();
         const next = writeDraftPowers(root, id, {
@@ -6646,6 +6650,7 @@ export async function compilePowers(accountRoot, id, body) {
             notes: powers?.notes ?? [],
             points: powers?.points ?? 0,
             compiles: compiles + 1,
+            attempts,
             typed,
             fit: body.fit === true || !typed,
             source: powers?.source ?? null,

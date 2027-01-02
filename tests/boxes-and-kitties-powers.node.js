@@ -125,7 +125,7 @@ test('the powers panel compiles, refuses and swaps on a draft', async t => {
     assert.ok(!tier.data.cards.some(card => card.band === 'heavy'));
 });
 
-function activeGeneration(accountRoot, t, { connected = true } = {}) {
+function activeGeneration(accountRoot, t, { connected = true, failing = () => false } = {}) {
     const settings = connected
         ? { main_api: 'openai', active_generation: { api: 'openai', source: 'openai', model: 'mock-reasoner' } }
         : { main_api: 'openai' };
@@ -140,6 +140,7 @@ function activeGeneration(accountRoot, t, { connected = true } = {}) {
         service: {
             runChatProfile: async request => {
                 calls.push(request);
+                if (failing()) throw Object.assign(new Error('level "minimal" not supported, valid levels: low, medium, high'), { providerStatus: 400, status: 400 });
                 const lines = [
                     ' attack | athletics | heavy | single | close | 2 | 1 | none | backlash | steel | name=Harpoon Throw | from=player | text=A heavy harpoon hurled across the deck.',
                     '2 | heal | medicine | light | single | close | 1 | 1 | none | fatigue | care | name=Steady Bandage | from=player | text=Quick hands bind a wound.',
@@ -209,6 +210,7 @@ test('a sheet that cannot gain a heavier card answers power_budget', async t => 
 
 test('powers compile at most eight times per setup', async t => {
     const server = await startServer(t);
+    activeGeneration(server.accountRoot, t);
     const id = await draftFor(server, 'murder-at-wren-cottage');
     let revision = 0;
     for (let compile = 1; compile <= 8; compile += 1) {
@@ -219,6 +221,57 @@ test('powers compile at most eight times per setup', async t => {
     const ninth = await call(server.url, 'POST', `/drafts/${id}/powers/compile`, { revision, fit: true });
     assert.equal(ninth.status, 409);
     assert.equal(ninth.data.error, 'too_many_compiles');
+});
+
+test('a compile the model failed is given back, so it can always be tried again', async t => {
+    const server = await startServer(t);
+    let broken = true;
+    const calls = activeGeneration(server.accountRoot, t, { failing: () => broken });
+    const id = await draftFor(server, 'the-lantern-below');
+    const typed = 'A harpoon, a lantern and a steady hand with bandages';
+    let revision = 0;
+    for (let attempt = 1; attempt <= 10; attempt += 1) {
+        const sheet = await compiled(server, id, { revision, typed });
+        assert.equal(sheet.source, 'code');
+        assert.equal(sheet.reason, 'model_error');
+        assert.match(sheet.reasonDetail, /HTTP 400/);
+        assert.equal(sheet.compiles, 0);
+        revision = sheet.revision;
+    }
+    const player = calls.filter(call => /^bk-powers:/.test(call.stepNamespace)).map(call => call.stepNamespace);
+    assert.ok(new Set(player).size >= 10, 'every attempt is its own request');
+    broken = false;
+    const fixed = await compiled(server, id, { revision, typed });
+    assert.equal(fixed.source, 'model');
+    assert.equal(fixed.reason, null);
+    assert.equal(fixed.compiles, 1);
+});
+
+test('a setup that older versions locked after failed compiles opens again', async t => {
+    const server = await startServer(t);
+    let broken = true;
+    activeGeneration(server.accountRoot, t, { failing: () => broken });
+    const id = await draftFor(server, 'the-lantern-below');
+    const typed = 'A harpoon, a lantern and a steady hand with bandages';
+    const failed = await compiled(server, id, { revision: 0, typed });
+    const file = path.join(server.accountRoot, 'boxes-and-kitties', 'drafts', id, 'powers.json');
+    const saved = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete saved.attempts;
+    fs.writeFileSync(file, JSON.stringify({ ...saved, compiles: 8 }));
+    const read = await call(server.url, 'GET', `/drafts/${id}/powers`);
+    assert.equal(read.data.compiles, 0);
+    broken = false;
+    const fixed = await compiled(server, id, { revision: failed.revision, typed });
+    assert.equal(fixed.source, 'model');
+    assert.equal(fixed.compiles, 1);
+    assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).attempts, 9);
+
+    // A full count of answered compiles stays full.
+    const answered = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete answered.attempts;
+    fs.writeFileSync(file, JSON.stringify({ ...answered, compiles: 8 }));
+    const refused = await call(server.url, 'POST', `/drafts/${id}/powers/compile`, { revision: fixed.revision, typed });
+    assert.equal(refused.data.error, 'too_many_compiles');
 });
 
 test('the plasma rifle is reworked for a tearoom and prompt-like text is set aside', async t => {

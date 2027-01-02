@@ -50,7 +50,54 @@ function sheet(page) {
     })));
 }
 
+const DRAFTED = [
+    '1 | attack | athletics | heavy | single | close | 2 | 1 | none | backlash | steel | name=Harpoon Throw | from=player | text=A heavy harpoon hurled across the deck.',
+    '2 | heal | medicine | light | single | close | 1 | 1 | none | fatigue | care | name=Steady Bandage | from=player | text=Quick hands bind a wound.',
+    '3 | utility | perception | light | self | close | 1 | 1 | none | fatigue | light | name=Lantern Sweep | from=player | text=The lantern finds what hides.',
+].join('\n');
+
 test.describe('Boxes & Kitties powers at setup', () => {
+    for (const phone of [true, false]) {
+        const size = phone ? 'phone' : 'desktop';
+        test(`Retry asks the model again after failed compiles on ${size}`, async ({ app }, info) => {
+            test.setTimeout(180000);
+            const { mode } = app.provider;
+            mode.httpError = { status: 400, body: { error: { message: 'level "minimal" not supported, valid levels: low, medium, high' } } };
+            const { page } = await openAccount(app, {
+                phone,
+                activeConnection: true,
+                configureSettings: saved => {
+                    saved.active_generation = { api: 'openai', source: 'custom', model: 'mewmory-writer' };
+                },
+            });
+            await openMode(page);
+            await openSetup(page, phone);
+            await pickTier(page, phone, 'alley-cat');
+            const notice = page.locator(`${ROOT} .bk-powers-notice`);
+            const retry = notice.locator('.bk-storyteller-retry');
+            await compile(page, phone, 'A harpoon, a lantern and a steady hand with bandages');
+            // More failures than the eight compiles a setup allows.
+            for (let attempt = 0; attempt < 9; attempt += 1) {
+                await expect(notice).toContainText('level "minimal" not supported');
+                const sent = page.waitForResponse(response => response.url().endsWith('/powers/compile'));
+                await press(page, retry, phone);
+                expect((await sent).status()).toBe(202);
+                await expect(page.locator(`${ROOT} .bk-powers-compile`)).toBeEnabled({ timeout: 30000 });
+            }
+            await expect(retry).toHaveText('Retry');
+            await retry.scrollIntoViewIfNeeded();
+            expect(await layoutProblems(page)).toEqual([]);
+            await screenshot(page, info, `${size}-powers-retry`);
+
+            mode.httpError = null;
+            mode.reply = { choices: [{ message: { role: 'assistant', content: DRAFTED }, finish_reason: 'stop' }] };
+            await press(page, retry, phone);
+            await expect(page.locator(`${ROOT} .bk-powers-status`)).toContainText('Compiled from your description.', { timeout: 30000 });
+            await expect(notice).toBeEmpty();
+            await expect(page.locator(`${ROOT} .bk-powers-usage`)).toContainText('1 of 8 compiles used');
+        });
+    }
+
     test('a phone player compiles, swaps and freezes their powers', async ({ app }, info) => {
         test.setTimeout(180000);
         const phone = true;
@@ -77,7 +124,8 @@ test.describe('Boxes & Kitties powers at setup', () => {
         await press(page, page.locator(`${ROOT} .bk-powers-fit`), phone);
         await expect(page.locator(`${ROOT} .bk-powers-status`)).toContainText('Picked to fit the setting.', { timeout: 30000 });
         await expect(page.locator(`${ROOT} .bk-power`)).toHaveCount(3);
-        await expect(page.locator(`${ROOT} .bk-powers-usage`)).toContainText('2 of 8 compiles used');
+        // No model answered either time, so neither used up a compile.
+        await expect(page.locator(`${ROOT} .bk-powers-usage`)).toHaveText('These powers are frozen when the story begins.');
 
         // Swap a card for a stock power that fits what is left of the budget.
         let swapped = false;
