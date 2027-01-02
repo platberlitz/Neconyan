@@ -690,9 +690,16 @@ body.neconyan.neco-window-dragging .neco-window-dragged.neco-window-dragged {
         touch-action: none;
     }
 
-    :root[data-neconyan-sidebar-side='right'] body.neconyan.neconyan-rail-ready:not(.bk-at-table) {
+    :root[data-neconyan-sidebar-side='right'] body.neconyan.neconyan-rail-ready {
         --neco-sidebar-offset: 0px;
         --neco-sidebar-offset-right: var(--neco-sidebar-width);
+    }
+
+    /* Boxes & Kitties hides the sidebar at the table on a short landscape touch screen. */
+    @media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
+        :root[data-neconyan-sidebar-side='right'] body.neconyan.neconyan-rail-ready.bk-at-table {
+            --neco-sidebar-offset-right: 0px;
+        }
     }
 
     /* Shell Styles load later and draw their own right-hand line, so this needs one more class. */

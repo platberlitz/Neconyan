@@ -349,7 +349,7 @@
 /* A short landscape touch screen fits the scene beside the page, with room for both control rows. */
 @media (max-height: 540px) and (orientation: landscape) and (pointer: coarse) {
  @media (width > 768px) {
-  body.bk-open.neconyan.neconyan-rail-ready.bk-at-table { --neco-sidebar-offset: 0px; --neco-sidebar-offset-right: 0px; }
+  body.bk-open.neconyan.neconyan-rail-ready.bk-at-table { --neco-sidebar-offset: 0px; }
   body.bk-open.neconyan.bk-at-table #neconyan-workspace-rail { display: none; }
   #bk-root[data-bk-kind='kamige'] .bk-hall { container: bk-kamige-hall / inline-size; }
   @container bk-kamige-hall (width < 33rem) {
