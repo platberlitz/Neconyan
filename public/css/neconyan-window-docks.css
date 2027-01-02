@@ -516,7 +516,9 @@ body.neconyan.neco-window-dragging .neco-window-dragged:not(#neco#dock#drag) {
 }
 
 .neco-dock-zones > p {
+    width: max-content;
     translate: -50% 0;
+    text-align: center;
     font-size: 0.85rem;
 }
 

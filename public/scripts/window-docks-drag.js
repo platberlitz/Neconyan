@@ -41,6 +41,7 @@ function createZones(width, hint) {
     note.textContent = hint;
     note.style.left = `${(from + to) / 2}px`;
     note.style.top = `${top + 44}px`;
+    note.style.maxWidth = `${to - from - (zoneWidth + ZONE_GAP * 2) * 2}px`;
     for (const [zone, x] of [[left, from + ZONE_GAP], [right, to - zoneWidth - ZONE_GAP]]) {
         Object.assign(zone.style, {
             left: `${x}px`,
