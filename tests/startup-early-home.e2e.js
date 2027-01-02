@@ -89,12 +89,12 @@ for (const phone of [true, false]) {
             await page.locator('#neconyan-workspace-rail [data-neconyan-route="pathfinder"]').dispatchEvent('click');
             await page.waitForTimeout(1000);
             await expect(settings).toHaveCount(0);
-            await expect(page.locator('#toast-container')).not.toContainText('is not available');
+            await expect(page.locator('#toast-container').getByText('is not available')).toHaveCount(0);
         } finally {
             release();
         }
         await expect(settings).toBeVisible({ timeout: 30000 });
-        await expect(page.locator('#toast-container')).not.toContainText('is not available');
+        await expect(page.locator('#toast-container').getByText('is not available')).toHaveCount(0);
         expect(app.navigationErrors).toEqual([]);
     });
 
