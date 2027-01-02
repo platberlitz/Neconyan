@@ -141,6 +141,38 @@ for (const phone of [true, false]) {
         expect(app.navigationErrors).toEqual([]);
     });
 
+    test(`an early tap waits for an extension that sets itself up after loading on ${device}`, async ({ app }) => {
+        const { page, release } = await reloadWithSlowExtension(app, { phone, extension: IMAGE_EXTENSION });
+        try {
+            await page.evaluate(async () => {
+                const { eventSource, event_types } = await import('/script.js');
+                const isBound = () => (eventSource.events[event_types.CHAT_CHANGED] ?? []).some(listener => listener.name === 'handleHostChatChanged');
+                window.imageSetup = { delayed: 0, boundEarly: isBound(), boundAtOpen: [] };
+                eventSource.on(event_types.CHAT_CHANGED, id => {
+                    if (id === 'Early A') window.imageSetup.boundAtOpen.push(isBound());
+                });
+                // Quick Image Gen counts as active once its script has run, but joins the chat events at the end of its own set-up.
+                const ready = window.jQuery.fn.ready;
+                window.jQuery.fn.ready = function (callback) {
+                    if (!String(callback).includes('initializeQuickImageGen')) return ready.call(this, callback);
+                    window.imageSetup.delayed++;
+                    window.setTimeout(() => ready.call(this, callback), 4000);
+                    return this;
+                };
+            });
+            await tapChatTwice(page, phone);
+        } finally {
+            release();
+        }
+        await expectChatOpenedOnce(page);
+        const setup = await page.evaluate(() => window.imageSetup);
+        expect(setup.delayed).toBe(1);
+        expect(setup.boundEarly).toBe(false);
+        expect(setup.boundAtOpen.length).toBeGreaterThan(0);
+        expect(setup.boundAtOpen).not.toContain(false);
+        expect(app.navigationErrors).toEqual([]);
+    });
+
     test(`Home stays still when the last extension arrives on ${device}`, async ({ app }) => {
         const { page, release } = await reloadWithSlowExtension(app, { phone, extension: IMAGE_EXTENSION });
         let before;
