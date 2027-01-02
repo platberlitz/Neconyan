@@ -18,11 +18,42 @@ const proofIds = new Set(DEFAULT_DISPLAY_PROOF_IDS);
 const proofShards = new Map();
 const loadingProofs = new Map();
 const proofPath = '/scripts/extensions/third-party/Neconyan-Regex-Agent-Themes/src/display-proofs/';
+/** Written into every generated card that names its theme. */
+export const themeMarker = /\bdata-rat="([a-z0-9-]+)@\d+"|\bratms-([a-z0-9-]+?)-(?:kv-k|hero|sec|tag)\b/;
 let verifyGeneratedDisplay = () => false;
+let verifierReady = false;
+let loadVerifier = null;
+let verifierWanted = false;
 
 /** Registered by the theme engine when that extension loads. Core display stays synchronous. */
 export function setGeneratedRegexDisplayVerifier(verify) {
     verifyGeneratedDisplay = verify;
+    verifierReady = true;
+}
+
+/**
+ * Registered by the themes extension, which loads the verifier only when a saved card needs it.
+ * Saved Agents are prepared before that extension starts, so an earlier request is answered here.
+ */
+export async function setGeneratedRegexDisplayLoader(load) {
+    loadVerifier = load;
+    if (load && verifierWanted) await requestVerifier();
+}
+
+async function requestVerifier() {
+    verifierWanted = true;
+    if (verifierReady || !loadVerifier) return;
+    try {
+        await loadVerifier();
+        verifierWanted = false;
+    } catch (error) {
+        console.warn('Regex Agent Themes could not check a themed card', error);
+    }
+}
+
+/** Themed cards outside the shipped proofs, and copies from before [LEDGER] became [TALLY]. */
+function mayNeedVerifier(script) {
+    return themeMarker.test(script.replaceString) || script.findRegex.includes('LEDGER');
 }
 
 function canProject(script) {
@@ -106,14 +137,17 @@ export function prepareRegexDisplayProofs(scripts) {
     if (!digest) return null;
     const settings = globalThis.SillyTavern?.getContext?.()?.extensionSettings?.[SETTINGS_KEY];
     const needed = new Set();
+    const themed = [];
     for (const script of scripts) {
-        if (!proofIds.has(script?.id) || needed.has(script.id) || proofShards.has(script.id) || !canProject(script)
-            || typeof script.findRegex !== 'string' || typeof script.replaceString !== 'string') continue;
+        if (!script || typeof script.findRegex !== 'string' || typeof script.replaceString !== 'string' || !canProject(script)) continue;
+        if (!verifierReady && stockProofs.has(script.id) && mayNeedVerifier(script)) themed.push(script);
+        if (!proofIds.has(script.id) || needed.has(script.id) || proofShards.has(script.id)) continue;
         const candidates = stockProofs.get(script.id);
         if (!candidates?.some(candidate => candidate.findHash === fingerprintScript(script, digest).findHash)) continue;
         if (!identifyDisplayScript(script, null, settings, digest)) needed.add(script.id);
     }
-    return needed.size ? Promise.all([...needed].map(loadProofShard)) : null;
+    const checkThemed = () => themed.some(script => !identifyDisplayScript(script, null, settings, digest)) ? requestVerifier() : null;
+    return needed.size ? Promise.all([...needed].map(loadProofShard)).then(checkThemed) : checkThemed();
 }
 
 function literalHtml(text) {

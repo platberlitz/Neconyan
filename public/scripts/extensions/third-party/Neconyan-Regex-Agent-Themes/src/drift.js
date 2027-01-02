@@ -10,16 +10,10 @@
  * Pure functions only, so the whole table is unit-testable without a DOM.
  */
 
+import { STATUS, summarizeStatuses } from './status.js';
 import { getStock } from './stock.js';
 
-export const STATUS = Object.freeze({
-    PRISTINE: 'pristine',
-    OUTDATED: 'outdated',
-    STOCK: 'stock',
-    FOREIGN: 'foreign',
-    MISSING: 'missing',
-    UPSTREAM_CHANGED: 'upstream-changed',
-});
+export { STATUS, summarizeStatuses };
 
 /**
  * The shipped patterns as they were before the [LEDGER] tag became [TALLY].
@@ -131,27 +125,6 @@ export function classifyScript({ script: saved, spec, expected, expectedFindRege
     }
 
     return STATUS.FOREIGN;
-}
-
-/**
- * Rolls per-script statuses into one verdict for an agent, worst-first, so the UI can show
- * a single badge per row.
- */
-export function summarizeStatuses(statuses) {
-    const order = [
-        STATUS.UPSTREAM_CHANGED,
-        STATUS.FOREIGN,
-        STATUS.MISSING,
-        STATUS.OUTDATED,
-        STATUS.STOCK,
-        STATUS.PRISTINE,
-    ];
-    for (const status of order) {
-        if (statuses.includes(status)) {
-            return status;
-        }
-    }
-    return STATUS.PRISTINE;
 }
 
 export function isAutoApplicable(status) {

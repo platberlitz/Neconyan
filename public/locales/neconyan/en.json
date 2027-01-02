@@ -32089,6 +32089,7 @@
   "Swap a word": "Swap a word",
   "scoped.regex.optional": "optional",
   "4. Default": "4. Default",
+  "The theme tools could not load. Close this section and open it again to retry.": "The theme tools could not load. Close this section and open it again to retry.",
   "Tracker cards refreshed: ${0}. Could not be refreshed: ${1}.": "Tracker cards refreshed: ${0}. Could not be refreshed: ${1}.",
   "Tracker cards refreshed: ${0}.": "Tracker cards refreshed: ${0}.",
   "Themes: ${0}": "Themes: ${0}",

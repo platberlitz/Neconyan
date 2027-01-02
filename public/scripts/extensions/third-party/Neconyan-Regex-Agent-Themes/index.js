@@ -8,7 +8,8 @@
 
 import { mountSettings, registerCommands, removeSettings, unregisterCommands } from './src/ui.js';
 import { getSettings, pruneApplied } from './src/settings.js';
-import { reconcile } from './src/apply.js';
+import { loadThemeTools, themesInUse } from './src/theme-tools.js';
+import { prepareRegexDisplayProofs, setGeneratedRegexDisplayLoader } from './src/display-projection.js';
 import { getContext, loadHost, waitForAgents } from './src/host.js';
 import { t } from '../../../i18n.js';
 
@@ -33,6 +34,14 @@ function subscribe(eventType, handler) {
     }
     context.eventSource.on(eventType, handler);
     subscriptions.push({ eventType, handler });
+}
+
+/** With every tracker in its original style there is nothing to put back. */
+async function reconcile(options) {
+    if (!themesInUse(getSettings())) {
+        return { ok: true, repaired: 0, reverted: 0, needsAttention: [], failed: [] };
+    }
+    return (await loadThemeTools()).reconcile(options);
 }
 
 /**
@@ -93,10 +102,13 @@ async function themeNewAgents(epoch, signal) {
     if (!host.ok || signal.aborted || epoch !== activation) {
         return;
     }
-    const added = (host.store.getAgents() ?? []).map(agentKey).filter(key => !seenAgents.has(key));
+    const newAgents = (host.store.getAgents() ?? []).filter(agent => !seenAgents.has(agentKey(agent)));
+    const added = newAgents.map(agentKey);
     if (added.length === 0) {
         return;
     }
+    // An imported agent can already carry themed cards.
+    await prepareRegexDisplayProofs(newAgents.flatMap(agent => agent.regexScripts ?? []));
     const result = await reconcile({ signal });
     if (!result.ok || result.cancelled || signal.aborted || epoch !== activation) {
         return;
@@ -121,7 +133,8 @@ function onAgentsChanged() {
     }, 300);
 }
 
-export function init() {
+/** Resolves once saved themed cards can be recognised, so their first draw is complete. */
+export async function init() {
     if (booted) {
         return;
     }
@@ -130,16 +143,24 @@ export function init() {
     bootController = new AbortController();
     const { signal } = bootController;
 
-    getSettings();
+    const settings = getSettings();
     refresh = mountSettings() ?? (() => {});
     registerCommands(() => refresh());
 
     const context = getContext();
     const events = context?.eventTypes;
-    if (!events) {
-        return;
+    if (events) {
+        watchAgents(events, epoch, signal);
     }
 
+    const captions = setGeneratedRegexDisplayLoader(loadThemeTools);
+    if (themesInUse(settings)) {
+        await loadThemeTools().catch(error => console.error('Regex Agent Themes could not load its theme tools', error));
+    }
+    await captions;
+}
+
+function watchAgents(events, epoch, signal) {
     // APP_READY is sticky in Neconyan's emitter, so subscribing after it has already
     // fired still runs the handler.
     subscribe(events.APP_READY, () => {
@@ -164,6 +185,7 @@ export function deactivate() {
     seenAgents.clear();
     unregisterCommands();
     removeSettings();
+    void setGeneratedRegexDisplayLoader(null);
 
     const context = getContext();
     while (subscriptions.length) {

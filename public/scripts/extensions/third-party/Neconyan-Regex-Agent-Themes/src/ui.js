@@ -6,11 +6,11 @@
 
 import { DRAWER_ID, MODULE_NAME, STOCK_THEME } from './constants.js';
 import { ARCHETYPES, THEMABLE_TEMPLATE_IDS } from './specs.js';
-import { summarizeStatuses } from './drift.js';
+import { summarizeStatuses } from './status.js';
 import { FAMILIES, THEMES, getTheme } from './themes/index.js';
 import { DENSITIES, OPEN_DEFAULTS, getSettings, isTemplateInScope, resolveThemeSlug, updateSettings } from './settings.js';
 import { TEMPLATE_LABELS } from './template-catalog.js';
-import { PREVIEW_KEYS, detectEncodedTags, mountPreview } from './preview.js';
+import { loadThemeTools } from './theme-tools.js';
 import {
     MODE_FILTERS,
     familyCounts,
@@ -24,14 +24,6 @@ import {
     randomSlug,
     stepSlug,
 } from './browse.js';
-import {
-    applyAll,
-    applyToAgent,
-    inspectAgent,
-    refreshAgentMessages,
-    revertAgent,
-    themableAgents,
-} from './apply.js';
 import { getContext, loadHost } from './host.js';
 import { formatLocaleSlots } from '../../../../localization-format.js';
 import { t, translate } from '../../../../i18n.js';
@@ -42,6 +34,17 @@ import {
     createCustomThemeExport,
     parseCustomThemeImport,
 } from './custom-themes.js';
+
+// Filled by useThemeTools(), which every drawn section and every command awaits first.
+let PREVIEW_KEYS, detectEncodedTags, mountPreview;
+let applyAll, applyToAgent, inspectAgent, refreshAgentMessages, revertAgent, themableAgents;
+
+async function useThemeTools() {
+    ({
+        PREVIEW_KEYS, detectEncodedTags, mountPreview,
+        applyAll, applyToAgent, inspectAgent, refreshAgentMessages, revertAgent, themableAgents,
+    } = await loadThemeTools());
+}
 
 const ARCHETYPE_LABELS = Object.freeze({
     [ARCHETYPES.PANEL]: 'Tracker panel',
@@ -1758,6 +1761,17 @@ function renderStaleSections() {
     }
 }
 
+function clearSectionNotes() {
+    view.content.querySelectorAll('.rat-loading-note').forEach(note => note.remove());
+}
+
+function showSectionNote(keys, text) {
+    clearSectionNotes();
+    for (const key of keys) {
+        view.sections[key].content.prepend(el('p', { class: 'rat-note rat-loading-note', role: 'status', text }));
+    }
+}
+
 async function renderView({ interaction = captureInteraction(), onlyStale = false } = {}) {
     if (!view) {
         return;
@@ -1775,6 +1789,22 @@ async function renderView({ interaction = captureInteraction(), onlyStale = fals
     if (!keys.length) {
         return;
     }
+    if (!themableAgents) {
+        showSectionNote(keys, 'Loading...');
+    }
+    try {
+        await useThemeTools();
+    } catch (error) {
+        console.error('Regex Agent Themes could not load its theme tools', error);
+        if (view && generation === renderGeneration) {
+            showSectionNote(keys, 'The theme tools could not load. Close this section and open it again to retry.');
+        }
+        return;
+    }
+    if (!view || generation !== renderGeneration) {
+        return;
+    }
+    clearSectionNotes();
     const agents = host.ok ? themableAgents(host.store.getAgents() ?? []) : [];
 
     for (const key of keys) {
@@ -1811,6 +1841,10 @@ function watchViewVisibility(container) {
     }
     viewVisibilityObserver = new IntersectionObserver((entries) => {
         viewOnScreen = entries[entries.length - 1].isIntersecting;
+        if (viewOnScreen) {
+            // Opening the drawer comes next, so have its sections ready. A failure shows there.
+            loadThemeTools().catch(() => {});
+        }
         if (viewOnScreen && viewRenderPending) {
             viewRenderPending = false;
             refresh();
@@ -1947,6 +1981,7 @@ function guarded(callback) {
         if (!active) {
             return 'Regex Agent Themes is disabled.';
         }
+        await useThemeTools();
         return callback(...args);
     };
 }

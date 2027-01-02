@@ -1,4 +1,4 @@
-import { setGeneratedRegexDisplayVerifier } from './display-projection.js';
+import { setGeneratedRegexDisplayVerifier, themeMarker } from './display-projection.js';
 import { withCurrentStock } from './drift.js';
 import { DEFAULT_OPTIONS, buildMeterScript, buildReplaceString } from './render/index.js';
 import { ARCHETYPES, SPECS } from './specs.js';
@@ -12,7 +12,6 @@ for (const spec of SPECS) {
     specs.push(spec);
     specsById.set(spec.scriptId, specs);
 }
-const themeMarker = /\bdata-rat="([a-z0-9-]+)@\d+"|\bratms-([a-z0-9-]+?)-(?:kv-k|hero|sec|tag)\b/;
 const meterPrefix = 'rat:meter:';
 const generatedByTheme = new WeakMap();
 
