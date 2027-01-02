@@ -2860,6 +2860,14 @@ function writeAllSync(fileDescriptor, data, position = 0) {
     }
 }
 
+function writeAllTextSync(fileDescriptor, text, encoding) {
+    const bytesWritten = fs.writeSync(fileDescriptor, text, 0, encoding);
+    // Text is only copied into a buffer when some of it is left to write, because a chat can be many megabytes.
+    if (bytesWritten < Buffer.byteLength(text, encoding)) {
+        writeAllSync(fileDescriptor, Buffer.from(text, encoding).subarray(bytesWritten), bytesWritten);
+    }
+}
+
 /**
  * Replaces a file through a temporary file in the same folder. The old file is only replaced once every
  * byte of the new one is on disk. A nearly full disk can accept part of a write without reporting an error,
@@ -2871,9 +2879,6 @@ function writeAllSync(fileDescriptor, data, position = 0) {
  */
 function replaceFileContentsSync(filePath, data, options = {}) {
     const { encoding, mode: requestedMode } = typeof options === 'string' ? { encoding: options } : options ?? {};
-    const dataBuffer = ArrayBuffer.isView(data)
-        ? Buffer.from(data.buffer, data.byteOffset, data.byteLength)
-        : Buffer.from(String(data ?? ''), encoding || 'utf8');
 
     let targetPath = filePath;
     let targetStats;
@@ -2900,7 +2905,11 @@ function replaceFileContentsSync(filePath, data, options = {}) {
     const tempDescriptor = fs.openSync(tempFilePath, 'wx', mode || 0o666);
     try {
         try {
-            writeAllSync(tempDescriptor, dataBuffer);
+            if (ArrayBuffer.isView(data)) {
+                writeAllSync(tempDescriptor, data);
+            } else {
+                writeAllTextSync(tempDescriptor, String(data ?? ''), encoding || 'utf8');
+            }
             fs.fsyncSync(tempDescriptor);
         } finally {
             fs.closeSync(tempDescriptor);
