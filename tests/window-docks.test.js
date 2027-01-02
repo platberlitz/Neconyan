@@ -134,15 +134,15 @@ describe('sharing the screen', () => {
         registerDockWindow({ id: 'pad', isBeside: () => true });
         registerDockWindow({ id: 'notes', isBeside: () => notesBeside });
         expect(isDockLayoutArranged()).toBe(false);
-        expect(sideWindowGivesWay('notes', 'pad')).toBe(true);
+        expect(sideWindowGivesWay('notes')).toBe(true);
 
         state = updateDockEntry(state, SIDEBAR_ID, { dock: 'right' });
         expect(isDockLayoutArranged()).toBe(false);
 
         state = updateDockEntry(state, 'pad', { dock: 'left' });
-        expect(sideWindowGivesWay('notes', 'pad')).toBe(false);
+        expect(sideWindowGivesWay('notes')).toBe(false);
         notesBeside = false;
-        expect(sideWindowGivesWay('notes', 'pad')).toBe(true);
+        expect(sideWindowGivesWay('notes')).toBe(true);
     });
 });
 

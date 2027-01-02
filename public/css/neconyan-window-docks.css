@@ -197,6 +197,11 @@ body.neconyan.neco-docks-on [data-neco-dock='right']:not(#neco#dock) {
     border-left: 1px solid var(--neco-border);
 }
 
+/* At full size these cover the docked windows. */
+body.neconyan.neco-docks-on :is(.scratchpad-app, .notes-app):not([data-neco-dock], [data-layout='beside'], [data-fullscreen='true']) {
+    z-index: 62;
+}
+
 /* Kept rendered, so its scroll position and unsent text survive. */
 body.neconyan.neco-docks-on [data-neco-dock-hidden] {
     visibility: hidden !important;

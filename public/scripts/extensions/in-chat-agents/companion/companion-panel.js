@@ -658,7 +658,7 @@ function handleSideWorkspaceVisibilityChange() {
     }
     const classList = globalThis.document?.body?.classList;
     const workspaceOpen = [['neconyan-scratchpad-open', 'neconyan-scratchpad'], ['neconyan-notes-open', 'neconyan-notes']]
-        .some(([name, id]) => classList?.contains?.(name) && sideWindowGivesWay(PANEL_ID, id));
+        .some(([name, id]) => classList?.contains?.(name) && sideWindowGivesWay(PANEL_ID));
     if (workspaceOpen) {
         closeCompanionPanel();
     }
@@ -3097,8 +3097,8 @@ export function openCompanionPanel() {
 
     // One side workspace shares the chat width. The panel opened last takes that space.
     if (!isPhonePanelLayout()) {
-        if (sideWindowGivesWay('neconyan-scratchpad', PANEL_ID)) globalThis.NeconyanScratchpad?.hide?.();
-        if (sideWindowGivesWay('neconyan-notes', PANEL_ID)) globalThis.NeconyanNotes?.hide?.();
+        if (sideWindowGivesWay('neconyan-scratchpad')) globalThis.NeconyanScratchpad?.hide?.();
+        if (sideWindowGivesWay('neconyan-notes')) globalThis.NeconyanNotes?.hide?.();
     }
 
     const wasOpen = panelOpen;

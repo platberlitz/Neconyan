@@ -5487,7 +5487,7 @@ export async function openScratchpad({ tab = '', note = null, assistant = '', ca
     build();
     readPrefs();
     if (!app.open) app.opener = opener;
-    if (sideWindowGivesWay('neconyan-notes', 'neconyan-scratchpad')) globalThis.NeconyanNotes?.hide?.();
+    if (sideWindowGivesWay('neconyan-notes')) globalThis.NeconyanNotes?.hide?.();
     setNotebookSource(note);
     app.open = true;
     app.el.root.hidden = false;
@@ -5579,7 +5579,7 @@ export function isScratchpadOpen() {
 /** Workspace rail navigation hides a full-width or phone Scratchpad. Notes replaces it unless they share an arranged layout. */
 export function onWorkspaceRoute(route) {
     if (route === 'scratchpad') return;
-    const replaced = route === 'notes' && sideWindowGivesWay('neconyan-scratchpad', 'neconyan-notes');
+    const replaced = route === 'notes' && sideWindowGivesWay('neconyan-scratchpad');
     if (!app.open || replaced || isPhone() || app.layout === 'full' || app.fullscreen) hideScratchpad();
 }
 

@@ -425,6 +425,9 @@ export function syncSideWindows() {
         document.body.style.setProperty('--neco-dock-left', `${sides.left.total}px`);
         document.body.style.setProperty('--neco-dock-right', `${sides.right.total}px`);
 
+        // Scratchpad or Notebooks at full size covers the docked windows, so the keyboard skips them.
+        const covered = [...dockWindows.values()].some(item => !item.popout && !item.page && item.isOpen() && !item.isBeside());
+
         for (const item of dockWindows.values()) {
             const element = item.getElement();
             const box = boxes[item.id];
@@ -442,7 +445,7 @@ export function syncSideWindows() {
             element.dataset.necoDock = box.side;
             element.removeAttribute('data-neco-dock-collapsed');
             element.toggleAttribute('data-neco-dock-hidden', hidden);
-            element.inert = hidden;
+            element.inert = hidden || covered;
             if (box.mode !== 'strip') {
                 setBox(element, box);
                 continue;

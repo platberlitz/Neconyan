@@ -48,9 +48,12 @@ export function isDockLayoutArranged() {
     return [...dockWindows.keys()].some(id => isDockEntry(state?.[id]));
 }
 
-/** Whether an open side window closes to make room for the one being opened. */
-export function sideWindowGivesWay(id, openerId) {
-    return !isDockLayoutArranged() || ![id, openerId].every(key => dockWindows.get(key)?.isBeside());
+/**
+ * Whether an open side window closes to make room for the one being opened. In an arranged
+ * layout a docked window stays, even under a window that opens at full size.
+ */
+export function sideWindowGivesWay(id) {
+    return !isDockLayoutArranged() || !dockWindows.get(id)?.isBeside();
 }
 
 const isDockEntry = entry => Boolean(entry && typeof entry === 'object' && entry.dock);
