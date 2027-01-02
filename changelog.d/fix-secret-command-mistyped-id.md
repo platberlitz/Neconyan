@@ -1,0 +1,1 @@
+The **/secret-delete**, **/secret-rename** and **/secret-read** commands no longer fall back to the key you are using when the ID or label you typed matches nothing; they now say that no saved key was found and change nothing.
