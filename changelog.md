@@ -275,6 +275,7 @@
 - In translated interfaces, **Test keys** in a lorebook entry now calls the chosen **Logic** option by the same name as the menu.
 - The **/secret-delete**, **/secret-rename** and **/secret-read** commands no longer fall back to the key you are using when the ID or label you typed matches nothing; they now say that no saved key was found and change nothing.
 - Fixed **Boxes & Kitties** held choices dropping when released, the **Storyteller model** button in **Setup** jumping to the top instead of showing the model picker, phone **Present** pickers clipping the last card, **Scenarios** copies not opening in the editor, **Setup** and **Workshop** art switches overwriting each other or per-story art, saved **Dialogue Colors** for the GM, missing portraits on Safari, speech and free-action bars losing typing focus, solo-layout **Persona** portraits overlapping the GM, the **End of Chapter** and **End of Act** screens failing to load without a way to try again, and top-bar **Search** losing typing focus or ignoring Enter after a quick reopen.
+- **Boxes & Kitties** steps now use the reasoning level saved on your connection, such as **Medium** or **High**, instead of turning reasoning off; **Minimum** no longer fails on models that reject the `minimal` level, because models without a known level list are sent **Low** instead; and the Campaign Builder switch **Let the model think while planning** is gone, with planning steps keeping their longer deadlines.
 
 ### Merged Staging PRs
 - PR #1110 (2026-12-04) `fix(replies): do not report a running reply as nothing generated`
@@ -589,6 +590,7 @@
 - PR #1434 (2027-01-02) `fix(i18n): correct the Korean interface wording`
 - PR #1435 (2027-01-02) `fix(i18n): name the lorebook logic in Test keys as the menu does`
 - PR #1436 (2027-01-02) `fix(secrets): refuse a mistyped ID instead of using the active key`
+- PR #1437 (2027-01-02) `fix(generation): send low, not minimal, to unlisted models`
 
 ### Local Commits
 - `83e3c71 ci: schedule nightly staging browser checks at 13:00 UTC`
