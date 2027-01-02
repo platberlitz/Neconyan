@@ -6,7 +6,7 @@
  */
 import { captureCharacter, captureLorebook, capturePresets } from './src/api.js';
 import { tidyAfterLitterbox } from './src/litterbox.js';
-import { reconcile, renameTarget } from './src/store.js';
+import { reconcile, renameTarget, tidyLeftoverFiles } from './src/store.js';
 import { closeTimeMachine, openTimeMachine, renderDrawer } from './src/ui.js';
 
 const MENU_ITEM_ID = 'sbctm-menu-item';
@@ -131,6 +131,10 @@ function prepareHistory() {
         .then((result) => {
             if (active && generation === lifecycle) {
                 prepared = result.failed === 0;
+                if (prepared) {
+                    // Leftover files only take up space, so a failed tidy waits quietly for the next start.
+                    tidyLeftoverFiles().catch(error => console.warn('[Time Machine] Leftover snapshot files were not tidied', error));
+                }
             }
             return result;
         })

@@ -21,7 +21,7 @@ const KINDS = ['character', 'lorebook', 'preset'];
 const SETTINGS_LIMIT = 16 * 1024 * 1024;
 const SOURCE_LIMIT = 64 * 1024 * 1024;
 const TOTAL_LIMIT = 256 * 1024 * 1024;
-const SNAPSHOT_LIMIT = 16 * 1024 * 1024;
+export const SNAPSHOT_LIMIT = 16 * 1024 * 1024;
 const PAIRED_PRESETS = ['openai', 'textgenerationwebui', 'kobold', 'novel'];
 const NAMED_PRESETS = ['instruct', 'context', 'sysprompt', 'reasoning'];
 

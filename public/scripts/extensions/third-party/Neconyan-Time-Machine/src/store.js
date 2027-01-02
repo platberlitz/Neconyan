@@ -587,6 +587,20 @@ export function reconcile() {
     });
 }
 
+/**
+ * Asks the server to delete old snapshot files that no saved list mentions.
+ * The server makes every decision from its own saved settings and refuses when they differ from this page's.
+ */
+export function tidyLeftoverFiles() {
+    return enqueueMutation(async () => {
+        const { lastCommit, snapshots } = getSettings();
+        if (needsRepair || !lastCommit || snapshots.length === 0) {
+            return null;
+        }
+        return (await post('/api/operations/time-machine/tidy', { lastCommit })).json();
+    });
+}
+
 /** Follows host rename events without rewriting immutable snapshot blobs. */
 export function renameTarget(kind, oldTarget, newTarget, label) {
     return enqueueMutation(async () => {
