@@ -26,7 +26,8 @@ for (const device of ['phone', 'desktop']) {
         page.on('request', request => { if (/room-styles\.js|room-feed\.js|table-chatroom\.js|-chatroom\.css|chatroom-styles/.test(request.url())) files.push(new URL(request.url()).pathname.split('/').pop()); });
         const play = async () => {
             const { state } = await call('GET', `/campaigns/${id}`);
-            const card = state.choices.offered.find(choice => choice.risk !== 'deadly');
+            const card = state.choices.offered.find(choice => choice.risk === 'low')
+                ?? state.choices.offered.find(choice => choice.risk !== 'deadly');
             await call('POST', `/campaigns/${id}/choose`, { seq: state.seq, choiceId: card.id });
             await expect.poll(async () => (await call('GET', `/campaigns/${id}/chatroom`)).feeds.at(-1)?.turn ?? 0, { timeout: 60000 }).toBe(state.turn);
         };

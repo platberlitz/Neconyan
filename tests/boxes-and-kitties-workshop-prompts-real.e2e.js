@@ -5,6 +5,7 @@ import { expect } from '@playwright/test';
 import { test } from './neconyan-conversation-durable-fixture.js';
 import { ROOT, beginCampaign, chooseBest, currentTurnNumber, layoutProblems, openAccount, openMode, press, screenshot, waitForChoices } from './boxes-and-kitties-e2e-helpers.js';
 import { beginStory, closeStageCard, follow, openKamige, playOne, settled } from './boxes-and-kitties-kamige-e2e-helpers.js';
+import { liveChoiceHttpReply } from './boxes-and-kitties-live-choices-e2e-adapter.js';
 
 // Plays the real screens against real routes with local fake Text AI (/v1/chat/completions) and
 // A1111 (/sdapi/v1/txt2img) services: choose the Picture prompts model and its backups in Models &
@@ -75,6 +76,8 @@ async function startFakeProviders() {
         };
         if (req.url === '/v1/models') return json(200, { data: [{ id: 'mock-story' }] });
         if (req.url === '/v1/chat/completions') {
+            const liveReply = liveChoiceHttpReply(body);
+            if (liveReply) return json(200, liveReply);
             const writes = JSON.stringify(body.messages).includes(WRITER);
             if (writes) {
                 writerCalls.push(body);

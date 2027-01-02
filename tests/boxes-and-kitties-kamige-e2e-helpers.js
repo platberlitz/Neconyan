@@ -70,7 +70,7 @@ export async function playOne(page, phone, turn) {
         await goToChoice(page, choice, phone);
         await press(page, choice, phone);
     };
-    const line = open('.bk-talk-lines .bk-plaque:not([disabled])');
+    const line = open('.bk-talk-lines .bk-plaque:not([disabled])').filter({ hasNotText: /Trade a dry remark|Ask what they noticed|Pause and weigh|Check whether anyone else/ });
     if (await line.count()) return pick(line.first());
     const leave = open('.bk-talk-leave:not([disabled])');
     if (await leave.count()) return pick(leave.first());

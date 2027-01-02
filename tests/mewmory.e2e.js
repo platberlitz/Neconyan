@@ -97,6 +97,9 @@ for (const phone of [true, false]) {
                     { openai_max_context: 65536, openai_max_tokens: 200, stream_openai: true }));
                 await page.locator('#api_button_openai').click();
                 await expect.poll(() => page.evaluate(async () => (await import('/script.js')).online_status)).not.toBe('no_connection');
+                await page.evaluate(async () => {
+                    await (await import('/script.js')).saveSettings();
+                });
                 for (const { mixed, locator, eventRef, promiseRef } of cases) {
                     await openChat(locator);
                     const beforeReply = await post('/api/mewmory/inspect', { locator });

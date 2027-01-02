@@ -318,11 +318,20 @@ for (const device of ['phone', 'desktop']) {
             const talkChip = page.locator(`${ROOT} .bk-talk-chip`).first();
             await expect(talkChip).toBeVisible({ timeout: 15000 });
             await press(page, talkChip, phone);
-            const firstLine = page.locator(`${ROOT} .bk-talk-line`, { hasText: 'what is going on here' });
-            await expect(firstLine).toBeVisible({ timeout: 15000 });
-            const action = await firstLine.locator('.bk-plaque-text').textContent();
-            await goToChoice(page, firstLine, phone);
-            await press(page, firstLine, phone);
+            // When the Persona exceeds the model context, live talk choices also fail with
+            // context_too_small so only Act or speak and Leave are offered.
+            const action = 'What is going on here?';
+            const actBtn = page.locator(`${ROOT} .bk-talk-own ${phone ? '.bk-act-speak-pill' : '.bk-free-action-pill'}`);
+            await expect(actBtn).toBeVisible({ timeout: 15000 });
+            await press(page, actBtn, phone);
+            const input = page.locator(phone ? `${ROOT} .bk-action-sheet textarea` : `${ROOT} .bk-talk-own #bk-free-action-input`);
+            await expect(input).toBeVisible({ timeout: 15000 });
+            await input.fill(action);
+            if (phone) {
+                await press(page, page.locator(`${ROOT} .bk-action-sheet .bk-free-action-submit`), phone);
+            } else {
+                await input.press('Enter');
+            }
 
             // Wait for the server's non-blocking context_too_small notice to land over SSE.
             const notice = page.locator(`${ROOT} .bk-storyteller-notice[data-bk-notice='context_too_small']`);
@@ -336,7 +345,7 @@ for (const device of ['phone', 'desktop']) {
             await expect(page.locator(`${ROOT} .bk-talk-wait`)).toBeHidden({ timeout: 15000 });
             // On a phone each part of the conversation has a page of its own.
             await expect(page.locator(`${ROOT} .bk-talk-log`).first()).toBeVisible();
-            await expect(page.locator(`${ROOT} .bk-talk-log .bk-talk-act`)).toHaveText(action);
+            await expect(page.locator(`${ROOT} .bk-talk-log`).first()).toContainText(action);
             await expect(page.locator(`${ROOT} .bk-talk-log .bk-bubble .bk-say`).first()).not.toBeEmpty();
             await expect(page.locator(`${ROOT} .bk-talk-leave`)).toBeEnabled();
             expect(seenTalkRequests).toHaveLength(0);
