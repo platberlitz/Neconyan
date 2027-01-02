@@ -417,6 +417,35 @@ body.neconyan.neco-docks-on [data-neco-dock]:not(#neco#dock) .sb-settings-tab-bt
     width: auto;
 }
 
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) :is(.ica--manage-layout, .ica--library-layout) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) :is(.ica--workspace-tabs, .ica--agent-tabs) {
+    display: flex;
+    flex-flow: row wrap;
+    gap: 6px;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .ica--agent-tab-kinds {
+    display: contents;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .ica--agent-tab-heading {
+    display: none;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .ica--agent-tab {
+    flex: 0 0 auto;
+    width: auto;
+}
+
+body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .ica--card-header-actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+}
+
 body.neconyan.neco-docks-on .sb-shell-root[data-neco-dock]:not(#neco#dock) .sb-shell-header {
     padding-right: 104px !important;
 }

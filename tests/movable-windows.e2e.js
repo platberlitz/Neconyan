@@ -71,6 +71,38 @@ test.describe('on a computer', () => {
         await expect(page.locator('body')).not.toHaveClass(/neco-docks-on/);
     });
 
+    test('Companions docks, collapses and shares a side', async ({ page }) => {
+        await openApp(page);
+        await page.evaluate(async () => (await import('/scripts/extensions/in-chat-agents/companion/companion-panel.js')).openCompanionPanel());
+        const panel = '#ica--tracker-panel';
+        await expect.poll(async () => (await box(page, panel))[0]).toBe(860);
+        await choose(page, panel, 'left');
+        await expect.poll(async () => (await box(page, panel))[0]).toBe(244);
+        expect((await box(page, '#sheld'))[0]).toBe(664);
+        await choose(page, panel, 'collapse');
+        await expect.poll(async () => (await box(page, '#sheld'))[0]).toBe(288);
+        await page.locator('.neco-dock-strip').click();
+        await openScratchpad(page);
+        await choose(page, '#neconyan-scratchpad', 'left');
+        await expect.poll(async () => (await box(page, '#neconyan-scratchpad'))[0]).toBe(244);
+        const [, top, , height] = await box(page, panel);
+        expect((await box(page, '#neconyan-scratchpad'))[1]).toBeGreaterThanOrEqual(top + height);
+        expect((await box(page, '#sheld'))[0]).toBe(664);
+    });
+
+    test('a docked Agents page stacks its filters and keeps its cards whole', async ({ page }) => {
+        await openApp(page);
+        await page.evaluate(() => window.NeconyanShell.openTab('left', 'agents'));
+        await expect(page.locator('#ica--settings .ica--manage-nav')).toBeVisible();
+        await choose(page, '#left-nav-panel', 'left');
+        await expect.poll(async () => (await box(page, '#left-nav-panel'))[2]).toBe(480);
+        const nav = await box(page, '#ica--settings .ica--manage-nav');
+        const list = await box(page, '#ica--settings .ica--manage-content');
+        expect(list[1]).toBeGreaterThanOrEqual(nav[1] + nav[3]);
+        expect(list[2]).toBeGreaterThan(350);
+        expect(list[0] + list[2]).toBeLessThanOrEqual(724);
+    });
+
     test('the sidebar moves to the right and resizes by pointer and keyboard', async ({ page }) => {
         await openApp(page);
         await choose(page, '#neconyan-workspace-rail', 'right');
