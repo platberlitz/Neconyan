@@ -1,4 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from '@jest/globals';
+import { assembleLocaleData } from '../public/scripts/locale-assembly.js';
 import {
     canTestEntryKeys, classifyKey, findKeyMatches, keyTestVerdictText, testEntryKeys,
 } from '../public/scripts/neconyan-lorebook-keytest.js';
@@ -62,6 +64,52 @@ describe('Test keys', () => {
         expect(result.segments.filter(part => part.tone !== 'none')).toEqual([{ text: 'sword', tone: 'primary' }]);
         expect(canTestEntryKeys(entry(1, { key: ['a'], constant: true }))).toBe(false);
         expect(canTestEntryKeys(entry(1))).toBe(false);
+    });
+});
+
+describe('Test keys verdict and the Logic menu', () => {
+    // For each option: a sample that the option blocks, and the sentence it must give.
+    const BLOCKED = {
+        0: ['saber', 'Would not be inserted - no "${0}" secondary key matches this sample.'],
+        1: ['saber sword king', 'Would not be inserted - the matched "${0}" secondary keys block activation.'],
+        2: ['saber king', 'Would not be inserted - the matched "${0}" secondary keys block activation.'],
+        3: ['saber sword', 'Would not be inserted - not every "${0}" secondary key matches this sample.'],
+    };
+    const publicFile = path => readFileSync(new URL(`../public/${path}`, import.meta.url), 'utf8');
+    const readLocale = path => JSON.parse(publicFile(`locales/${path}.json`));
+    const menu = publicFile('index.html').match(/<select name="entryLogicType"[\s\S]*?<\/select>/)[0];
+    const options = [...menu.matchAll(/<option value="(\d)" data-i18n="([^"]+)">([^<]+)</g)].map(([, value, key, label]) => ({ value, key, label }));
+    const languages = readdirSync(new URL('../public/locales/neconyan/', import.meta.url))
+        .map(file => file.replace('.json', '')).filter(name => !name.startsWith('en'));
+    const verdict = (value, translate) => {
+        const blocked = entry(1, { key: ['saber'], keysecondary: ['sword', 'king'], selective: true, selectiveLogic: Number(value) });
+        return keyTestVerdictText(testEntryKeys(blocked, BLOCKED[value][0]), translate);
+    };
+
+    test('covers the four options and every language', () => {
+        expect(options.map(option => option.value).sort()).toEqual(['0', '1', '2', '3']);
+        expect(languages).toHaveLength(17);
+    });
+
+    test('keeps the English sentences', () => {
+        expect(verdict(0)).toBe('Would not be inserted - no "AND ANY" secondary key matches this sample.');
+        expect(verdict(1)).toBe('Would not be inserted - the matched "NOT ALL" secondary keys block activation.');
+        expect(verdict(2)).toBe('Would not be inserted - the matched "NOT ANY" secondary keys block activation.');
+        expect(verdict(3)).toBe('Would not be inserted - not every "AND ALL" secondary key matches this sample.');
+        for (const { value, label } of options) expect(verdict(value)).toContain(`"${label}"`);
+    });
+
+    test.each(languages)('names the option as the menu does in %s', language => {
+        const { dictionary } = assembleLocaleData({
+            base: readLocale(language), supplement: readLocale(`neconyan/${language}`), catalogue: readLocale('neconyan/en-aliases'),
+        });
+        for (const { value, key } of options) {
+            const name = dictionary[key];
+            const sentence = BLOCKED[value][1];
+            expect(name).toBe(name.trim());
+            expect(dictionary[sentence]).not.toBe(sentence);
+            expect(verdict(value, text => dictionary[text] || text)).toBe(dictionary[sentence].replace('${0}', () => name));
+        }
     });
 });
 

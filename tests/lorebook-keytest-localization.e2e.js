@@ -91,6 +91,13 @@ for (const { name, phone } of [
         await expect(preview0.locator('mark.neco-lore-mark-primary')).toHaveText('Default');
         await expect(preview0).toHaveAttribute('aria-label', 'Hervorgehobene Treffer');
 
+        // The verdict names the logic as the Logic menu does.
+        const logicMenu = page.locator(phone
+            ? '#world_popup_entries_list .world_entry[uid="0"] select[name="entryLogicType"]'
+            : '#world_popup_editor_host select[name="entryLogicType"]');
+        await expect(logicMenu.locator('option:checked')).toHaveText('UND EINES');
+        await expect(kt0.locator('.neco-lore-keytest-verdict')).toHaveText('Würde nicht eingefügt – bei „UND EINES“ passt kein Sekundärschlüssel zu diesem Beispieltext.');
+
         // Phase B: secondary match & excerpt on uid="0".
         await sample0.fill('Settings');
         await expect(preview0.locator('mark.neco-lore-mark-secondary')).toBeVisible();
