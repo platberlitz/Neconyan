@@ -2101,6 +2101,7 @@
   "This will permanently delete all files in this category. THIS CANNOT BE UNDONE!": "This will permanently delete all files in this category. THIS CANNOT BE UNDONE!",
   "This will permanently delete the file. THIS CANNOT BE UNDONE!": "This will permanently delete the file. THIS CANNOT BE UNDONE!",
   "Extension \"${0}\" failed to load: ${1}": "Extension \"${0}\" failed to load: ${1}",
+  "it did not answer in time": "it did not answer in time",
   "Extension \"${0}\" did not load. Required extensions exist but are disabled: \"${1}\". Enable them first, then reload.": "Extension \"${0}\" did not load. Required extensions exist but are disabled: \"${1}\". Enable them first, then reload.",
   "Extension \"${0}\" did not load. Missing required extensions: \"${1}\"": "Extension \"${0}\" did not load. Missing required extensions: \"${1}\"",
   "Extension \"${0}\" did not load. Requires ST client version ${1}, but current version is ${2}.": "Extension \"${0}\" did not load. Requires ST client version ${1}, but current version is ${2}.",

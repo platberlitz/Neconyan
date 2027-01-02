@@ -20,6 +20,7 @@ import {
     resolveExtensionActivationState,
     resolveExtensionManifestRegistration,
     sortExtensionBootEntries,
+    waitForExtensionActivations,
 } from './extension-boot-lifecycle/index.js';
 import { NECONYAN_COMPATIBLE_ST_VERSION } from './neconyan-version-map.js';
 import {
@@ -1091,6 +1092,11 @@ async function getManifests(names, discovered = []) {
     return obj;
 }
 
+function showExtensionLoadErrors() {
+    $('#extensions_details').toggleClass('warning', extensionLoadErrors.size > 0);
+    setExtensionLoadErrors(extensionLoadErrors);
+}
+
 /**
  * Tries to activate all available extensions that are not already active.
  * @returns {Promise<void>}
@@ -1104,8 +1110,20 @@ async function activateExtensions() {
         : clientVersion;
     const extensions = sortExtensionBootEntries(Object.entries(manifests));
     const extensionNames = extensions.map(x => x[0]);
-    const promises = [];
     const activationPromises = new Map();
+    const finished = new Set();
+    const stalled = new Set();
+    const trackActivation = (name, pending) => {
+        activationPromises.set(name, pending);
+        pending.then(() => finished.add(name));
+    };
+    const waitForActivations = async names => {
+        const waiting = new Map(names
+            .filter(name => activationPromises.has(name) && !stalled.has(name))
+            .map(name => [name, activationPromises.get(name)]));
+        const missing = await waitForExtensionActivations(waiting, { progress: activationPromises.values() });
+        missing.forEach(name => stalled.add(name));
+    };
 
     for (let entry of extensions) {
         const name = entry[0];
@@ -1167,21 +1185,11 @@ async function activateExtensions() {
                 // Wait only for the extensions this manifest names. Waiting for every
                 // earlier extension made one dependency hold up all later activation.
                 const dependencies = Array.isArray(manifest.dependencies) ? manifest.dependencies : [];
-                await Promise.allSettled(dependencies
-                    .map(dependency => activationPromises.get(dependency))
-                    .filter(Boolean));
-                const pending = activateExtension().catch(error => {
-                    console.error('Could not activate extension', name, error);
-                });
-                promises.push(pending);
-                activationPromises.set(name, pending);
-            } else {
-                const pending = activateExtension().catch(error => {
-                    console.error('Could not activate extension', name, error);
-                });
-                promises.push(pending);
-                activationPromises.set(name, pending);
+                await waitForActivations(dependencies);
             }
+            trackActivation(name, activateExtension().catch(error => {
+                console.error('Could not activate extension', name, error);
+            }));
         } else if (activationState.action === EXTENSION_BOOT_ACTIVATION_ACTION.DISABLED_DEPENDENCIES) {
             console.warn(t`Extension "${name}" did not load. Required extensions exist but are disabled: "${activationState.disabledDependencies.join(', ')}". Enable them first, then reload.`);
             extensionLoadErrors.add(t`Extension "${displayName}" did not load. Required extensions exist but are disabled: "${activationState.disabledDependencies.join(', ')}". Enable them first, then reload.`);
@@ -1194,9 +1202,21 @@ async function activateExtensions() {
         }
     }
 
-    await Promise.allSettled(promises);
-    $('#extensions_details').toggleClass('warning', extensionLoadErrors.size > 0);
-    setExtensionLoadErrors(extensionLoadErrors);
+    await waitForActivations([...activationPromises.keys()]);
+    for (const name of stalled) {
+        if (finished.has(name)) continue;
+        const displayName = manifests[name]?.display_name || name;
+        const loadError = t`it did not answer in time`;
+        const message = t`Extension "${displayName}" failed to load: ${loadError}`;
+        console.error('Startup continues without extension', name, loadError);
+        extensionLoadErrors.add(message);
+        // It may still arrive, and is then active like any other.
+        activationPromises.get(name).then(() => {
+            extensionLoadErrors.delete(message);
+            showExtensionLoadErrors();
+        });
+    }
+    showExtensionLoadErrors();
 }
 
 async function addExtensionsButtonAndMenu() {

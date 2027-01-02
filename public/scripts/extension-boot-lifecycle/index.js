@@ -168,3 +168,42 @@ export function resolveExtensionActivationState({
         disabledDependencies,
     };
 }
+
+/**
+ * Waits for extensions to finish starting, but not for ever: when none of them
+ * has finished for a while, the ones still missing are given up on.
+ * Seconds are counted one by one, so a phone waking from sleep gets its full wait.
+ * @param {Map<string, Promise<unknown>>} waiting Activations to wait for, by extension id.
+ * @param {object} [options] Options.
+ * @param {Iterable<Promise<unknown>>} [options.progress] Activations that count as progress.
+ * @param {number} [options.quietSeconds=30] Seconds without progress before giving up.
+ * @returns {Promise<string[]>} Ids that have not finished.
+ */
+export function waitForExtensionActivations(waiting, { progress = waiting.values(), quietSeconds = 30 } = {}) {
+    const missing = new Set(waiting.keys());
+    if (missing.size === 0) return Promise.resolve([]);
+
+    return new Promise(resolve => {
+        let quiet = 0;
+        const finish = () => {
+            clearInterval(timer);
+            resolve([...missing]);
+        };
+        const timer = setInterval(() => {
+            quiet++;
+            if (quiet >= quietSeconds) finish();
+        }, 1000);
+
+        for (const promise of progress) {
+            const reset = () => { quiet = 0; };
+            promise.then(reset, reset);
+        }
+        for (const [name, promise] of waiting) {
+            const settle = () => {
+                missing.delete(name);
+                if (missing.size === 0) finish();
+            };
+            promise.then(settle, settle);
+        }
+    });
+}

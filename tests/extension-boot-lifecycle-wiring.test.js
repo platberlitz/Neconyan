@@ -69,8 +69,10 @@ describe('extension boot lifecycle wiring', () => {
         expect(source).toContain('activationState.shouldActivate');
         expect(source).toContain('activationState.shouldWaitForDependencyActivations');
         expect(source).toContain('const activationPromises = new Map();');
-        expect(source).toContain('await Promise.allSettled(dependencies');
-        expect(source).toContain('activationPromises.set(name, pending)');
+        expect(source).toContain('await waitForActivations(dependencies);');
+        expect(source).toContain('trackActivation(name, activateExtension()');
+        expect(source).toContain('await waitForActivations([...activationPromises.keys()]);');
+        expect(source).not.toContain('Promise.allSettled');
     });
 
     test('routes activation warnings through lifecycle action names', () => {
