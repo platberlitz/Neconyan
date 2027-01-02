@@ -22,10 +22,7 @@
         "stepNamespace": "bk:<campaign>:opening:opening",
         "generationType": "quiet",
         "preparedMessages": true,
-        "stream": true,
-        "rawOptions": {
-          "reasoningEffort": "none"
-        }
+        "stream": true
       },
       {
         "binding": {
@@ -56,10 +53,7 @@
         "stepNamespace": "bk:<campaign>:opening:opening:repair",
         "generationType": "quiet",
         "preparedMessages": true,
-        "stream": true,
-        "rawOptions": {
-          "reasoningEffort": "none"
-        }
+        "stream": true
       }
     ],
     "opening": [
@@ -1613,10 +1607,7 @@
         "stepNamespace": "bk:<campaign>:opening:opening",
         "generationType": "quiet",
         "preparedMessages": true,
-        "stream": true,
-        "rawOptions": {
-          "reasoningEffort": "none"
-        }
+        "stream": true
       }
     ],
     "opening": [
